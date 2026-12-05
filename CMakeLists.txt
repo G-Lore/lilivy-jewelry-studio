@@ -55,6 +55,13 @@ include(CTest)
 # ones included (see cmake/Sanitizers.cmake for why).
 lilivy_apply_sanitizers()
 
+# OpenCASCADE, from vcpkg (ADR011). Found here rather than in src/geometry
+# because imported targets are visible only in the directory that finds them
+# and below it, and the geometry tests link the kernel too. These modules hold
+# every toolkit the geometry layer uses, and everything those depend on.
+find_package(OpenCASCADE CONFIG REQUIRED
+    COMPONENTS FoundationClasses ModelingData ModelingAlgorithms)
+
 add_subdirectory(src)
 
 if(LILIVY_BUILD_TESTS AND BUILD_TESTING)

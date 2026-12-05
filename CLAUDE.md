@@ -41,7 +41,7 @@ command yet: the application binary does not exist.
 
 Layers depend downward only: `ui` (Qt) → `geometry` (the only code that
 touches OpenCASCADE) → `core` (domain logic with no UI or kernel dependency).
-Only `core` exists so far.
+`core` and `geometry` exist so far.
 The full explanation, and the reasoning behind the layer boundaries, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — read it before a change that
 wants to cross one.
