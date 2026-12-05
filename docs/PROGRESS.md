@@ -26,7 +26,7 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 25% | 8 | Ring sizes done; gems, metals, settings rules to come |
+| core | In build | 25% | 10 | Ring sizes and the mesh type done; gems, metals, settings rules to come |
 | geometry | — | — | — | Not started (M2) |
 | ui | — | — | — | Not started (M1) |
 | render | — | — | — | Not started (M5) |
@@ -37,6 +37,7 @@ and stable in real use).
 
 - [x] Strong length type (`Millimetres`)
 - [x] US ring sizes: from number, from inner diameter, diameter and circumference
+- [x] Triangle mesh value type (`Mesh`) with its bounding box, the form shapes take for display
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
 - [ ] Gem cuts with standard proportions and carat-weight estimate
 - [ ] Metal alloys with density and casting weight
