@@ -27,16 +27,34 @@ Windows checkout builds and tests inside WSL2.
 
 ```sh
 sudo apt install build-essential cmake ninja-build valgrind \
-                 clang-19 clang-tidy-19 clang-format-19 cppcheck
+                 clang-19 clang-tidy-19 clang-format-19 cppcheck \
+                 git curl zip unzip tar pkg-config \
+                 libgl-dev libglu1-mesa-dev libx11-dev
+git clone https://github.com/microsoft/vcpkg.git ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
 ```
 
 - **CMake ≥ 3.28** and **Ninja**.
 - **GCC ≥ 13** (the `debug` preset; Valgrind runs on this build) and
   **Clang 19** (the `asan` preset and clang-tidy). Clang 18 and older cannot
   use libstdc++'s `std::expected`, which the code relies on.
+- **vcpkg**, and **`VCPKG_ROOT`** pointing at it. OpenCASCADE comes from
+  vcpkg in manifest mode, at the versions `vcpkg.json` pins through its
+  `builtin-baseline` (the decision: [ADR011](docs/architecture-decisions/adr011-dependencies-through-vcpkg.md)).
+  Clone vcpkg in full, not `--depth 1`: it reads that baseline commit from
+  its own history. Without `VCPKG_ROOT`, configure stops and says so. The
+  OpenGL and X11 headers in the `apt` line are for OCCT's visualization
+  toolkits, which vcpkg always builds.
+- **The first configure builds OpenCASCADE from source**, which takes a long
+  time (CI's measured figure is in ADR011). vcpkg keeps the result in its
+  binary cache (`~/.cache/vcpkg/archives`), and the `debug` and `asan`
+  presets share one install (`build/vcpkg_installed`), so it happens once
+  per machine and per dependency change, not once per preset.
 - GoogleTest is fetched by CMake at configure time, so the first configure
   needs network access.
-- Optional, on Windows: Visual Studio 2022 for the `msvc-debug` preset.
+- Optional, on Windows: Visual Studio 2022 for the `msvc-debug` preset, with
+  `VCPKG_ROOT` set the same way (triplet `x64-windows`).
 
 All C++ follows [docs/CODING_STANDARD.md](docs/CODING_STANDARD.md), the safe
 subset this project is written in (the decision:

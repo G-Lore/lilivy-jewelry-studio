@@ -1,12 +1,18 @@
 # Runtime sanitizers, driven by the LILIVY_SANITIZERS cache variable.
 # Example: cmake --preset asan  (sets LILIVY_SANITIZERS=address;undefined)
 #
-# Applied to EVERY target, third-party ones included (GoogleTest today,
-# OpenCASCADE later when built from source). Instrumenting only our own
-# targets breaks the build in two ways: MSVC refuses to link objects that
-# disagree on ASan's container annotations (LNK2038 'annotate_string'), and
-# libstdc++/libc++ container-overflow checks report false positives when a
-# container crosses from instrumented into uninstrumented code.
+# Applied to EVERY target built in this tree, third-party ones included
+# (GoogleTest). Instrumenting only our own targets breaks the build in two
+# ways: MSVC refuses to link objects that disagree on ASan's container
+# annotations (LNK2038 'annotate_string'), and libstdc++/libc++
+# container-overflow checks report false positives when a container crosses
+# from instrumented into uninstrumented code.
+#
+# Libraries from vcpkg (OpenCASCADE, ADR011) are built outside this tree and
+# are not instrumented. ASan still checks the heap they share with us, through
+# its allocator interceptors, but not their own stack or globals. On Windows
+# they are DLLs, so the LNK2038 check above, which compares the objects linked
+# into one image, never sees them.
 #
 # Sanitizers and Valgrind must not be combined: use the `debug` preset for
 # Valgrind and the `asan` preset for AddressSanitizer + UBSan.
