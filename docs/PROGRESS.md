@@ -4,11 +4,12 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-05** — The repository exists: the contribution
-> workflow (hooks, linear history, ADRs, pending work in GitHub Issues), a CMake build with
-> strict warnings, and CI that runs the unit tests under Valgrind and
-> ASan + UBSan and lints with clang-tidy and cppcheck. The only code is the
-> first `core` value type, US ring sizes. Next: M1, the application shell.
+> Snapshot: **2026-12-05** — M1, the application shell, is in build.
+> OpenCASCADE now comes from vcpkg on Linux and Windows, and the `geometry`
+> layer makes a box, measures its volume and tessellates it into a `core`
+> mesh, with no kernel type or exception crossing out of the layer, under
+> every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck).
+> Next: the Qt window with dockable panels.
 
 ## How to read this
 

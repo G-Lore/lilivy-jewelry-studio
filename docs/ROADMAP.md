@@ -36,11 +36,16 @@ yet be modeled has nothing to render.
 
 ## Current position
 
-**2026-12-05** — M0 is in its landing PR. Next is M1, which starts by
-deciding how OpenCASCADE and Qt reach CI (distribution packages on
-Ubuntu 24.04 versus building from source), since that sets the CI's cost.
+**2026-12-05** — M0 has landed. M1 is in build, as a series of five pull
+requests: dependencies and the first geometry code, then the Qt window, the
+viewports, layers with undo, and the command line. The first brings
+OpenCASCADE in through vcpkg (ADR011) and gives the geometry layer a box,
+its volume and its tessellation.
 
 ### Path history
 
+- **2026-12-05** — Took OpenCASCADE, and next Qt and KDDockWidgets, from
+  vcpkg rather than from Ubuntu's packages or from source builds in the
+  tree (ADR011).
 - **2026-12-05** — Chose C++ over a Rust core with C++ bindings (ADR008),
   and a ground-up application over a FreeCAD workbench (ADR007).
