@@ -12,6 +12,7 @@ FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
 add_executable(lilivy_core_tests
+    core/mesh_test.cpp
     core/ring_size_test.cpp)
 
 target_link_libraries(lilivy_core_tests PRIVATE lilivy::core GTest::gtest_main)

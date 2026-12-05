@@ -2,6 +2,7 @@
 # Must not depend on Qt or OpenCASCADE.
 
 add_library(lilivy_core STATIC
+    src/mesh.cpp
     src/ring_size.cpp)
 add_library(lilivy::core ALIAS lilivy_core)
 
