@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/geometry/box.hpp"
+
+#include <TopoDS_Shape.hxx>
+
+#include <gtest/gtest.h>
+
+#include <expected>
+#include <limits>
+#include <utility>
+
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "shape_access.hpp"
+
+namespace lilivy::geometry {
+namespace {
+
+using core::Millimetres;
+
+constexpr double kVolumeTolerance = 1e-6;
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+constexpr double kInfinity = std::numeric_limits<double>::infinity();
+
+// Checks that make_box refused before reading the error: .error() on an
+// expected that holds a value is undefined behaviour, and would let a
+// factory that wrongly accepts its input pass.
+void expect_rejected(const std::expected<Shape, GeometryError>& result) {
+    ASSERT_FALSE(result.has_value()) << "a box was made";
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+}
+
+TEST(MakeBox, VolumeIsTheProductOfTheSides) {
+    const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
+    ASSERT_TRUE(box.has_value()) << box.error().message;
+    const auto cubic_millimetres = volume(*box);
+    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message;
+    EXPECT_NEAR(*cubic_millimetres, 1000.0, kVolumeTolerance);
+}
+
+TEST(MakeBox, RejectsAZeroSide) {
+    expect_rejected(make_box(Millimetres{0.0}, Millimetres{20.0}, Millimetres{5.0}));
+    expect_rejected(make_box(Millimetres{10.0}, Millimetres{0.0}, Millimetres{5.0}));
+    expect_rejected(make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{0.0}));
+}
+
+TEST(MakeBox, RejectsANegativeSide) {
+    expect_rejected(make_box(Millimetres{-10.0}, Millimetres{20.0}, Millimetres{5.0}));
+    expect_rejected(make_box(Millimetres{10.0}, Millimetres{-20.0}, Millimetres{5.0}));
+    expect_rejected(make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{-5.0}));
+}
+
+TEST(MakeBox, RejectsANonFiniteSide) {
+    expect_rejected(make_box(Millimetres{kNaN}, Millimetres{20.0}, Millimetres{5.0}));
+    expect_rejected(make_box(Millimetres{10.0}, Millimetres{kInfinity}, Millimetres{5.0}));
+}
+
+void expect_volume(const Shape& shape, double expected) {
+    const auto cubic_millimetres = volume(shape);
+    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message;
+    EXPECT_NEAR(*cubic_millimetres, expected, kVolumeTolerance);
+}
+
+// The kernel signs a volume by orientation; a solid turned inside out still
+// encloses the same space.
+TEST(Volume, IgnoresTheShapeOrientation) {
+    const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
+    ASSERT_TRUE(box.has_value()) << box.error().message;
+    const TopoDS_Shape reversed = detail::ShapeAccess::occt(*box).Reversed();
+    expect_volume(detail::ShapeAccess::wrap(reversed), 1000.0);
+}
+
+// Moving copies, so the source is still a whole Shape afterwards: using it
+// must not reach a null kernel shape.
+TEST(Shape, StaysValidAfterBeingMovedFrom) {
+    const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
+    ASSERT_TRUE(box.has_value()) << box.error().message;
+    Shape source = *box;
+    const Shape target = std::move(source);
+    expect_volume(target, 1000.0);
+    expect_volume(source, 1000.0);
+}
+
+}  // namespace
+}  // namespace lilivy::geometry

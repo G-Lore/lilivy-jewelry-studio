@@ -497,7 +497,11 @@ scripts/lint.sh                                  # clang-tidy + cppcheck
 
 Valgrind and the sanitizers are never combined in one build: they instrument
 memory in incompatible ways, so Valgrind runs on the plain GCC `debug` build
-and the sanitizers get their own `asan` build.
+and the sanitizers get their own `asan` build. OpenCASCADE from vcpkg
+allocates with `calloc` and `free`, which Valgrind sees. The geometry tests
+still run with `MMGT_OPT=0`, set as a CTest property, as a guard: it matters
+only to a build that selects the kernel's `FLEXIBLE` memory manager, whose
+pooling would hide its memory.
 
 CI's `msvc` job adds the Windows half on `windows-2022`: the `msvc-debug`
 preset with `-DLILIVY_SANITIZERS=address` (`/W4 /WX`), then its tests under

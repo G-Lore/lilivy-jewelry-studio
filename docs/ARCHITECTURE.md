@@ -12,8 +12,8 @@ reference-counted handles, and is slow to start, so everything outside
 `geometry` sees plain value types and `std::expected` results, and `core`
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
-Only `core` exists today; the other layers are described so that the first
-code written in them lands in the right place.
+`core` and `geometry` exist today; `ui` is described so that the first code
+written in it lands in the right place.
 
 ## Layers
 
@@ -30,16 +30,24 @@ code written in them lands in the right place.
 - **Enforced by:** `src/core/CMakeLists.txt` linking nothing else; convention
   beyond that.
 
-### geometry (planned)
+### geometry
 
 - **Holds:** every call into OpenCASCADE (and Manifold, openNURBS): shape
   construction, booleans, sweeps, fillets, tessellation, file import/export.
-- **Depends on:** `core`, OpenCASCADE and the other geometry libraries.
+  Today: `Shape`, a box and its volume, and tessellation into `core::Mesh`.
+- **Depends on:** `core`, OpenCASCADE and the other geometry libraries, all
+  from vcpkg (ADR011).
 - **Must never know about:** Qt, because a geometry operation must be
   runnable on a worker thread and in a test without a display.
 - **Boundary rule:** no OpenCASCADE exception and no `Standard_Failure` ever
-  crosses out of this layer — each public function catches and returns
-  `std::expected` (ADR008).
+  crosses out of this layer — each public function runs its kernel calls
+  through `detail::guarded`, which catches and returns `std::expected`
+  (ADR008). No OpenCASCADE type crosses either: `Shape` hides its kernel
+  shape behind a pointer to an implementation, no public header includes an
+  OpenCASCADE header, and the kernel is linked `PRIVATE`.
+- **Enforced by:** the `PRIVATE` link and the include layout in
+  `src/geometry/CMakeLists.txt`, and the boundary tests in
+  `tests/geometry/guarded_test.cpp`; convention beyond that.
 
 ### ui (planned)
 
@@ -55,6 +63,8 @@ code written in them lands in the right place.
 |---|---|---|---|
 | `lilivy_core` | static library | standard library | Domain values and rules |
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
+| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties and their tessellation |
+| `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 
 ## Key data flow
 

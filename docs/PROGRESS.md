@@ -27,7 +27,7 @@ and stable in real use).
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
 | core | In build | 25% | 10 | Ring sizes and the mesh type done; gems, metals, settings rules to come |
-| geometry | — | — | — | Not started (M2) |
+| geometry | In build | 10% | 15 | OpenCASCADE through vcpkg; a box, its volume and its tessellation; the modeling core to come |
 | ui | — | — | — | Not started (M1) |
 | render | — | — | — | Not started (M5) |
 
@@ -41,6 +41,17 @@ and stable in real use).
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
 - [ ] Gem cuts with standard proportions and carat-weight estimate
 - [ ] Metal alloys with density and casting weight
+
+### geometry
+
+- [x] Kernel boundary: `Shape` hides the OpenCASCADE shape, and kernel
+      exceptions become `GeometryError` values
+- [x] Box, and the volume of a shape
+- [x] Tessellation into `core::Mesh`, with face placement and orientation applied
+- [ ] Document model: objects with ids, on layers, edited through undo
+- [ ] Curves, sweeps and rail sweeps
+- [ ] Booleans and fillets
+- [ ] STEP and STL import and export
 
 ## Milestones
 

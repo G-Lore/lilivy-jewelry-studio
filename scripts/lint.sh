@@ -8,7 +8,10 @@
 # the code. Run `cmake --preset asan` first.
 #
 # Only first-party sources under src/ are linted. Tests use GoogleTest's
-# macros, which trip most of the safe-subset checks by design.
+# macros, which trip most of the safe-subset checks by design. Third-party
+# headers those sources include (GoogleTest under _deps, OpenCASCADE under
+# vcpkg_installed) are not ours to fix, so cppcheck's findings in them are
+# suppressed.
 #
 # CLANG_TIDY overrides the binary (default: clang-tidy-19, then clang-tidy).
 set -euo pipefail
@@ -41,6 +44,7 @@ echo "lint: cppcheck"
 cppcheck --project="$db/compile_commands.json" \
 	-i build -i "$PWD/build" -i tests -i "$PWD/tests" \
 	--suppress='*:*/_deps/*' \
+	--suppress='*:*/vcpkg_installed/*' \
 	--enable=warning,style,performance,portability \
 	--inline-suppr \
 	--suppress=missingIncludeSystem \
