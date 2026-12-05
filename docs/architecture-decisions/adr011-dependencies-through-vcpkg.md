@@ -86,5 +86,8 @@ OCCT is requested with its default features off. What remains, and why:
   that selects its pooling `FLEXIBLE` manager.
 - Upgrading a library is a baseline bump in `vcpkg.json`, which pays
   the cold build again, in its pull request and once more on `master`.
-- Qt and KDDockWidgets join the same manifest when the window lands; their
-  cold build is measured on its own.
+- Qt and KDDockWidgets joined the same manifest with the first window. Their
+  cold build, with OCCT restored from the cache, measured on 2026-12-06:
+  33 min 32 s on Linux and 35 min 45 s on Windows for the dependency install
+  (whole jobs: 37 min 40 s and 38 min 4 s). The caches grew to 1,132 MB on
+  Linux and 953 MB on Windows.

@@ -29,7 +29,11 @@ Windows checkout builds and tests inside WSL2.
 sudo apt install build-essential cmake ninja-build valgrind \
                  clang-19 clang-tidy-19 clang-format-19 cppcheck \
                  git curl zip unzip tar pkg-config \
-                 libgl-dev libglu1-mesa-dev libx11-dev
+                 libgl-dev libglu1-mesa-dev libx11-dev \
+                 '^libxcb.*-dev' libx11-xcb-dev libxrender-dev libxi-dev \
+                 libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev \
+                 autoconf autoconf-archive automake libtool \
+                 xvfb xauth libgl1-mesa-dri
 git clone https://github.com/microsoft/vcpkg.git ~/vcpkg
 ~/vcpkg/bootstrap-vcpkg.sh -disableMetrics
 echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
@@ -39,14 +43,16 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
 - **GCC ≥ 13** (the `debug` preset; Valgrind runs on this build) and
   **Clang 19** (the `asan` preset and clang-tidy). Clang 18 and older cannot
   use libstdc++'s `std::expected`, which the code relies on.
-- **vcpkg**, and **`VCPKG_ROOT`** pointing at it. OpenCASCADE comes from
-  vcpkg in manifest mode, at the versions `vcpkg.json` pins through its
-  `builtin-baseline` (the decision: [ADR011](docs/architecture-decisions/adr011-dependencies-through-vcpkg.md)).
+- **vcpkg**, and **`VCPKG_ROOT`** pointing at it. OpenCASCADE, Qt and
+  KDDockWidgets come from vcpkg in manifest mode, at the versions
+  `vcpkg.json` pins through its `builtin-baseline` (the decision: [ADR011](docs/architecture-decisions/adr011-dependencies-through-vcpkg.md)).
   Clone vcpkg in full, not `--depth 1`: it reads that baseline commit from
   its own history. Without `VCPKG_ROOT`, configure stops and says so. The
   OpenGL and X11 headers in the `apt` line are for OCCT's visualization
-  toolkits, which vcpkg always builds.
-- **The first configure builds OpenCASCADE from source**, which takes a long
+  toolkits, which vcpkg always builds; the xcb, xkbcommon and EGL headers are
+  what vcpkg's Qt takes from the system for its X11 platform plugin, and the
+  autotools build `gperf`, a build tool of vcpkg's fontconfig.
+- **The first configure builds OpenCASCADE and Qt from source**, which takes a long
   time (CI's measured figure is in ADR011). vcpkg keeps the result in its
   binary cache (`~/.cache/vcpkg/archives`), and the `debug` and `asan`
   presets share one install (`build/vcpkg_installed`), so it happens once
