@@ -1,0 +1,34 @@
+# Minimal, deliberately. Add what this repo's toolchain actually produces —
+# a copied-in mega-ignore hides real files and nobody dares prune it.
+#
+# Two rules worth keeping when you extend this:
+#   * Ignore BUILD OUTPUT and LOCAL STATE, never source. If a file has to exist
+#     for the project to build, it is tracked.
+#   * A gitignored directory that holds anything sensitive gets a local README
+#     saying what it is and what may go in it — and, because git cannot record
+#     its history, a dated `## Change log` section maintained by hand in the
+#     same edit that changes it.
+#
+# Trap, learned the expensive way: when relocating an ignored directory, MOVE IT
+# TO ITS NEW IGNORED HOME FIRST and delete the old ignore line second. Do it the
+# other way round and the next `git add -A` stages the whole thing. Verify with
+# `git ls-files | grep <dir>` after any bulk add.
+
+# Build output (every CMake preset builds under build/<preset>)
+build/
+out/
+
+# Local CMake overrides
+CMakeUserPresets.json
+
+# Local state and secrets
+.env
+.env.*
+*.log
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vs/
+.idea/
+*.user

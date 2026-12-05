@@ -1,0 +1,50 @@
+#!/bin/sh
+# pre-merge-commit — refuse to create a merge commit, on any branch. Installed
+# by scripts/install-hooks.sh (core.hooksPath).
+#
+# History is linear (CONTRIBUTING.md §The workflow): no merge commit
+# anywhere, because every pull request is rebase-merged and a merge commit on
+# a topic branch cannot land that way without being flattened. Bring a branch
+# up to date with `git rebase origin/<default>`. Fast-forwards create no merge
+# commit and are not affected: a `git pull` on an unmodified default branch
+# never reaches this hook. A `git pull` that *would* merge means the branch has
+# diverged, which is exactly the state worth stopping; `pull.ff only`
+# (scripts/install-hooks.sh sets it) gives a clear error one step earlier.
+#
+# This closes the gap pre-push cannot: a local merge into the default branch
+# is done and dusted before anything is pushed, and the next branch cut from
+# it carries the stranded commits into its PR. It does nothing about
+# `git merge --ff-only`, which creates no commit and so reaches no hook at all
+# — see the sibling pre-commit for what does and does not get caught.
+#
+# Bypass once, deliberately:  git merge --no-verify …   (or SKIP_HOOKS=1)
+set -eu
+
+# ── Adapt: the branch a topic branch is rebased onto ─────────────────────────
+DEFAULT_BRANCH=master
+
+if [ -n "${SKIP_HOOKS:-}" ]; then
+	exit 0
+fi
+
+branch="$(git symbolic-ref --short -q HEAD || echo 'a detached HEAD')"
+
+cat >&2 <<-EOF
+
+	pre-merge-commit: refusing to create a merge commit on $branch.
+
+	  History in this repo is linear: no merge commits, on any branch. To
+	  bring a branch up to date, rebase it; to land it, open a PR and merge
+	  it with \`gh pr merge --rebase\`.
+
+	  Git has left the merge staged but uncommitted — undo it first:
+
+	    git merge --abort
+
+	  Instead:  git fetch origin && git rebase origin/$DEFAULT_BRANCH
+	  Bypass:   git merge --no-verify …
+
+	  (Completing it with \`git commit\` instead is refused by pre-commit.)
+
+EOF
+exit 1

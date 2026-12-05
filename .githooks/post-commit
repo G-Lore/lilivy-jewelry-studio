@@ -1,0 +1,19 @@
+#!/bin/sh
+# post-commit — chain git-lfs's own hook.
+#
+# core.hooksPath points every hook at this directory, which *shadows*
+# .git/hooks — where `git lfs install` puts its hooks. Without this file,
+# opting into .githooks/ would silently stop LFS from smudging pointers into
+# real files, and an LFS-tracked corpus would look like a directory of tiny text
+# stubs. Nothing errors; the files are just wrong.
+#
+# Harmless in a repo that does not use LFS — keep it anyway, so adding LFS later
+# does not quietly break against hooks nobody thought to revisit.
+set -eu
+
+if command -v git-lfs >/dev/null 2>&1; then
+	git lfs post-commit "$@"
+elif [ "$(git config --get filter.lfs.required || echo false)" = true ]; then
+	echo "post-commit: git-lfs is required by this repo but was not found on PATH." >&2
+	echo "  LFS-tracked files will be left as pointer stubs." >&2
+fi

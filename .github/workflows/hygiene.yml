@@ -1,0 +1,117 @@
+# Hygiene — the checks that need no toolchain, no cache and no secrets, run on
+# EVERY pull request, doc-only ones included, and on each push to the default
+# branch. Seconds.
+#
+# Why its own workflow and not a job in ci.yml: these checks need no toolchain
+# and finish in seconds, so a bad commit message or a merge commit fails long
+# before the compile gates would, and the ruleset's required `commits and
+# hooks` check never waits on a twenty-minute build to report.
+#
+# It runs on a PUSH TO THE DEFAULT BRANCH as well, as a backstop: the master
+# ruleset refuses a push that is not a rebased pull request, but a ruleset is
+# a setting that can be relaxed or lost with the repository, and this run
+# would then report what landed without one. On a push
+# the range is the event's `before..sha`; on a pull request, `base..head`.
+# `before` is the true base on a push: origin's default branch has already
+# moved to HEAD by checkout time, so the default range would be empty.
+#
+# The commit-message step runs .githooks/commit-msg itself over every commit,
+# so CI and the local hook enforce the same grammar from one file.
+#
+# Action versions: node24 generation only (see the header of ci.yml).
+
+name: Hygiene
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# A newer run supersedes an older one on a pull request only: on the push
+# leg every run checks its own `before..sha`, so cancelling one would leave
+# those commits checked by nothing.
+concurrency:
+  group: hygiene-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    name: commits and hooks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Commit messages, and no merge commits
+        run: |
+          set -euo pipefail
+          case '${{ github.event_name }}' in
+            pull_request)
+              base='${{ github.event.pull_request.base.sha }}'
+              head='${{ github.event.pull_request.head.sha }}' ;;
+            push)
+              base='${{ github.event.before }}'
+              head='${{ github.sha }}' ;;
+            *)
+              base=''; head='' ;;
+          esac
+          # The push that creates a branch has no `before` (all zeros): no
+          # range to walk, so the recent tip is checked instead.
+          case "$base" in *[!0]*) ;; *) base='' ;; esac
+          if [ -n "$base" ] && [ -n "$head" ]; then
+            rev_args=("$base..$head")
+          else
+            # workflow_dispatch has no range — check the recent tip instead.
+            rev_args=(--max-count=20 HEAD)
+          fi
+          msg=$(mktemp)
+          fail=0
+          while read -r sha; do
+            [ -n "$sha" ] || continue
+            git log -1 --format=%B "$sha" > "$msg"
+            if ! .githooks/commit-msg "$msg"; then
+              echo "::error::commit message rejected on $sha — see CONTRIBUTING §Commit messages"; fail=1
+            fi
+            # The hook lets git's own fixup!/squash!/amend! subjects through, as
+            # it must at commit time; here they mean a series that was never
+            # folded, and under rebase-merge they would land as written.
+            case "$(git log -1 --format=%s "$sha")" in
+              fixup!\ *|squash!\ *|amend!\ *|"")
+                echo "::error::unfolded or empty subject on $sha — git rebase -i --autosquash before the merge"; fail=1 ;;
+            esac
+          done < <(git rev-list "${rev_args[@]}")
+          # History is linear: no merge commit lands on the default branch,
+          # and none sits in a pull request either (it could not be
+          # rebase-merged without being flattened).
+          if [ -n "$base" ] && [ -n "$head" ]; then
+            merges=$(git rev-list --merges "$base..$head")
+            if [ -n "$merges" ]; then
+              echo "::error::merge commit(s) in the range — rebase onto master instead: $merges"; fail=1
+            fi
+          fi
+          exit $fail
+
+      # A hook that is not executable is not a hook: git skips it with a hint on
+      # stderr that nobody reads, so the guard stops existing without ever
+      # failing: a hook committed 100644 is inert from the day it lands. The
+      # forge's ruleset refuses a direct push at the remote; .githooks/pre-push
+      # refuses it before anything leaves the machine, and only if it runs.
+      - name: Hooks and scripts are executable
+        run: |
+          set -euo pipefail
+          fail=0
+          while read -r mode _ _ path; do
+            if [ "$mode" != "100755" ]; then
+              echo "::error file=$path::$path is committed $mode — must be 100755 to run"
+              echo "  fix: git update-index --chmod=+x $path"
+              fail=1
+            fi
+          done < <(git ls-files -s .githooks/ 'scripts/*.sh')
+          exit $fail
+

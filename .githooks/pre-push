@@ -1,0 +1,121 @@
+#!/bin/sh
+# pre-push — the cheap half of the merge gate, plus the guards nothing else can
+# hold: no direct push to the default branch, and no merge commit in anything
+# pushed. Installed by scripts/install-hooks.sh (core.hooksPath).
+#
+# Bypass once, deliberately:  SKIP_HOOKS=1 git push
+#
+# Two environment variables this repository's test-running scripts honour
+# (CONTRIBUTING §Gate optimizations). This hook runs no tests as shipped, so
+# neither changes what it does until a test step is added below:
+#   AFFECTED_ONLY=1    — a test step narrows to the packages the branch changed
+#                        plus their dependents (a future scripts/affected-tests.sh);
+#                        scripts/check-series.sh honours it per commit.
+#   FAIL_FAST=1        — a hook that collects every gate's result before
+#                        reporting stops at the first failure instead. This
+#                        one already does (set -e).
+#
+# The forge's ruleset refuses a direct push to the default branch at the
+# remote (CONTRIBUTING §Enforcement); this hook refuses it before anything
+# leaves the machine. It runs only if scripts/install-hooks.sh was run in this
+# checkout and the file is executable: git skips a non-executable hook in
+# silence.
+#
+# Deliberately NOT the full gate: a hook that costs minutes gets bypassed into
+# irrelevance. Keep what runs here to seconds and leave the rest to CI and to
+# the gate list you run before merging.
+set -eu
+
+# ── Adapt: the branch nothing may be pushed to directly ──────────────────────
+DEFAULT_BRANCH=master
+
+# git feeds "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin,
+# and both the git-lfs chain and the branch check need them — so keep a copy.
+refs="$(mktemp)"
+cleanup() { rm -f "$refs"; }
+trap cleanup EXIT
+cat > "$refs"
+
+# core.hooksPath shadows .git/hooks — including the pre-push hook `git lfs
+# install` puts there. Chain it, or opting into these hooks silently stops LFS
+# objects from being uploaded. Harmless in a repo that does not use LFS.
+#
+# Called AFTER the branch guard below, deliberately: if the chained hook fails
+# for any reason, the guard has already had its say. A refused push does not
+# need its LFS objects uploaded.
+chain_lfs() {
+	if command -v git-lfs >/dev/null 2>&1; then
+		git lfs pre-push "$@" < "$refs"
+	fi
+}
+
+if [ -n "${SKIP_HOOKS:-}" ]; then
+	chain_lfs "$@"
+	echo "pre-push: skipped (SKIP_HOOKS set)"
+	exit 0
+fi
+
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+	if [ "$remote_ref" = "refs/heads/$DEFAULT_BRANCH" ]; then
+		cat >&2 <<-EOF
+
+			pre-push: refusing to push directly to $DEFAULT_BRANCH.
+
+			  Nothing reaches $DEFAULT_BRANCH except through a PR, merged with
+			  \`gh pr merge --rebase\` (CONTRIBUTING.md §The workflow).
+
+			    scripts/new-branch.sh wip/short-description
+			    git push -u origin wip/short-description && gh pr create
+
+			  The bypass exists for a hook that is itself broken, not for a
+			  small change — a doc-only touch-up goes through a PR too:
+			    SKIP_HOOKS=1 git push
+
+		EOF
+		exit 1
+	fi
+
+	# A deletion pushes no commits. (Matched on the zero sha's shape rather
+	# than its length, which is 64 in a SHA-256 repository.)
+	case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+
+	# Linear history: no merge commit leaves this machine, on any branch.
+	# "Not on any remote yet" is exactly what this push adds, for a new branch
+	# and for a force-push after a rebase alike.
+	merges="$(git rev-list --merges "$local_sha" --not --remotes 2>/dev/null || true)"
+	if [ -n "$merges" ]; then
+		cat >&2 <<-EOF
+
+			pre-push: refusing to push merge commit(s) to $remote_ref.
+
+			  History in this repo is linear (CONTRIBUTING.md §The workflow):
+		EOF
+		printf '%s\n' "$merges" | while read -r m; do
+			printf '    %s\n' "$(git log -1 --format='%h %s' "$m")" >&2
+		done
+		cat >&2 <<-EOF
+
+			  Replay the branch without them:
+			    git rebase origin/$DEFAULT_BRANCH
+
+		EOF
+		exit 1
+	fi
+done < "$refs"
+
+chain_lfs "$@"
+
+# ── FAST GATES ───────────────────────────────────────────────────────────────
+# Seconds only: the format check. clang-tidy needs a configured Clang build
+# and takes far longer than seconds, so it stays in the gate list and CI.
+# A machine without clang-format (a Windows shell outside WSL2) skips with a
+# note rather than failing: CI runs the same check.
+if command -v clang-format-19 >/dev/null 2>&1 || command -v clang-format >/dev/null 2>&1 ||
+	[ -n "${CLANG_FORMAT:-}" ]; then
+	echo "pre-push: scripts/check-format.sh"
+	scripts/check-format.sh >/dev/null || { scripts/check-format.sh; exit 1; }
+else
+	echo "pre-push: note — clang-format not installed, format check skipped (CI runs it)"
+fi
+
+echo "pre-push: ok"

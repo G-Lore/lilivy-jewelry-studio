@@ -1,0 +1,43 @@
+name: Feature request
+description: A tool, a workflow or a format you need to design jewelry.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Requests are best told from the bench: what you are making, and where the
+        software gets in the way. Open-ended ideas fit better in Discussions.
+  - type: textarea
+    id: piece
+    attributes:
+      label: What are you designing?
+      description: The piece or the job, such as a three-stone ring, a halo pendant or a casting tree.
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need the software to do?
+      description: The result you want, in your words. Say how you do it today, in another program or by hand, if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Dimensions, standards and references
+      description: >
+        Sizes, tolerances, gem cuts, metal allowances or industry standards the feature
+        has to respect, and sketches or photos if they help.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Modeling (rails, profiles, solids)
+        - Gems and settings
+        - Import and export
+        - Rendering
+        - User interface
+        - Other
+    validations:
+      required: true

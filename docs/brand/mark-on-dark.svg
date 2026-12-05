@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img"><title>Lilivy Jewelry Studio</title>
+<g transform="translate(-6.5 6)">
+<path d="M50 34 C50 20 62 12 80 12" fill="none" stroke="#9AAA65" stroke-width="4" stroke-linecap="round"/>
+<path d="M80 12 C76 22 68 26 60 24 C64 16 72 12 80 12 Z" fill="#A6B370"/>
+<path d="M44 34 L56 34 L64 46 L67 70 L61 76 L55.5 70.5 L50 76 L44.5 70.5 L39 76 L33 70 L36 46 Z" fill="#F2ECD0" stroke="#F2ECD0" stroke-width="2" stroke-linejoin="round"/>
+<path d="M36 46 H64 M44 34 L41 46 L39 76 M56 34 L59 46 L61 76 M50 34 V76 M41 46 L50 60 L59 46" fill="none" stroke="#9AAA65" stroke-width="1.4"/>
+</g>
+</svg>

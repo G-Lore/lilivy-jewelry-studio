@@ -1,0 +1,65 @@
+#!/bin/sh
+# pre-commit — refuse to complete a merge or a squash merge, on any branch.
+# Installed by scripts/install-hooks.sh (core.hooksPath).
+#
+# This is the second half of the pre-merge-commit guard, not a general commit
+# gate: it does nothing unless a merge is already in progress. It covers two
+# states, and needs both.
+#
+#   MERGE_HEAD — when pre-merge-commit rejects a merge, git does not unwind it.
+#   The index and MERGE_HEAD are left in place and git prints "use 'git commit'
+#   to complete the merge". That follow-up `git commit` does *not* re-run
+#   pre-merge-commit — it runs pre-commit. Without this file, the message git
+#   itself prints is a one-liner that silently performs the merge that was just
+#   refused.
+#
+#   SQUASH_MSG — `git merge --squash` (and `git pull --squash`) creates no merge
+#   commit, so pre-merge-commit never runs, and writes no MERGE_HEAD, so a hook
+#   watching only for that exits 0. Yet it stages another branch's work for an
+#   ordinary commit: strictly worse than the `--ff-only` case, which only moves
+#   the ref. Git writes SQUASH_MSG for the duration and removes it when the
+#   commit lands, so its presence is exactly the window.
+#
+# Bypass once, deliberately:  git commit --no-verify   (or SKIP_HOOKS=1)
+set -eu
+
+# ── Adapt: the branch a topic branch is rebased onto ─────────────────────────
+DEFAULT_BRANCH=master
+
+if [ -n "${SKIP_HOOKS:-}" ]; then
+	exit 0
+fi
+
+gitdir="$(git rev-parse --git-dir)"
+
+# Not mid-merge: this hook has no opinion about ordinary commits.
+if [ -e "$gitdir/MERGE_HEAD" ]; then
+	kind=merge
+	undo="git merge --abort"
+elif [ -e "$gitdir/SQUASH_MSG" ]; then
+	kind=squash-merge
+	# NOT `git merge --abort`: a --squash merge writes no MERGE_HEAD, which is
+	# the whole reason this branch exists, so abort fails with "There is no
+	# merge to abort" and leaves the staged work in place.
+	undo="git reset --merge"
+else
+	exit 0
+fi
+
+branch="$(git symbolic-ref --short -q HEAD || echo 'a detached HEAD')"
+
+cat >&2 <<-EOF
+
+	pre-commit: refusing to complete a $kind on $branch.
+
+	  History in this repo is linear: no merge commits and no squash merges,
+	  on any branch — the same thing pre-merge-commit refuses, by the back
+	  door. A \`--squash\` merge reaches this hook and no other: it creates
+	  no merge commit, so pre-merge-commit never sees it.
+
+	  Undo it:  $undo
+	  Instead:  git rebase origin/$DEFAULT_BRANCH   (or cherry-pick the commits you need)
+	  Bypass:   git commit --no-verify
+
+EOF
+exit 1

@@ -1,0 +1,179 @@
+# CI — the merge gates, executed. Mirrors CONTRIBUTING.md §Gates: if the two
+# ever disagree, the doc is the contract and this file is the bug.
+#
+# ── When it runs ────────────────────────────────────────────────────────────
+# The repository is public, so standard hosted runners cost nothing and the
+# gates run everywhere they can catch something:
+#
+#   * EVERY pull request, doc-only ones included. The `master` ruleset
+#     requires these jobs, and a workflow skipped by `paths-ignore` never
+#     reports: a required check that never reports leaves the PR unmergeable.
+#   * Every PUSH TO MASTER. A PR run tests the merge preview; this run tests
+#     the tip that actually landed, which differs when `master` moved between
+#     the PR's run and its merge. It builds the tip only: that every commit
+#     below it is green is scripts/check-series.sh's job.
+#   * WEEKLY, so a break in the runner image, the toolchain or a fetched
+#     dependency shows up on a quiet week rather than in the next PR.
+#
+# Still not here: a per-commit greenness job. It costs N x build+test for a
+# rule the author proves locally with scripts/check-series.sh before every
+# merge; if it is ever added, it is advisory (continue-on-error), never
+# required.
+#
+# ── Action versions: node24 generation ONLY ─────────────────────────────────
+# Node 20 on the hosted runners is deprecated (GitHub changelog 2025-09-19);
+# node20-generation majors are force-run on Node 24 and warn on every job.
+# Minimum majors: checkout@v5, setup-node@v5, cache@v5, upload-artifact@v6
+# (v5 STILL declares node20 — the first node24 major is v6), github-script@v8,
+# setup-python@v6, softprops/action-gh-release@v3.
+# Composite actions have no node runtime and are exempt. "Bump one major" is
+# NOT a safe rule — before adding or bumping ANY action, read the tag's own
+# manifest and require
+# `using: node24`:
+#   gh api repos/<owner>/<repo>/contents/action.yml?ref=<tag> \
+#     --jq .content | base64 -d | grep using:
+#
+# ── Do NOT use gitleaks/gitleaks-action on a self-hosted runner ─────────────
+# It downloads its scanner to the FIXED path /tmp/gitleaks.tmp. Correct on a
+# hosted runner, which is destroyed after every job; wrong on a persistent one,
+# where one aborted run leaves the file behind, @actions/tool-cache refuses to
+# overwrite it, and every later run dies with "Destination file path
+# /tmp/gitleaks.tmp already exists" before scanning anything, so the gate stays
+# red on every PR until the action is dropped. Install a pinned, checksum-verified
+# binary under $RUNNER_TEMP and call a script instead — which also lets a
+# developer run the identical scan locally, and that is the point of the split.
+#
+# Two decisions that go with it, if you add secret scanning: scan every commit
+# reachable from HEAD (`--log-opts=HEAD`) rather than only the PR's own commits
+# — nothing rewrites the default branch, so a leak in history is a live leak,
+# and one that landed while the scanner was broken would otherwise never be
+# looked for again. And `--log-opts=HEAD` rather than nothing: bare `gitleaks
+# git` walks ALL REFS, so one flagged string on any stale branch reddens every
+# unrelated PR.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: '17 5 * * 1'   # Mondays 05:17 UTC; off the hour, when runners queue
+  workflow_dispatch:
+
+# A newer run supersedes an older one on a pull request only. Every other run
+# gets a group of its own (its commit): a group holds one pending run, and a
+# newly queued one cancels it even without cancel-in-progress, so a shared
+# master group would drop the run of a merge that landed between two others.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Full history: the tag-verification step below walks every tag, and a
+      # depth-1 checkout fetches none, which would pass as "all signed".
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Ubuntu 24.04 is the reference platform (CONTRIBUTING §Prerequisites).
+      # Pinned rather than ubuntu-latest so a runner-image bump cannot change
+      # the compilers under the gates without a commit saying so.
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build valgrind cppcheck \
+            clang-19 clang-tidy-19 clang-format-19
+
+      # ── STACK GATES — exactly CONTRIBUTING §Gates, in the same order ──────
+      - name: Format
+        run: scripts/check-format.sh
+
+      - name: Build (GCC, debug)
+        run: cmake --preset debug && cmake --build --preset debug
+
+      - name: Unit tests
+        run: ctest --preset debug
+
+      - name: Valgrind memcheck
+        run: ctest --test-dir build/debug -T memcheck --output-on-failure
+
+      - name: Build (Clang, ASan + UBSan)
+        run: cmake --preset asan && cmake --build --preset asan
+
+      - name: Unit tests under sanitizers
+        run: ctest --preset asan
+
+      - name: clang-tidy and cppcheck
+        run: scripts/lint.sh
+
+      - name: Upload Valgrind logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: valgrind-logs
+          path: build/debug/Testing/Temporary/MemoryChecker.*.log
+          if-no-files-found: ignore
+
+      # ── Optional: uncomment once this repo cuts tags anything external pins ─
+      # CONTRIBUTING §Tags: a tag is a mutable ref on a host we do not control,
+      # and `tag.gpgsign` is LOCAL config — a fresh checkout that skipped the
+      # signing setup would cut unsigned tags in silence. This is the only
+      # mechanical guard against that.
+      #
+      # - name: Tags are signed by a trusted key
+      #   run: |
+      #     set -euo pipefail
+      #     fail=0
+      #     for t in $(git tag -l 'v*'); do
+      #       if git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag "$t"; then
+      #         echo "ok: $t"
+      #       else
+      #         echo "::error::tag '$t' is not signed by a key in .github/allowed_signers"
+      #         fail=1
+      #       fi
+      #     done
+      #     exit $fail
+
+  # The Linux job is the reference (Valgrind exists only there); this one
+  # holds the MSVC half of invariant 1 (`/W4 /WX`) and runs the tests under
+  # MSVC's AddressSanitizer: the Debug MSVC build with ASan added by the -D
+  # flag below (the msvc-debug preset alone builds without it).
+  msvc:
+    name: msvc
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # MSVC links ASan against clang_rt.asan_dynamic-x86_64.dll, which sits
+      # beside cl.exe and is on PATH only inside a developer prompt; without
+      # it the test executable dies at load with STATUS_DLL_NOT_FOUND.
+      - name: Put the MSVC ASan runtime on PATH
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $ver = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
+          $bin = "$vs\VC\Tools\MSVC\$ver\bin\Hostx64\x64"
+          if (-not (Test-Path "$bin\clang_rt.asan_dynamic-x86_64.dll")) { throw "ASan runtime not found in $bin" }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # Separate steps: under pwsh a failing native command does not stop the
+      # script, so a configure error in a combined step would be buried
+      # under the build's "no build directory".
+      - name: Configure (MSVC, ASan)
+        run: cmake --preset msvc-debug -DLILIVY_SANITIZERS=address
+
+      - name: Build (MSVC, ASan)
+        run: cmake --build --preset msvc-debug
+
+      - name: Unit tests under ASan
+        run: ctest --preset msvc-debug

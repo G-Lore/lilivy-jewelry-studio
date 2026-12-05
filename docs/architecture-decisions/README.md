@@ -1,0 +1,45 @@
+# Architecture Decision Records
+
+The substantial decisions that shape Lilivy Jewelry Studio live here, one short
+record each: the context, what was decided, and what follows from it. They
+answer "why is it like this?" for anyone reading the code later.
+
+| ADR | Title | Status |
+|---|---|---|
+| [ADR001](adr001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [ADR002](adr002-linear-history.md) | Linear history with rebase-merge | Accepted |
+| [ADR003](adr003-gnome-commit-messages.md) | GNOME-style commit messages | Accepted |
+| [ADR004](adr004-pending-work-lives-in-github-issues.md) | Pending work lives only in GitHub Issues | Accepted |
+| [ADR005](adr005-sub-agent-model-families.md) | Sub-agent tiers are model families, chosen by the named agent | Accepted |
+| [ADR006](adr006-plan-drafts-stay-out-of-the-repository.md) | Plan drafts stay out of the repository | Accepted |
+| [ADR007](adr007-ground-up-app-on-opencascade.md) | A ground-up application on OpenCASCADE, not a FreeCAD workbench | Accepted |
+| [ADR008](adr008-safe-cpp-subset.md) | A safe C++ subset, checked by tools, instead of Rust | Accepted |
+| [ADR009](adr009-ai-assistance-disclosure.md) | AI assistance is disclosed with `Assisted-by:`, never credited as authorship | Accepted |
+| [ADR010](adr010-cmake-build-system.md) | CMake as the build system, not Meson | Accepted |
+
+## When to write one
+
+Write an ADR when a decision would surprise someone reading only the code, is
+hard to reverse, or settles a debate that would otherwise come back. Small,
+local choices belong in a code comment or the commit message instead.
+
+## Creating an ADR
+
+1. Copy [`adr000-template.md`](adr000-template.md) to
+   `adr000-my-decision.md` (a short, descriptive name; leave the number at 000).
+2. Fill it in and open a pull request. Discussion happens on the PR.
+3. Before merging, give it the next free number, rename the file to match,
+   and add it to the table above.
+
+## Changing a decision
+
+Records are not rewritten or deleted. A new decision that replaces an old one
+gets its own ADR; the old one's status becomes "Superseded by
+[ADRxxx](…)", linking to the new record. An edit that keeps the decision's
+spirit — a renamed term, a typo, a stale file name — may be made in place.
+
+## Citing a record
+
+Say what the record decided in words, then name it in parentheses: "every
+commit on `master` builds on its own (ADR002)". A bare "see ADR002" sends the
+reader away to look it up; the sentence should stand without the number.

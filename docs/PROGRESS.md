@@ -1,0 +1,56 @@
+# Progress & milestones
+
+> **The single source of truth for "how far along is X".** Updated at every
+> milestone, in the same change as the work. No other document may carry
+> percentages, test counts, LOC or status dates — they link here instead.
+>
+> Snapshot: **2026-12-05** — The repository exists: the contribution
+> workflow (hooks, linear history, ADRs, pending work in GitHub Issues), a CMake build with
+> strict warnings, and CI that runs the unit tests under Valgrind and
+> ASan + UBSan and lints with clang-tidy and cppcheck. The only code is the
+> first `core` value type, US ring sizes. Next: M1, the application shell.
+
+## How to read this
+
+Each component has a **committed scope** — the capability checklist below,
+drawn from decisions that have actually been made (a scaffold is listed but
+excluded from the denominator until its first milestone lands). `%` = completed
+checklist weight, not a feeling.
+
+Stages: **Scaffold** (compiles, specified, no implementation) · **In build**
+(active milestone work) · **Feature-complete** (committed scope implemented) ·
+**Hardened** (+ adversarial/fuzz/differential coverage) · **Mature** (hardened,
+and stable in real use).
+
+## Dashboard
+
+| Component | Stage | % | Tests | Notes |
+|---|---|---|---|---|
+| core | In build | 25% | 8 | Ring sizes done; gems, metals, settings rules to come |
+| geometry | — | — | — | Not started (M2) |
+| ui | — | — | — | Not started (M1) |
+| render | — | — | — | Not started (M5) |
+
+## Capabilities
+
+### core
+
+- [x] Strong length type (`Millimetres`)
+- [x] US ring sizes: from number, from inner diameter, diameter and circumference
+- [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
+- [ ] Gem cuts with standard proportions and carat-weight estimate
+- [ ] Metal alloys with density and casting weight
+
+## Milestones
+
+| Milestone | Landed | What it was |
+|---|---|---|
+| M0 — Toolchain and workflow | 2026-12-05 | Contribution workflow, CMake build, CI gates under Valgrind and sanitizers on Linux and MSVC |
+
+## Update discipline
+
+- Update in the **same PR** as the work, not in a sweep afterwards.
+- A figure that appears in another document is a bug in that document: delete it
+  and link here.
+- A component added to the repo gets its dashboard row and capability list in
+  the PR that adds it, or it will be invisible to every status question after.

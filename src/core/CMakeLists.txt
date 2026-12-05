@@ -1,0 +1,12 @@
+# lilivy_core: geometry-independent domain logic (units, ring sizes, gems...).
+# Must not depend on Qt or OpenCASCADE.
+
+add_library(lilivy_core STATIC
+    src/ring_size.cpp)
+add_library(lilivy::core ALIAS lilivy_core)
+
+target_include_directories(lilivy_core PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+
+target_compile_features(lilivy_core PUBLIC cxx_std_23)
+lilivy_set_warnings(lilivy_core)
