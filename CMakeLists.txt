@@ -62,6 +62,11 @@ lilivy_apply_sanitizers()
 find_package(OpenCASCADE CONFIG REQUIRED
     COMPONENTS FoundationClasses ModelingData ModelingAlgorithms)
 
+# Qt and KDDockWidgets, from vcpkg too, for the ui layer and its tests. Here
+# for the same reason as OpenCASCADE: the tests link them as well.
+find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets OpenGLWidgets Test)
+find_package(KDDockWidgets-qt6 CONFIG REQUIRED)
+
 add_subdirectory(src)
 
 if(LILIVY_BUILD_TESTS AND BUILD_TESTING)

@@ -73,7 +73,8 @@ permissions:
   contents: read
 
 # ── Dependencies: vcpkg, with a binary cache ───────────────────────────────
-# OpenCASCADE comes from vcpkg in manifest mode (ADR011). Both jobs clone
+# OpenCASCADE, Qt and KDDockWidgets come from vcpkg in manifest mode
+# (ADR011). Both jobs clone
 # vcpkg at the manifest's builtin-baseline, so the CI and a contributor's
 # checkout resolve the same port versions, and keep vcpkg's `files` binary
 # cache in the Actions cache.
@@ -111,12 +112,20 @@ jobs:
       #
       # The OpenGL and X11 headers are for OCCT's visualization toolkits,
       # which the vcpkg port always builds (ADR011); pkg-config is for vcpkg.
+      # The xcb, xkbcommon and EGL headers are what vcpkg's qtbase takes from
+      # the system for its xcb platform plugin (the list its port prints);
+      # the autotools build gperf, a host tool of vcpkg's fontconfig.
+      # xvfb and Mesa's DRI drivers give the ui tests a display with OpenGL.
       - name: Install toolchain
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build valgrind cppcheck \
             clang-19 clang-tidy-19 clang-format-19 \
-            pkg-config libgl-dev libglu1-mesa-dev libx11-dev
+            pkg-config libgl-dev libglu1-mesa-dev libx11-dev \
+            '^libxcb.*-dev' libx11-xcb-dev libxrender-dev libxi-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev \
+            autoconf autoconf-archive automake libtool \
+            xvfb xauth libgl1-mesa-dri
 
       # ── STACK GATES — exactly CONTRIBUTING §Gates, in the same order ──────
       - name: Format

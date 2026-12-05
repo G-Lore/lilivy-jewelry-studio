@@ -7,6 +7,39 @@
     {
       "name": "opencascade",
       "default-features": false
+    },
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": [
+        "doubleconversion",
+        "freetype",
+        "gui",
+        "opengl",
+        "png",
+        "testlib",
+        "thread",
+        "widgets",
+        {
+          "name": "fontconfig",
+          "platform": "linux"
+        },
+        {
+          "name": "xcb",
+          "platform": "linux"
+        },
+        {
+          "name": "xcb-xlib",
+          "platform": "linux"
+        }
+      ]
+    },
+    {
+      "name": "kddockwidgets",
+      "default-features": false,
+      "features": [
+        "qtwidgets"
+      ]
     }
   ]
 }
