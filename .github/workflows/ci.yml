@@ -72,11 +72,32 @@ concurrency:
 permissions:
   contents: read
 
+# ── Dependencies: vcpkg, with a binary cache ───────────────────────────────
+# OpenCASCADE comes from vcpkg in manifest mode (ADR011). Both jobs clone
+# vcpkg at the manifest's builtin-baseline, so the CI and a contributor's
+# checkout resolve the same port versions, and keep vcpkg's `files` binary
+# cache in the Actions cache.
+#
+# The cache is restored and saved in separate steps, around a `vcpkg install`
+# step of its own. Saving right after a complete install keeps a cold build's
+# result even when a later gate fails, where the combined actions/cache step
+# saves only when the whole job succeeds. A failed or skipped install saves
+# nothing: a partial cache saved under the exact key would hit on every later
+# run, so nothing would ever save the missing packages.
+#
+# The key holds the runner image version, because vcpkg's package ABI hash
+# includes the compiler: a new image with a new compiler must miss and save a
+# fresh cache, or every run would rebuild from source under a key that hits.
+# The restore-keys prefix still hands that run the previous cache, and vcpkg
+# reuses every package whose hash did not change. A cold build of OCCT takes
+# well over an hour on Windows, hence the timeouts below (the measured cost
+# is in ADR011).
+
 jobs:
   gate:
     name: gates
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 180
     steps:
       # Full history: the tag-verification step below walks every tag, and a
       # depth-1 checkout fetches none, which would pass as "all signed".
@@ -87,15 +108,60 @@ jobs:
       # Ubuntu 24.04 is the reference platform (CONTRIBUTING §Prerequisites).
       # Pinned rather than ubuntu-latest so a runner-image bump cannot change
       # the compilers under the gates without a commit saying so.
+      #
+      # The OpenGL and X11 headers are for OCCT's visualization toolkits,
+      # which the vcpkg port always builds (ADR011); pkg-config is for vcpkg.
       - name: Install toolchain
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build valgrind cppcheck \
-            clang-19 clang-tidy-19 clang-format-19
+            clang-19 clang-tidy-19 clang-format-19 \
+            pkg-config libgl-dev libglu1-mesa-dev libx11-dev
 
       # ── STACK GATES — exactly CONTRIBUTING §Gates, in the same order ──────
       - name: Format
         run: scripts/check-format.sh
+
+      # The dependencies go between the first gate and the first build: the
+      # format check needs none of them, and a cold install takes long enough
+      # that a formatting slip should not wait for it.
+      - name: Bootstrap vcpkg at the manifest baseline
+        run: |
+          set -euo pipefail
+          baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
+          root="$RUNNER_TEMP/vcpkg"
+          git init -q "$root"
+          git -C "$root" fetch -q --depth 1 https://github.com/microsoft/vcpkg.git "$baseline"
+          git -C "$root" checkout -q FETCH_HEAD
+          "$root/bootstrap-vcpkg.sh" -disableMetrics
+          mkdir -p "$RUNNER_TEMP/vcpkg-cache"
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$RUNNER_TEMP/vcpkg-cache,readwrite" >> "$GITHUB_ENV"
+          echo "VCPKG_CACHE_KEY=vcpkg-$RUNNER_OS-${ImageVersion:-unknown}-x64-linux" >> "$GITHUB_ENV"
+
+      - name: Restore the vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      # The same install the presets' first configure would run, into the
+      # same directory, so that configure finds everything in place. As a
+      # step of its own it is timed apart from the gates, and the cache is
+      # saved only from a complete install.
+      - name: Install dependencies (vcpkg)
+        run: |
+          "$VCPKG_ROOT/vcpkg" install --triplet x64-linux \
+            --x-install-root="$GITHUB_WORKSPACE/build/vcpkg_installed"
+
+      - name: Save the vcpkg binary cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       - name: Build (GCC, debug)
         run: cmake --preset debug && cmake --build --preset debug
@@ -103,7 +169,13 @@ jobs:
       - name: Unit tests
         run: ctest --preset debug
 
+      # A guard, not a fix: OCCT from vcpkg allocates with calloc and free,
+      # which Valgrind sees. MMGT_OPT=0 matters only if a build selects OCCT's
+      # FLEXIBLE memory manager, whose pooling would hide the kernel's memory.
+      # The geometry tests set it too (a CTest property), for local runs.
       - name: Valgrind memcheck
+        env:
+          MMGT_OPT: '0'
         run: ctest --test-dir build/debug -T memcheck --output-on-failure
 
       - name: Build (Clang, ASan + UBSan)
@@ -150,9 +222,55 @@ jobs:
   msvc:
     name: msvc
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
+
+      # Each native command is checked: under pwsh a failing one does not stop
+      # the script (see the configure and build steps below).
+      - name: Bootstrap vcpkg at the manifest baseline
+        shell: pwsh
+        run: |
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          $cache = Join-Path $env:RUNNER_TEMP 'vcpkg-cache'
+          git init -q $root
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C $root fetch -q --depth 1 https://github.com/microsoft/vcpkg.git $baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C $root checkout -q FETCH_HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path $root 'bootstrap-vcpkg.bat') -disableMetrics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $image = if ($env:ImageVersion) { $env:ImageVersion } else { 'unknown' }
+          "VCPKG_CACHE_KEY=vcpkg-$($env:RUNNER_OS)-$image-x64-windows" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Restore the vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      # As in the Linux job: the presets' install, timed on its own, and the
+      # cache saved only from a complete install.
+      - name: Install dependencies (vcpkg)
+        shell: pwsh
+        run: |
+          & (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') install --triplet x64-windows `
+            "--x-install-root=$env:GITHUB_WORKSPACE\build\vcpkg_installed"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Save the vcpkg binary cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       # MSVC links ASan against clang_rt.asan_dynamic-x86_64.dll, which sits
       # beside cl.exe and is on PATH only inside a developer prompt; without

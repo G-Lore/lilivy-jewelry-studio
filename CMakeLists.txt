@@ -6,6 +6,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
     message(FATAL_ERROR "In-source builds are not allowed. Use a CMake preset.")
 endif()
 
+# Dependencies come from vcpkg in manifest mode (ADR011): the presets point
+# CMAKE_TOOLCHAIN_FILE into $VCPKG_ROOT. Also before project(), which loads
+# the toolchain: without VCPKG_ROOT the path is "/scripts/buildsystems/...",
+# and CMake's own error names that file but not the variable to set.
+if(NOT EXISTS "${CMAKE_TOOLCHAIN_FILE}")
+    message(FATAL_ERROR
+        "The vcpkg toolchain was not found (CMAKE_TOOLCHAIN_FILE is "
+        "'${CMAKE_TOOLCHAIN_FILE}'). Set VCPKG_ROOT to a full vcpkg clone and "
+        "configure through a preset; see CONTRIBUTING.md, Prerequisites.")
+endif()
+
 project(LilivyJewelryStudio
     VERSION 0.1.0
     DESCRIPTION "Free and open-source desktop CAD for jewelry design"
