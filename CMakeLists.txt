@@ -48,6 +48,9 @@ set(LILIVY_SANITIZERS "" CACHE STRING
 find_program(MEMORYCHECK_COMMAND valgrind)
 set(MEMORYCHECK_COMMAND_OPTIONS
     "--leak-check=full --show-leak-kinds=definite,indirect --errors-for-leak-kinds=definite,indirect --track-origins=yes --error-exitcode=1")
+# Third-party findings only (Qt's platform libraries: fontconfig, Mesa, X11),
+# one commented stanza each. Nothing in our own code is ever suppressed.
+set(MEMORYCHECK_SUPPRESSIONS_FILE "${PROJECT_SOURCE_DIR}/tests/valgrind.supp")
 
 include(CTest)
 

@@ -19,7 +19,16 @@ Rules marked **[tool]** are enforced automatically in CI and block merges.
 4. Containers are indexed with `.at()` or range-`for`, unless a hot loop has a
    proven bound and a comment explains it.
 5. Qt objects that use parent ownership are the only exception to rule 1, and
-   only in the UI layer: `new QWidget(parent)` with a non-null parent.
+   only in the UI layer, through one function: `ui::make_child<T>(parent,
+   args...)` (`lilivy/ui/make_child.hpp`). It takes the parent by reference,
+   so a child without an owner cannot be written, refuses at compile time a
+   widget under a non-widget parent, and holds the codebase's only
+   `NOLINT(cppcoreguidelines-owning-memory)`: a bare `new` anywhere else under
+   `src/` fails clang-tidy (`scripts/lint.sh` lints `src/` only; tests use the
+   same function by convention). A widget that a library reparents on its own, such as a
+   KDDockWidgets dock (parented to whichever window shows it, and to nothing
+   when closed), is owned by a `std::unique_ptr` instead.
+   **[tool: cppcoreguidelines-owning-memory]**
 
 ## 2. Types and conversions
 
@@ -68,7 +77,7 @@ The ordered gate list, and the exact commands, are CONTRIBUTING.md §Gates.
 | Format | `scripts/check-format.sh` (clang-format 19) | CI, pre-push, locally |
 | Warnings as errors | GCC and Clang `-Werror`, MSVC `/W4 /WX` | every build |
 | Unit tests | GoogleTest via CTest | CI + locally |
-| Valgrind memcheck | `ctest --test-dir build/debug -T memcheck` | CI + WSL2 |
+| Valgrind memcheck | `xvfb-run -a ctest --test-dir build/debug -T memcheck` | CI + WSL2 |
 | ASan + UBSan | `asan` preset (Clang 19) | CI + WSL2 |
 | clang-tidy + cppcheck | `scripts/lint.sh`, `.clang-tidy` profile | CI + WSL2 |
 | MSVC + ASan | `msvc-debug` preset with `-DLILIVY_SANITIZERS=address` | CI (`msvc` job) + Windows |

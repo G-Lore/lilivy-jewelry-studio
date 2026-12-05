@@ -61,8 +61,10 @@ Two choices shape the code more than any other.
 | Subdivision | OpenSubdiv | Apache-2.0 (modified) |
 | Rendering | LuxCoreRender | Apache-2.0 |
 
-Only the first layer of the code exists so far: `core`, the jewelry logic
-that needs neither a kernel nor a window. The layers are described in
+The code is at its first rungs: `core`, the jewelry logic that needs neither
+a kernel nor a window; `geometry`, the boundary around OpenCASCADE; and a
+first main window with empty docks. How far each has come is in
+[docs/PROGRESS.md](docs/PROGRESS.md). The layers are described in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and every decision behind them
 is a short record in
 [docs/architecture-decisions/](docs/architecture-decisions/README.md).
@@ -73,15 +75,14 @@ The reference platform is Ubuntu 24.04, natively or in WSL2 on Windows,
 because Valgrind is one of the gates and it does not run on Windows.
 
 ```sh
-sudo apt install build-essential cmake ninja-build valgrind \
-                 clang-19 clang-tidy-19 clang-format-19 cppcheck
+# the packages, vcpkg and VCPKG_ROOT: CONTRIBUTING.md, Prerequisites
 
 cmake --preset debug && cmake --build --preset debug     # GCC
-ctest --preset debug                                     # unit tests
-ctest --test-dir build/debug -T memcheck                 # Valgrind
+xvfb-run -a ctest --preset debug                         # unit tests
+xvfb-run -a ctest --test-dir build/debug -T memcheck     # Valgrind
 
 cmake --preset asan && cmake --build --preset asan       # Clang 19
-ctest --preset asan                                      # ASan + UBSan
+xvfb-run -a ctest --preset asan                          # ASan + UBSan
 scripts/lint.sh                                          # clang-tidy + cppcheck
 ```
 

@@ -24,24 +24,27 @@ Everything in the repository — commits, PRs, issues, comments, docs — is in
 # every configure needs VCPKG_ROOT (CONTRIBUTING.md §Prerequisites)
 scripts/check-format.sh            # format check (--fix rewrites)
 cmake --preset debug && cmake --build --preset debug     # GCC build
-ctest --preset debug               # unit tests
-ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
+xvfb-run -a ctest --preset debug   # unit tests (the ui tests need a display)
+xvfb-run -a ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
 cmake --preset asan && cmake --build --preset asan       # Clang 19, ASan+UBSan
-ctest --preset asan                # tests under sanitizers
+xvfb-run -a ctest --preset asan    # tests under sanitizers
 scripts/lint.sh                    # clang-tidy + cppcheck (needs the asan build)
 
 # focused: one GoogleTest case, directly
 build/debug/tests/lilivy_core_tests --gtest_filter='UsRingSize.*'
+
+# run the application (needs a display: WSLg on Windows 11)
+build/debug/src/app/lilivy
 ```
 
-The full ordered gate list is CONTRIBUTING.md §Gates. There is no run
-command yet: the application binary does not exist.
+The full ordered gate list is CONTRIBUTING.md §Gates.
 
 ## Architecture
 
 Layers depend downward only: `ui` (Qt) → `geometry` (the only code that
 touches OpenCASCADE) → `core` (domain logic with no UI or kernel dependency).
-`core` and `geometry` exist so far.
+All three exist, with `ui` holding the main window so far; the `lilivy`
+executable is `src/app/main.cpp`.
 The full explanation, and the reasoning behind the layer boundaries, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — read it before a change that
 wants to cross one.
