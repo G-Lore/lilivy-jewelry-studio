@@ -175,8 +175,11 @@ jobs:
       - name: Build (GCC, debug)
         run: cmake --preset debug && cmake --build --preset debug
 
+      # Every ctest runs under `xvfb-run -a`: the ui tests open windows, and
+      # wrapping ctest (rather than each test) keeps Valgrind on the test
+      # itself, not on the xvfb-run script.
       - name: Unit tests
-        run: ctest --preset debug
+        run: xvfb-run -a ctest --preset debug
 
       # A guard, not a fix: OCCT from vcpkg allocates with calloc and free,
       # which Valgrind sees. MMGT_OPT=0 matters only if a build selects OCCT's
@@ -185,13 +188,13 @@ jobs:
       - name: Valgrind memcheck
         env:
           MMGT_OPT: '0'
-        run: ctest --test-dir build/debug -T memcheck --output-on-failure
+        run: xvfb-run -a ctest --test-dir build/debug -T memcheck --output-on-failure
 
       - name: Build (Clang, ASan + UBSan)
         run: cmake --preset asan && cmake --build --preset asan
 
       - name: Unit tests under sanitizers
-        run: ctest --preset asan
+        run: xvfb-run -a ctest --preset asan
 
       - name: clang-tidy and cppcheck
         run: scripts/lint.sh

@@ -12,8 +12,8 @@ reference-counted handles, and is slow to start, so everything outside
 `geometry` sees plain value types and `std::expected` results, and `core`
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
-`core` and `geometry` exist today; `ui` is described so that the first code
-written in it lands in the right place.
+All three layers exist. `ui` holds only the main window and its empty docks
+so far, and the `lilivy` executable shows it.
 
 ## Layers
 
@@ -49,13 +49,23 @@ written in it lands in the right place.
   `src/geometry/CMakeLists.txt`, and the boundary tests in
   `tests/geometry/guarded_test.cpp`; convention beyond that.
 
-### ui (planned)
+### ui
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
-- **Depends on:** `geometry`, `core`, Qt, KDDockWidgets.
+  Today: `MainWindow`, a KDDockWidgets main window with a central area and
+  the Layers, Properties and Command docks (placeholders), and `make_child`,
+  the one way to create a Qt object owned by its parent (CODING_STANDARD §1).
+- **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
   touching the kernel and the kernel can change without touching the UI.
+- **Builds with:** `QT_NO_KEYWORDS` (`Q_SIGNALS`, `Q_SLOTS`, `Q_EMIT`), under the
+  same warnings and clang-tidy profile as the other layers: Qt's macros
+  trip none of its checks, so the layer has no `.clang-tidy` of its own.
+
+The application's entry point, `src/app/main.cpp` (the `lilivy`
+executable), starts Qt and KDDockWidgets and shows the `MainWindow`; it
+holds nothing a test would want to reach.
 
 ## Components
 
@@ -65,6 +75,9 @@ written in it lands in the right place.
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties and their tessellation |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
+| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, and Qt object ownership |
+| `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
+| `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless under `xvfb-run` |
 
 ## Key data flow
 

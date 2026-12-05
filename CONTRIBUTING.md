@@ -52,6 +52,12 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
   toolkits, which vcpkg always builds; the xcb, xkbcommon and EGL headers are
   what vcpkg's Qt takes from the system for its X11 platform plugin, and the
   autotools build `gperf`, a build tool of vcpkg's fontconfig.
+- **A display for the ui tests:** `xvfb` (with `xauth` and Mesa's DRI
+  drivers) gives them a virtual one, and §Gates runs every `ctest` under
+  `xvfb-run -a`. `QT_QPA_PLATFORM=xcb xvfb-run -a build/debug/tests/lilivy_ui_tests`
+  runs them directly, with QtTest's full report. The application itself is
+  `build/debug/src/app/lilivy`, and needs a real display (WSLg provides one
+  on Windows 11).
 - **The first configure builds OpenCASCADE and Qt from source**, which takes a long
   time (CI's measured figure is in ADR011). vcpkg keeps the result in its
   binary cache (`~/.cache/vcpkg/archives`), and the `debug` and `asan`
@@ -494,12 +500,18 @@ every push to `master` and weekly.
 ```sh
 scripts/check-format.sh                          # clang-format, no rewrite
 cmake --preset debug && cmake --build --preset debug   # GCC, -Werror
-ctest --preset debug                             # unit tests
-ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
+xvfb-run -a ctest --preset debug                 # unit tests
+xvfb-run -a ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
 cmake --preset asan && cmake --build --preset asan     # Clang, ASan + UBSan
-ctest --preset asan                              # unit tests under sanitizers
+xvfb-run -a ctest --preset asan                  # unit tests under sanitizers
 scripts/lint.sh                                  # clang-tidy + cppcheck
 ```
+
+Every `ctest` runs under `xvfb-run -a`, a virtual X display of its own: the ui
+tests open windows, and need a display even where there is no desktop (CI,
+a plain SSH session), and they should not open on the desktop where there is
+one (WSLg). Wrapping `ctest`, rather than setting a launcher on the test, keeps
+Valgrind on the test itself instead of on the `xvfb-run` script.
 
 Valgrind and the sanitizers are never combined in one build: they instrument
 memory in incompatible ways, so Valgrind runs on the plain GCC `debug` build

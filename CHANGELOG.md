@@ -12,4 +12,8 @@ Headings within a section, in this order, omitting any that are empty:
 
 ## [Unreleased]
 
-Nothing user-visible yet: the application does not exist as a program.
+### Added
+
+- **Lilivy opens a main window.** The `lilivy` program shows an empty central
+  area surrounded by three dockable panels, Layers, Properties and Command;
+  **View** closes a panel, and reopens a closed one where it was. The panels are placeholders that later releases fill.

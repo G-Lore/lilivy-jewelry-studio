@@ -41,3 +41,34 @@ add_test(NAME lilivy_geometry_tests COMMAND lilivy_geometry_tests)
 # manager, whose pooling would hide the kernel's memory: set here, as a guard
 # against that, so every run of the test gets it, a local memcheck included.
 set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
+
+# QtTest rather than GoogleTest: it drives the event loop and the widgets.
+# One executable, one CTest test, as above (tests/ui/main.cpp runs every suite).
+add_executable(lilivy_ui_tests
+    ui/main.cpp
+    ui/main_window_test.cpp
+    ui/make_child_test.cpp)
+set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
+target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
+lilivy_set_warnings(lilivy_ui_tests)
+
+add_test(NAME lilivy_ui_tests COMMAND lilivy_ui_tests)
+# On Linux the test needs an X display: CI and CONTRIBUTING run ctest under
+# `xvfb-run -a`. The X11 platform is named, so that a Wayland session (WSLg
+# sets WAYLAND_DISPLAY) does not send Qt looking for a plugin it lacks.
+# On Windows, vcpkg's Qt is a set of DLLs whose platform plugin (qwindows) is
+# found through QT_PLUGIN_PATH; the Debug build needs the debug plugins,
+# which vcpkg keeps under debug/.
+if(WIN32)
+    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT
+        "QT_PLUGIN_PATH=${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>Qt6/plugins")
+else()
+    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+    # libxkbcommon-x11 copies X atom names with strndup(name, length) out of
+    # replies that are not NUL-terminated, which is valid; ASan's
+    # strict_string_checks (the asan preset's ASAN_OPTIONS) wants the NUL and
+    # reports it as an overflow. Appended for this test alone, so it wins over
+    # the preset's value: every other test keeps the strict check.
+    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT_MODIFICATION
+        "ASAN_OPTIONS=string_append::strict_string_checks=0")
+endif()

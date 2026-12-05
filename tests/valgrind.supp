@@ -1,0 +1,26 @@
+# Valgrind suppressions for `ctest -T memcheck` (MEMORYCHECK_SUPPRESSIONS_FILE
+# in the top-level CMakeLists.txt).
+#
+# Rules:
+#   * Third-party code only: Qt's platform libraries (fontconfig, Mesa, X11
+#     and xcb) and the like. Nothing whose stack runs through our own code
+#     (lilivy::, main) is ever suppressed: a frame of ours in a stanza is a
+#     bug in the stanza.
+#   * One stanza per finding, each with a comment saying what it is and why it
+#     is not ours, and matched as narrowly as the stack allows.
+#   * A leak report is matched by the library that allocated, not by `...`
+#     from malloc up to main.
+
+# libxcb writes each X request straight from the caller's request struct,
+# padding bytes included, and those padding bytes are never initialised. The
+# X server ignores them. Seen when Qt's xcb plugin asks RandR for the
+# monitors at start-up (QXcbConnection::initializeScreensFromMonitor). Matched
+# on the system call made from libxcb, whatever request it carries.
+{
+   libxcb-writev-uninitialised-request-padding
+   Memcheck:Param
+   writev(vector[0])
+   fun:__writev
+   fun:writev
+   obj:*/libxcb.so.1*
+}
