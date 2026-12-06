@@ -7,7 +7,8 @@ add_library(lilivy_core STATIC
     src/layer.cpp
     src/mat.cpp
     src/mesh.cpp
-    src/ring_size.cpp)
+    src/ring_size.cpp
+    src/wireframe.cpp)
 add_library(lilivy::core ALIAS lilivy_core)
 
 target_include_directories(lilivy_core PUBLIC

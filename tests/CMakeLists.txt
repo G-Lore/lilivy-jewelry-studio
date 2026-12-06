@@ -17,7 +17,8 @@ add_executable(lilivy_core_tests
     core/layer_test.cpp
     core/mesh_test.cpp
     core/ring_size_test.cpp
-    core/undo_stack_test.cpp)
+    core/undo_stack_test.cpp
+    core/wireframe_test.cpp)
 
 target_link_libraries(lilivy_core_tests PRIVATE lilivy::core GTest::gtest_main)
 lilivy_set_warnings(lilivy_core_tests)
