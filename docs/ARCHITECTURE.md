@@ -21,10 +21,13 @@ four viewports, and the `lilivy` executable shows a box in them.
 
 - **Holds:** domain values and rules that are true independent of any shape:
   strong unit types (`Millimetres`), ring-size scales, the display mesh and
-  the viewport camera (`Camera`, with its vectors and matrices), and — as
-  they land — gem cuts and their proportions, metal alloys and densities,
-  setting rules. The camera is here rather than in `ui` because it is plain
-  arithmetic, tested without a GPU.
+  the viewport camera (`Camera`, with its vectors and matrices), a
+  document's layers (`LayerTable`) and the undo stack (`UndoStack`), and —
+  as they land — gem cuts and their proportions, metal alloys and
+  densities, setting rules. The camera is here rather than in `ui` because
+  it is plain arithmetic, tested without a GPU. The undo stack is a template
+  over its records: the records of a document hold shapes, so they live in
+  `geometry`, and `core` knows none of them.
 - **Depends on:** the C++ standard library only.
 - **Must never know about:** Qt or OpenCASCADE, because its tests must run
   fast and memory-clean under Valgrind, and because these rules are the part
@@ -85,7 +88,7 @@ holds nothing a test would want to reach.
 
 | Component | Kind | Depends on | Purpose |
 |---|---|---|---|
-| `lilivy_core` | static library | standard library | Domain values and rules |
+| `lilivy_core` | static library | standard library | Domain values and rules, layers and the undo stack |
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties and their tessellation |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
