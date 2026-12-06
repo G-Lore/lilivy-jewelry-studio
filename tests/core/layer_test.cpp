@@ -57,6 +57,19 @@ TEST(LayerTable, NamesAreNonEmptyAndUnique) {
     EXPECT_EQ(table.layers().size(), 2U);
 }
 
+TEST(LayerTable, IdOfFindsALayerByItsExactName) {
+    LayerTable table;
+    const auto stones = table.add("Stones", kRed);
+    ASSERT_TRUE(stones);
+    EXPECT_EQ(table.id_of("Default"), LayerTable::kDefaultLayer);
+    EXPECT_EQ(table.id_of("Stones"), *stones);
+    EXPECT_EQ(table.id_of("stones"), std::nullopt);
+    EXPECT_EQ(table.id_of("Stone"), std::nullopt);
+    ASSERT_TRUE(table.rename(*stones, "Gems"));
+    EXPECT_EQ(table.id_of("Stones"), std::nullopt);
+    EXPECT_EQ(table.id_of("Gems"), *stones);
+}
+
 TEST(LayerTable, EditsOfAMissingLayerAreRejected) {
     LayerTable table;
     constexpr LayerId kMissing{42};

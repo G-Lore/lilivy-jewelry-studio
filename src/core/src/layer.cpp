@@ -8,6 +8,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "lilivy/core/colour.hpp"
@@ -28,6 +29,14 @@ std::expected<std::reference_wrapper<const Layer>, LayerError> LayerTable::layer
         return std::unexpected(LayerError::NoSuchLayer);
     }
     return std::cref(*found);
+}
+
+std::optional<LayerId> LayerTable::id_of(std::string_view name) const noexcept {
+    const auto found = std::ranges::find(layers_, name, &Layer::name);
+    if (found == layers_.end()) {
+        return std::nullopt;
+    }
+    return found->id;
 }
 
 std::optional<std::size_t> LayerTable::position(LayerId id) const noexcept {
