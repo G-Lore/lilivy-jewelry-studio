@@ -29,6 +29,7 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "shape_access.hpp"
+#include "triangulate.hpp"
 
 namespace lilivy::geometry {
 
@@ -114,27 +115,35 @@ void compute_normals(core::Mesh& mesh) {
 
 }  // namespace
 
+namespace detail {
+
+std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
+                                                     core::Millimetres deflection) {
+    if (!is_positive_length(deflection)) {
+        return not_positive("the deflection", deflection);
+    }
+    const BRepMesh_IncrementalMesh mesher{shape, deflection.value()};
+    if (!mesher.IsDone()) {
+        return fail(GeometryErrorKind::KernelFailure, "meshing failed");
+    }
+
+    core::Mesh mesh;
+    for (TopExp_Explorer faces{shape, TopAbs_FACE}; faces.More(); faces.Next()) {
+        auto appended = append_face(TopoDS::Face(faces.Current()), mesh);
+        if (!appended) {
+            return std::unexpected{std::move(appended.error())};
+        }
+    }
+    compute_normals(mesh);
+    return mesh;
+}
+
+}  // namespace detail
+
 std::expected<core::Mesh, GeometryError> tessellate(const Shape& shape,
                                                     core::Millimetres deflection) noexcept {
     return detail::guarded([&]() -> std::expected<core::Mesh, GeometryError> {
-        if (!detail::is_positive_length(deflection)) {
-            return detail::not_positive("the deflection", deflection);
-        }
-        const TopoDS_Shape& solid = detail::ShapeAccess::occt(shape);
-        const BRepMesh_IncrementalMesh mesher{solid, deflection.value()};
-        if (!mesher.IsDone()) {
-            return detail::fail(GeometryErrorKind::KernelFailure, "meshing failed");
-        }
-
-        core::Mesh mesh;
-        for (TopExp_Explorer faces{solid, TopAbs_FACE}; faces.More(); faces.Next()) {
-            auto appended = append_face(TopoDS::Face(faces.Current()), mesh);
-            if (!appended) {
-                return std::unexpected{std::move(appended.error())};
-            }
-        }
-        compute_normals(mesh);
-        return mesh;
+        return detail::triangulate(detail::ShapeAccess::occt(shape), deflection);
     });
 }
 
