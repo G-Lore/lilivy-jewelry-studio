@@ -16,7 +16,6 @@
 #include <QWidget>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -29,6 +28,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
 
 namespace lilivy::ui {
@@ -37,17 +37,6 @@ namespace {
 using core::LayerId;
 using geometry::Edit;
 using namespace Qt::StringLiterals;
-
-// The colours new layers take in turn: distinct from each other and from
-// the Default layer's gold, and readable against the viewport background.
-constexpr std::array kNewLayerColours{
-    core::Rgb{.red = 192, .green = 192, .blue = 200},  // white metal
-    core::Rgb{.red = 200, .green = 40, .blue = 60},    // ruby
-    core::Rgb{.red = 40, .green = 90, .blue = 200},    // sapphire
-    core::Rgb{.red = 30, .green = 150, .blue = 80},    // emerald
-    core::Rgb{.red = 183, .green = 110, .blue = 121},  // rose gold
-    core::Rgb{.red = 140, .green = 80, .blue = 170},   // amethyst
-};
 
 QColor to_qcolor(core::Rgb colour) { return {colour.red, colour.green, colour.blue}; }
 
@@ -299,9 +288,7 @@ void LayersPanel::add_layer() {
             break;
         }
     }
-    const core::Rgb colour =
-        kNewLayerColours.at((layers.layers().size() - 1) % kNewLayerColours.size());
-    if (document_->push(Edit::add_layer(std::move(name), colour))) {
+    if (document_->push(Edit::add_layer(std::move(name), new_layer_colour(layers)))) {
         table_->selectRow(model_->rowCount({}) - 1);
     }
 }
