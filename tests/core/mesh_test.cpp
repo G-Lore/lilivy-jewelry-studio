@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 namespace lilivy::core {
 namespace {
 
@@ -22,6 +24,42 @@ TEST(MeshBounds, SingleTriangleSpansItsCorners) {
     EXPECT_DOUBLE_EQ(box->max.x, 4.0);
     EXPECT_DOUBLE_EQ(box->max.y, 8.0);
     EXPECT_DOUBLE_EQ(box->max.z, 9.0);
+}
+
+TEST(MeshBoundaryEdges, EmptyMeshHasNone) { EXPECT_TRUE(boundary_edges(Mesh{}).empty()); }
+
+TEST(MeshBoundaryEdges, LoneTriangleIsAllBoundary) {
+    Mesh mesh;
+    mesh.positions = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}};
+    mesh.triangles = {{2, 0, 1}};
+    EXPECT_EQ(boundary_edges(mesh), (std::vector<MeshEdge>{{0, 1}, {0, 2}, {1, 2}}));
+}
+
+// A quad split along 0-2: the diagonal is shared, whichever way each
+// triangle walks it, and is not a boundary.
+TEST(MeshBoundaryEdges, SharedDiagonalIsLeftOut) {
+    Mesh mesh;
+    mesh.positions = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 1.0, 0.0}, {0.0, 1.0, 0.0}};
+    mesh.triangles = {{0, 1, 2}, {0, 2, 3}};
+    EXPECT_EQ(boundary_edges(mesh), (std::vector<MeshEdge>{{0, 1}, {0, 3}, {1, 2}, {2, 3}}));
+}
+
+// A triangle that repeats an index has no area and no edges: it neither adds
+// an edge from a position to itself nor hides a real border it lies along.
+TEST(MeshBoundaryEdges, DegenerateTriangleIsIgnored) {
+    Mesh mesh;
+    mesh.positions = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}};
+    mesh.triangles = {{0, 1, 2}, {0, 0, 1}};
+    EXPECT_EQ(boundary_edges(mesh), (std::vector<MeshEdge>{{0, 1}, {0, 2}, {1, 2}}));
+}
+
+// A closed tetrahedron sharing its positions: every edge has two triangles,
+// so none is drawn. Faces that share positions read as one smooth surface.
+TEST(MeshBoundaryEdges, ClosedSurfaceSharingPositionsHasNone) {
+    Mesh mesh;
+    mesh.positions = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+    mesh.triangles = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}};
+    EXPECT_TRUE(boundary_edges(mesh).empty());
 }
 
 }  // namespace
