@@ -11,6 +11,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -35,6 +36,7 @@ struct AddObject {
     core::LayerId layer;
     Shape shape;
     core::Mesh mesh;
+    core::Wireframe edges;
     std::optional<ObjectId> id;  // Minted at the first apply, kept for a redo.
 };
 
@@ -107,8 +109,9 @@ struct SetCurrentLayer {
 /// - a layer that holds objects cannot be removed (`LayerError::InUse`).
 class Edit final {
 public:
-    /// Adds a shape to `layer`, tessellated now to within `deflection`, so
-    /// that a failure of the kernel is reported before the edit exists.
+    /// Adds a shape to `layer`, meshed for display now (`display`, faces and
+    /// edges) to within `deflection`, so that a failure of the kernel is
+    /// reported before the edit exists.
     [[nodiscard]] static std::expected<Edit, GeometryError> add_object(
         std::string name, core::LayerId layer, const Shape& shape, core::Millimetres deflection);
     [[nodiscard]] static Edit remove_object(ObjectId id);

@@ -28,8 +28,11 @@ std::vector<DisplayItem> Model::visible_items(const core::LayerTable& layers) co
     for (const Object& entry : objects_) {
         const auto layer = layers.layer(entry.layer);
         if (layer && layer->get().visible) {
-            items.push_back(DisplayItem{
-                .id = entry.id, .mesh = std::cref(entry.mesh), .colour = layer->get().colour});
+            items.push_back(DisplayItem{.id = entry.id,
+                                        .revision = entry.revision,
+                                        .mesh = std::cref(entry.mesh),
+                                        .edges = std::cref(entry.edges),
+                                        .colour = layer->get().colour});
         }
     }
     return items;

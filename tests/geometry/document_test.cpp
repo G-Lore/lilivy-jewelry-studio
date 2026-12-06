@@ -52,7 +52,8 @@ LayerId add_layer(Document& document, std::string name, core::Rgb colour) {
 /// Everything an edit can change, in a form that compares whole.
 using LayerRow =
     std::tuple<std::uint32_t, std::string, std::uint8_t, std::uint8_t, std::uint8_t, bool, bool>;
-using ObjectRow = std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>;
+using ObjectRow =
+    std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t, std::size_t, std::uint32_t>;
 struct Snapshot {
     std::vector<LayerRow> layers;
     std::uint32_t current;
@@ -70,7 +71,8 @@ Snapshot snapshot(const Document& document) {
     }
     for (const Object& object : document.model().objects()) {
         result.objects.emplace_back(object.id.value(), object.name, object.layer.value(),
-                                    object.mesh.triangles.size());
+                                    object.mesh.triangles.size(), object.edges.edges.size(),
+                                    object.revision);
     }
     return result;
 }
@@ -84,6 +86,8 @@ TEST(Document, UndoAddRemovesTheObjectAndItsMesh) {
     EXPECT_EQ(added.layer, stones);
     EXPECT_EQ(added.name, "Box");
     EXPECT_EQ(added.mesh.triangles.size(), 12U);  // Six faces, two triangles each.
+    EXPECT_EQ(added.edges.edges.size(), 12U);
+    EXPECT_EQ(added.revision, 0U);
     EXPECT_TRUE(document.model().uses(stones));
 
     ASSERT_TRUE(document.undo());
@@ -118,6 +122,8 @@ TEST(Document, VisibleItemsLeaveOutHiddenLayers) {
     EXPECT_EQ(items[1].id, ruby);
     EXPECT_EQ(items[1].colour, kRed);
     EXPECT_EQ(&items[1].mesh.get(), &document.model().objects()[1].mesh);
+    EXPECT_EQ(&items[1].edges.get(), &document.model().objects()[1].edges);
+    EXPECT_EQ(items[1].revision, document.model().objects()[1].revision);
 
     ASSERT_TRUE(document.push(Edit::set_layer_visible(stones, false)));
     items = document.model().visible_items(document.layers());
@@ -193,6 +199,35 @@ TEST(Document, RejectedEditLeavesHistoryAlone) {
     ASSERT_TRUE(document.can_redo());
     ASSERT_EQ(document.redo(), true);
     EXPECT_TRUE(document.layers().layer(stones).has_value());
+}
+
+// An object's revision counts changes to its geometry. No edit so far
+// changes that (replacing a shape will): renaming or recolouring its layer,
+// hiding it, making another current or moving the object to another layer
+// change how it is drawn, which `DisplayItem` carries, not what. Undo and
+// redo of each leave it too.
+TEST(Document, RevisionCountsGeometryOnly) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Ruby", stones)));
+    const ObjectId ruby = document.model().objects().front().id;
+    const auto revision = [&document, ruby] {
+        const auto object = document.model().object(ruby);
+        EXPECT_TRUE(object.has_value());
+        return object ? object->get().revision : ~0U;
+    };
+    ASSERT_EQ(revision(), 0U);
+
+    for (Edit edit : {Edit::rename_layer(stones, "Gems"), Edit::set_layer_colour(stones, kBlue),
+                      Edit::set_layer_visible(stones, false), Edit::set_current_layer(stones),
+                      Edit::move_to_layer(ruby, LayerTable::kDefaultLayer)}) {
+        ASSERT_TRUE(document.push(std::move(edit)));
+        EXPECT_EQ(revision(), 0U);
+        ASSERT_TRUE(document.undo());
+        EXPECT_EQ(revision(), 0U);
+        ASSERT_EQ(document.redo(), true);
+        EXPECT_EQ(revision(), 0U);
+    }
 }
 
 // Every kind of edit, then undo to the start and redo to the end: each state
