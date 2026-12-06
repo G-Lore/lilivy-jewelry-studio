@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "lilivy/core/units.hpp"
+
+namespace lilivy::core {
+
+/// Why a command line was rejected, and where: `column` counts characters
+/// (Unicode code points) from 1, so a caret can be drawn under it.
+struct CommandError {
+    std::size_t column;
+    std::string message;
+
+    friend bool operator==(const CommandError& lhs, const CommandError& rhs) = default;
+};
+
+/// What a token is, as the tokenizer sees it.
+enum class TokenKind : std::uint8_t {
+    Word,    ///< A bare word that is not a number.
+    Number,  ///< A bare word that starts like a number: a digit, or `.` or
+             ///< `-` before one. It may carry a unit suffix (`10mm`).
+    Quoted,  ///< Text in double quotes, which may hold spaces.
+};
+
+/// One token of a command line. `text` is the token as typed, without the
+/// quotes of a quoted one; `column` is where it starts (its opening quote,
+/// for a quoted one).
+struct Token {
+    TokenKind kind;
+    std::string text;
+    std::size_t column;
+
+    friend bool operator==(const Token& lhs, const Token& rhs) = default;
+};
+
+/// Splits `line` at spaces and tabs into words, numbers and quoted strings.
+/// A quoted string runs from a `"` at the start of a token to the next `"`,
+/// which must end the token; there are no escapes. Rejects an unterminated
+/// quote, at the column of its opening quote.
+[[nodiscard]] std::expected<std::vector<Token>, CommandError> tokenize(std::string_view line);
+
+/// Which handler runs a command. The parser only passes it through: what a
+/// command does is up to the layer that executes it, which chooses the ids.
+class HandlerId final {
+public:
+    constexpr explicit HandlerId(std::uint32_t value) noexcept : value_{value} {}
+
+    [[nodiscard]] constexpr std::uint32_t value() const noexcept { return value_; }
+
+    friend constexpr auto operator<=>(const HandlerId& lhs,
+                                      const HandlerId& rhs) noexcept = default;
+
+private:
+    std::uint32_t value_;
+};
+
+/// What an argument must be.
+enum class ArgumentKind : std::uint8_t {
+    Length,  ///< A number, in millimetres; an `mm` suffix is allowed.
+    Text,    ///< Any token, as text: a name, say.
+};
+
+/// One argument of a command: its name, for messages (`x`, `name`), and
+/// its kind.
+struct ArgumentSpec {
+    std::string name;
+    ArgumentKind kind;
+};
+
+/// A command: its name, one or more lowercase words (`box`, `layer new`),
+/// the arguments it takes, in order, and the handler that runs it.
+struct CommandSpec {
+    std::string name;
+    std::vector<ArgumentSpec> arguments;
+    HandlerId handler;
+};
+
+/// A parsed argument, and the column its token starts at, for an error a
+/// handler finds later (no layer of that name, say).
+struct Argument {
+    std::variant<Millimetres, std::string> value;
+    std::size_t column;
+};
+
+/// A command line that names a command and gives it the arguments it takes.
+struct ParsedCommand {
+    HandlerId handler;
+    std::string name;  ///< The command's full name, however it was typed.
+    std::vector<Argument> arguments;
+};
+
+/// Why a command could not be registered.
+enum class RegistryError : std::uint8_t {
+    InvalidName,    ///< Empty, or a word that is not lowercase ASCII letters.
+    DuplicateName,  ///< Another command has the name.
+    NameClash,      ///< The name's words begin another command's name, or the
+                    ///< other way round (`layer` beside `layer new`).
+};
+
+/// The commands a command line can run, and the parser that finds them.
+///
+/// Each word of a command is matched on its own and ignores ASCII case: a
+/// word typed in full names its command, and so does any prefix that only
+/// one command's word at that place starts with (`z e` is `zoom extents`).
+/// No command's name begins another's, so the words always end at a
+/// command, and its arguments follow.
+class CommandRegistry final {
+public:
+    [[nodiscard]] std::expected<void, RegistryError> add(CommandSpec spec);
+
+    [[nodiscard]] const std::vector<CommandSpec>& commands() const noexcept { return commands_; }
+
+    /// Parses `line` into the command it names and that command's arguments.
+    [[nodiscard]] std::expected<ParsedCommand, CommandError> parse(std::string_view line) const;
+
+    /// The names of the commands whose full name starts with `typed`, in
+    /// the order they were added, ignoring ASCII case: completions for a
+    /// command not yet typed in full.
+    [[nodiscard]] std::vector<std::string> completions(std::string_view typed) const;
+
+private:
+    std::vector<CommandSpec> commands_;
+    std::vector<std::vector<std::string>> words_;  // Each command's name, split at spaces.
+};
+
+}  // namespace lilivy::core
