@@ -4,16 +4,22 @@
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 
 #include <QAction>
-#include <QLabel>
+#include <QKeySequence>
 #include <QMenu>
 #include <QObject>
 #include <QPointer>
+#include <QStatusBar>
 #include <QString>
 #include <QTest>
 
 #include <array>
 
-#include "lilivy/ui/make_child.hpp"
+#include "lilivy/core/colour.hpp"
+#include "lilivy/core/layer.hpp"
+#include "lilivy/geometry/edit.hpp"
+#include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/layers_panel.hpp"
+#include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 
 namespace lilivy::ui::test {
@@ -22,9 +28,9 @@ namespace {
 using KDDockWidgets::QtWidgets::DockWidget;
 using namespace Qt::StringLiterals;
 
-// The action in the View menu whose object name is `name`, or null.
-QAction* view_action(const MainWindow& window, const QString& name) {
-    const auto* menu = window.findChild<QMenu*>(u"view"_s);
+// The action whose object name is `name` in the menu named `menu_name`, or null.
+QAction* menu_action(const MainWindow& window, const QString& menu_name, const QString& name) {
+    const auto* menu = window.findChild<QMenu*>(menu_name);
     if (menu == nullptr) {
         return nullptr;
     }
@@ -43,7 +49,8 @@ private Q_SLOTS:
     // Every dock is in the shown window, open and visible, under its name,
     // and so is the placeholder it holds.
     void docks_exist() {
-        MainWindow window;
+        DocumentController document;
+        MainWindow window(document);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
 
@@ -61,13 +68,14 @@ private Q_SLOTS:
     // Closing the command dock hides it; its View action opens it again, back
     // inside the main window rather than floating.
     void command_dock_closes_and_restores() {
-        MainWindow window;
+        DocumentController document;
+        MainWindow window(document);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
 
         const QPointer<DockWidget> dock = window.findChild<DockWidget*>(u"command"_s);
         QVERIFY(dock != nullptr);
-        QAction* restore = view_action(window, u"show_command"_s);
+        QAction* restore = menu_action(window, u"view"_s, u"show_command"_s);
         QVERIFY(restore != nullptr);
 
         dock->forceClose();
@@ -88,13 +96,14 @@ private Q_SLOTS:
     void window_deletes_a_closed_dock() {
         QPointer<DockWidget> dock;
         {
-            MainWindow window;
+            DocumentController document;
+            MainWindow window(document);
             window.show();
             QVERIFY(QTest::qWaitForWindowExposed(&window));
 
             dock = window.findChild<DockWidget*>(u"command"_s);
             QVERIFY(dock != nullptr);
-            QAction* toggle = view_action(window, u"show_command"_s);
+            QAction* toggle = menu_action(window, u"view"_s, u"show_command"_s);
             QVERIFY(toggle != nullptr);
 
             toggle->trigger();
@@ -104,16 +113,62 @@ private Q_SLOTS:
         QVERIFY(dock.isNull());
     }
 
-    // The central widget is shown inside the window.
-    void central_widget_is_shown() {
-        MainWindow window;
-        QLabel& central = make_child<QLabel>(window, u"central"_s);
-        window.set_central(central);
+    // The viewport grid is the central widget, shown inside the window, and
+    // the Layers dock holds the layers panel.
+    void grid_and_panel_are_shown() {
+        DocumentController document;
+        MainWindow window(document);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-        QCOMPARE(central.window(), &window);
-        QVERIFY(central.isVisible());
+        ViewportGrid& grid = window.viewports();
+        QCOMPARE(grid.window(), &window);
+        QVERIFY(grid.isVisible());
+        const auto* layers = window.findChild<DockWidget*>(u"layers"_s);
+        QVERIFY(layers != nullptr);
+        QVERIFY(qobject_cast<LayersPanel*>(layers->widget()) != nullptr);
+    }
+
+    // Undo and Redo are in the Edit menu, under the standard keys and both
+    // redo keys, and enabled only when there is something to undo or redo.
+    void edit_menu_undoes_and_redoes() {
+        DocumentController document;
+        MainWindow window(document);
+        QAction* undo = menu_action(window, u"edit"_s, u"undo"_s);
+        QAction* redo = menu_action(window, u"edit"_s, u"redo"_s);
+        QVERIFY(undo != nullptr);
+        QVERIFY(redo != nullptr);
+        for (const QKeySequence& key : QKeySequence::keyBindings(QKeySequence::Undo)) {
+            QVERIFY(undo->shortcuts().contains(key));
+        }
+        QVERIFY(redo->shortcuts().contains(QKeySequence(Qt::CTRL | Qt::Key_Y)));
+        QVERIFY(redo->shortcuts().contains(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)));
+        QVERIFY(!undo->isEnabled());
+        QVERIFY(!redo->isEnabled());
+
+        const core::Rgb red{.red = 255, .green = 0, .blue = 0};
+        QVERIFY(document.push(geometry::Edit::add_layer("Stones", red)));
+        QVERIFY(undo->isEnabled());
+        QVERIFY(!redo->isEnabled());
+
+        undo->trigger();
+        QCOMPARE(document.document().layers().layers().size(), 1U);
+        QVERIFY(!undo->isEnabled());
+        QVERIFY(redo->isEnabled());
+
+        redo->trigger();
+        QCOMPARE(document.document().layers().layers().size(), 2U);
+        QVERIFY(undo->isEnabled());
+        QVERIFY(!redo->isEnabled());
+    }
+
+    // An edit the document refuses is reported in the status bar.
+    void refused_edit_is_reported() {
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(!document.push(geometry::Edit::remove_layer(core::LayerTable::kDefaultLayer)));
+        QCOMPARE(window.statusBar()->currentMessage(),
+                 describe(geometry::EditError{core::LayerError::LastLayer}));
     }
 };
 

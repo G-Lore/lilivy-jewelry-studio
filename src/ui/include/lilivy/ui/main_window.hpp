@@ -5,7 +5,10 @@
 
 #include <memory>
 
-class QWidget;
+#include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/viewport_grid.hpp"
+
+class QAction;
 
 namespace KDDockWidgets::QtWidgets {
 class DockWidget;
@@ -13,10 +16,19 @@ class DockWidget;
 
 namespace lilivy::ui {
 
-/// The application's main window: a KDDockWidgets main window with a central
-/// area and three docks, whose object names are `layers`, `properties` and
-/// `command`. The View menu (object name `view`) holds an action per dock,
-/// `show_<name>`, that closes the dock and opens it again where it was.
+/// The application's main window, showing one document: a KDDockWidgets
+/// main window with the viewport grid in its central area and three docks,
+/// whose object names are `layers`, `properties` and `command`. The Layers
+/// dock holds a `LayersPanel`.
+///
+/// The Edit menu (object name `edit`) holds Undo and Redo (`undo`, `redo`):
+/// Ctrl+Z, and both Ctrl+Y and Ctrl+Shift+Z, beside the platform's own keys.
+/// The View menu (`view`) holds an action per dock, `show_<name>`, that
+/// closes the dock and opens it again where it was. An edit the document
+/// refuses is reported in the status bar.
+///
+/// The viewports draw the document's visible objects, again after every
+/// change to it.
 ///
 /// The window owns its docks. KDDockWidgets parents a dock to whichever
 /// window shows it and leaves a closed dock without a parent, so Qt's
@@ -29,7 +41,8 @@ class MainWindow final : public KDDockWidgets::QtWidgets::MainWindow {
     Q_OBJECT
 
 public:
-    MainWindow();
+    /// `document` must outlive the window.
+    explicit MainWindow(DocumentController& document);
     ~MainWindow() override;
 
     MainWindow(const MainWindow&) = delete;
@@ -37,15 +50,20 @@ public:
     MainWindow(MainWindow&&) = delete;
     MainWindow& operator=(MainWindow&&) = delete;
 
-    /// Shows `widget` in the central area, which the docks surround. The
-    /// window adopts it (Qt parent ownership): create it with
-    /// `make_child<T>(window)`, and never delete it yourself.
-    void set_central(QWidget& widget);
+    /// The viewport grid in the central area, a child of the window.
+    [[nodiscard]] ViewportGrid& viewports() const noexcept { return *grid_; }
 
 private:
+    void document_changed();
+
+    DocumentController* document_;  // Not owned; outlives the window.
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> layers_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> properties_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> command_;
+    // Children of the window, which owns them (Qt parent ownership).
+    ViewportGrid* grid_;
+    QAction* undo_ = nullptr;
+    QAction* redo_ = nullptr;
 };
 
 }  // namespace lilivy::ui

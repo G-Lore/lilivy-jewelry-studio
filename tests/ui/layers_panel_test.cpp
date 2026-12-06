@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/ui/layers_panel.hpp"
+
+#include <kddockwidgets/qtwidgets/views/DockWidget.h>
+
+#include <QAbstractItemModel>
+#include <QAction>
+#include <QColor>
+#include <QImage>
+#include <QObject>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QString>
+#include <QTableView>
+#include <QTest>
+#include <QWidget>
+
+#include <utility>
+
+#include "lilivy/core/colour.hpp"
+#include "lilivy/core/layer.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/edit.hpp"
+#include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/main_window.hpp"
+#include "lilivy/ui/viewport.hpp"
+#include "lilivy/ui/viewport_grid.hpp"
+#include "suites.hpp"
+
+namespace lilivy::ui::test {
+namespace {
+
+using core::LayerTable;
+using core::Millimetres;
+using namespace Qt::StringLiterals;
+
+// The layer table of `panel`, as its user edits it: through the view's model.
+QAbstractItemModel& table_model(const QWidget& panel) {
+    const auto* table = panel.findChild<QTableView*>(u"layer_table"_s);
+    if (table == nullptr) {
+        qFatal("The layers panel has no layer_table");
+    }
+    return *table->model();
+}
+
+// What a user's click on a check box does: the view sets the cell's state.
+bool set_checked(QAbstractItemModel& model, int row, int column, bool checked) {
+    return model.setData(model.index(row, column), checked ? Qt::Checked : Qt::Unchecked,
+                         Qt::CheckStateRole);
+}
+
+// Whether the centre of `view`'s picture differs from its corner, where
+// nothing of a fitted scene reaches: whether something is drawn there.
+bool centre_is_drawn(Viewport& view) {
+    const QImage image = view.grabFramebuffer();
+    return image.pixelColor(image.width() / 2, image.height() / 2) != image.pixelColor(1, 1);
+}
+
+class LayersPanelTest final : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    // Hiding the box's layer through the panel clears it from the views;
+    // Edit > Undo draws it again.
+    void hidden_layer_is_not_drawn() {
+        DocumentController document;
+        MainWindow window(document);
+        auto box = geometry::make_box(Millimetres{20.0}, Millimetres{20.0}, Millimetres{10.0});
+        QVERIFY(box.has_value());
+        auto add =
+            geometry::Edit::add_object("Box", LayerTable::kDefaultLayer, *box, Millimetres{0.05});
+        QVERIFY(add.has_value());
+        QVERIFY(document.push(*std::move(add)));
+        window.resize(1280, 800);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.viewports().zoom_extents();
+
+        Viewport& front = window.viewports().viewport(core::StandardView::Front);
+        const bool drawn = centre_is_drawn(front);
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        QVERIFY(drawn);
+
+        auto* panel = window.findChild<LayersPanel*>();
+        QVERIFY(panel != nullptr);
+        QVERIFY(set_checked(table_model(*panel), 0, LayerListModel::kVisible, false));
+        QVERIFY(!document.document().layers().is_visible(LayerTable::kDefaultLayer));
+        QVERIFY(!centre_is_drawn(front));
+
+        auto* undo = window.findChild<QAction*>(u"undo"_s);
+        QVERIFY(undo != nullptr);
+        undo->trigger();
+        QVERIFY(document.document().layers().is_visible(LayerTable::kDefaultLayer));
+        QVERIFY(centre_is_drawn(front));
+    }
+
+    // The panel's edits go through the undo stack: add, rename, lock, make
+    // current and remove each undo.
+    void panel_edits_undo() {
+        DocumentController document;
+        LayersPanel panel(document);
+        QAbstractItemModel& model = table_model(panel);
+        QCOMPARE(model.rowCount(), 1);
+
+        auto* add = panel.findChild<QPushButton*>(u"add_layer"_s);
+        QVERIFY(add != nullptr);
+        add->click();
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(model.data(model.index(1, LayerListModel::kName)).toString(), u"Layer 1"_s);
+        QVERIFY(panel.selected().has_value());
+        const core::LayerId added = *panel.selected();
+
+        QVERIFY(model.setData(model.index(1, LayerListModel::kName), u"Stones"_s, Qt::EditRole));
+        QCOMPARE(model.data(model.index(1, LayerListModel::kName)).toString(), u"Stones"_s);
+        QVERIFY(set_checked(model, 1, LayerListModel::kLocked, true));
+        QVERIFY(document.document().layers().is_locked(added));
+        QCOMPARE(model.data(model.index(1, LayerListModel::kLocked), Qt::CheckStateRole)
+                     .value<Qt::CheckState>(),
+                 Qt::Checked);
+
+        auto* current = panel.findChild<QPushButton*>(u"make_current"_s);
+        QVERIFY(current != nullptr);
+        current->click();
+        QCOMPARE(document.document().layers().current(), added);
+        QVERIFY(!model.data(model.index(1, LayerListModel::kCurrent)).toString().isEmpty());
+        QVERIFY(model.data(model.index(0, LayerListModel::kCurrent)).toString().isEmpty());
+
+        document.undo();  // make current
+        document.undo();  // lock
+        QCOMPARE(document.document().layers().current(), LayerTable::kDefaultLayer);
+        QVERIFY(!document.document().layers().is_locked(added));
+        document.undo();  // rename
+        QCOMPARE(model.data(model.index(1, LayerListModel::kName)).toString(), u"Layer 1"_s);
+        document.undo();  // add
+        QCOMPARE(model.rowCount(), 1);
+        QVERIFY(!document.document().can_undo());
+
+        document.redo();
+        QCOMPARE(model.rowCount(), 2);
+        // Select the restored layer, and remove it through the panel.
+        panel.findChild<QTableView*>()->selectRow(1);
+        auto* remove = panel.findChild<QPushButton*>(u"remove_layer"_s);
+        QVERIFY(remove != nullptr);
+        remove->click();
+        QCOMPARE(model.rowCount(), 1);
+        document.undo();
+        QCOMPARE(model.rowCount(), 2);
+    }
+
+    // An undo that puts a layer back above the selected one moves the
+    // selected layer down a row: the selection moves with it.
+    void selection_follows_its_layer() {
+        DocumentController document;
+        LayersPanel panel(document);
+        auto* table = panel.findChild<QTableView*>(u"layer_table"_s);
+        QVERIFY(table != nullptr);
+        const core::Rgb red{.red = 255, .green = 0, .blue = 0};
+        QVERIFY(document.push(geometry::Edit::add_layer("A", red)));
+        QVERIFY(document.push(geometry::Edit::add_layer("B", red)));
+        const core::LayerId a = document.document().layers().layers()[1].id;
+        const core::LayerId b = document.document().layers().layers()[2].id;
+
+        QVERIFY(document.push(geometry::Edit::remove_layer(a)));
+        table->selectRow(1);
+        QCOMPARE(panel.selected(), b);
+        document.undo();
+        QCOMPARE(document.document().layers().position(a), 1U);
+        QCOMPARE(panel.selected(), b);
+    }
+
+    // Double-clicking a layer's current mark makes that layer current,
+    // whichever row is selected.
+    void double_clicked_mark_makes_its_layer_current() {
+        DocumentController document;
+        LayersPanel panel(document);
+        auto* table = panel.findChild<QTableView*>(u"layer_table"_s);
+        QVERIFY(table != nullptr);
+        const core::Rgb red{.red = 255, .green = 0, .blue = 0};
+        QVERIFY(document.push(geometry::Edit::add_layer("A", red)));
+        const core::LayerId a = document.document().layers().layers()[1].id;
+        table->selectRow(0);
+
+        Q_EMIT table->doubleClicked(table->model()->index(1, LayerListModel::kCurrent));
+        QCOMPARE(document.document().layers().current(), a);
+    }
+
+    // Ctrl+Z undoes with the focus in a floating dock, a window of its own:
+    // a floating dock is a Qt::Tool window, whose window shortcuts Qt takes
+    // from its parent, the main window.
+    void undo_key_works_in_a_floating_dock() {
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const core::Rgb red{.red = 255, .green = 0, .blue = 0};
+        QVERIFY(document.push(geometry::Edit::add_layer("A", red)));
+
+        auto* dock = window.findChild<KDDockWidgets::QtWidgets::DockWidget*>(u"layers"_s);
+        QVERIFY(dock != nullptr);
+        dock->setFloating(true);
+        // The QWidget window, not KDDockWidgets' own window() of the same name.
+        QWidget* floating = dock->QWidget::window();
+        QVERIFY(floating != &window);
+        floating->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(floating));
+        auto* table = dock->findChild<QTableView*>(u"layer_table"_s);
+        QVERIFY(table != nullptr);
+        table->setFocus();
+
+        QTest::keyClick(table, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(document.document().layers().layers().size(), 1U);
+    }
+
+    // A refused edit changes nothing and says why; an edit that would
+    // change nothing is not pushed at all.
+    void refused_and_empty_edits() {
+        DocumentController document;
+        LayersPanel panel(document);
+        QAbstractItemModel& model = table_model(panel);
+        QSignalSpy rejected(&document, &DocumentController::rejected);
+
+        QVERIFY(!model.setData(model.index(0, LayerListModel::kName), QString{}, Qt::EditRole));
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(model.data(model.index(0, LayerListModel::kName)).toString(), u"Default"_s);
+
+        QVERIFY(model.setData(model.index(0, LayerListModel::kName), u"Default"_s, Qt::EditRole));
+        QVERIFY(set_checked(model, 0, LayerListModel::kVisible, true));
+        QVERIFY(!document.document().can_undo());
+    }
+};
+
+}  // namespace
+
+int run_layers_panel_tests(int argc, char** argv) {
+    LayersPanelTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+}  // namespace lilivy::ui::test
+
+#include "layers_panel_test.moc"

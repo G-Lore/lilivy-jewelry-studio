@@ -13,7 +13,11 @@
 > with Layers, Properties and Command docks, and the `ui` tests run headless
 > under the same gates. The central area is four OpenGL viewports, Top, Front,
 > Right and Perspective, drawing a box with a camera from `core`; the ui
-> tests read their pixels under llvmpipe. Next: layers and undo.
+> tests read their pixels under llvmpipe. The box is now an object of a
+> document, on a layer: the Layers panel adds, renames, colours, hides, locks
+> and removes layers and sets the current one, and every edit, the box
+> included, goes through an undo stack behind Edit > Undo and Redo. Next:
+> the command line.
 
 ## How to read this
 
@@ -31,9 +35,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 30% | 27 | Ring sizes, the mesh type and the viewport camera done; gems, metals, settings rules to come |
-| geometry | In build | 10% | 15 | OpenCASCADE through vcpkg; a box, its volume and its tessellation; the modeling core to come |
-| ui | In build | 35% | 11 | The main window with its docks, Qt object ownership and the four viewports; layers and the command line to come |
+| core | In build | 40% | 42 | Ring sizes, the mesh type, the viewport camera, layers and the undo stack done; gems, metals, settings rules to come |
+| geometry | In build | 20% | 23 | OpenCASCADE through vcpkg; a box, its volume and its tessellation; the document model and its undoable edits; the modeling core to come |
+| ui | In build | 50% | 19 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel and undo; the command line to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -46,6 +50,9 @@ and stable in real use).
       borders, the form shapes take for display
 - [x] Viewport camera (`Camera`): the four standard views, orbit, pan, zoom and
       fit, with the vector and matrix arithmetic they need
+- [x] Layers (`LayerTable`): add, rename, remove, colour, show/hide, lock and
+      the current layer, each rejection its own error
+- [x] Undo stack (`UndoStack`), generic over its edit records
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
 - [ ] Gem cuts with standard proportions and carat-weight estimate
 - [ ] Metal alloys with density and casting weight
@@ -56,7 +63,7 @@ and stable in real use).
       exceptions become `GeometryError` values
 - [x] Box, and the volume of a shape
 - [x] Tessellation into `core::Mesh`, with face placement and orientation applied
-- [ ] Document model: objects with ids, on layers, edited through undo
+- [x] Document model: objects with ids, on layers, edited through undo
 - [ ] Curves, sweeps and rail sweeps
 - [ ] Booleans and fillets
 - [ ] STEP and STL import and export
@@ -69,7 +76,7 @@ and stable in real use).
 - [x] `make_child`: Qt parent ownership through one checked function
 - [x] Headless ui tests under Valgrind and the sanitizers (`xvfb-run`)
 - [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore
-- [ ] Layers panel and undo
+- [x] Layers panel, and Undo and Redo in the Edit menu
 - [ ] Command line
 
 ## Milestones
