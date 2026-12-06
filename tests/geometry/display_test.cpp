@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/geometry/display.hpp"
+
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRep_Tool.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstddef>
+#include <initializer_list>
+#include <limits>
+#include <utility>
+
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/core/wireframe.hpp"
+#include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tessellate.hpp"
+#include "shape_access.hpp"
+
+namespace lilivy::geometry {
+namespace {
+
+using core::Millimetres;
+using core::Point3;
+
+constexpr Millimetres kDeflection{0.1};
+// The box: (0, 0, 0) to (10, 20, 5).
+constexpr Point3 kBoxMax{10.0, 20.0, 5.0};
+// A box's edges are straight, so the mesh puts their ends on the corners up
+// to rounding.
+constexpr double kOnCorner = 1e-9;
+
+Shape make_test_box() {
+    auto box = make_box(Millimetres{kBoxMax.x}, Millimetres{kBoxMax.y}, Millimetres{kBoxMax.z});
+    return std::move(box).value();
+}
+
+Display display_of(const Shape& shape) {
+    auto drawn = display(shape, kDeflection);
+    EXPECT_TRUE(drawn.has_value()) << drawn.error().message;
+    return drawn.has_value() ? *std::move(drawn) : Display{};
+}
+
+bool near(const Point3& actual, const gp_Pnt& expected) {
+    return std::abs(actual.x - expected.X()) < kOnCorner &&
+           std::abs(actual.y - expected.Y()) < kOnCorner &&
+           std::abs(actual.z - expected.Z()) < kOnCorner;
+}
+
+bool is_corner(const Point3& point) {
+    const auto on = [](double value, double max) {
+        return std::abs(value) < kOnCorner || std::abs(value - max) < kOnCorner;
+    };
+    return on(point.x, kBoxMax.x) && on(point.y, kBoxMax.y) && on(point.z, kBoxMax.z);
+}
+
+// Twelve edges, each drawn, each from one corner to another.
+TEST(Display, BoxHasTwelveEdgesBetweenCorners) {
+    const Display drawn = display_of(make_test_box());
+    ASSERT_EQ(drawn.edges.edges.size(), 12U);
+    for (const core::Polyline& edge : drawn.edges.edges) {
+        ASSERT_GE(edge.points.size(), 2U);
+        EXPECT_TRUE(is_corner(edge.points.front()));
+        EXPECT_TRUE(is_corner(edge.points.back()));
+    }
+    const auto box = core::bounds(drawn.edges);
+    ASSERT_TRUE(box.has_value());
+    EXPECT_NEAR(box->max.x, kBoxMax.x, kOnCorner);
+    EXPECT_NEAR(box->max.y, kBoxMax.y, kOnCorner);
+    EXPECT_NEAR(box->max.z, kBoxMax.z, kOnCorner);
+}
+
+// An edge's index is its index in the kernel's edge map: the polyline at
+// index i runs between the two vertices of the map's edge i + 1. A box's
+// edges all have the same shape of polyline, so only their ends tell one
+// numbering from another.
+TEST(Display, EdgeIndexIsTheKernelsEdgeMapIndex) {
+    const Shape box = make_test_box();
+    const Display drawn = display_of(box);
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
+    TopExp::MapShapes(detail::ShapeAccess::occt(box), TopAbs_EDGE, map);
+    ASSERT_EQ(drawn.edges.edges.size(), static_cast<std::size_t>(map.Extent()));
+    for (int index = 1; index <= map.Extent(); ++index) {
+        TopoDS_Vertex first;
+        TopoDS_Vertex last;
+        TopExp::Vertices(TopoDS::Edge(map.FindKey(index)), first, last);
+        const gp_Pnt from = BRep_Tool::Pnt(first);
+        const gp_Pnt to = BRep_Tool::Pnt(last);
+        const core::Polyline& edge = drawn.edges.edges.at(static_cast<std::size_t>(index - 1));
+        ASSERT_GE(edge.points.size(), 2U);
+        const Point3& start = edge.points.front();
+        const Point3& end = edge.points.back();
+        EXPECT_TRUE((near(start, from) && near(end, to)) || (near(start, to) && near(end, from)))
+            << "edge " << index;
+    }
+}
+
+// The faces are tessellate's, position for position.
+TEST(Display, MeshIsTessellates) {
+    const core::Mesh drawn = display_of(make_test_box()).mesh;
+    auto tessellated = tessellate(make_test_box(), kDeflection);
+    ASSERT_TRUE(tessellated.has_value());
+    const core::Mesh& mesh = *tessellated;
+    ASSERT_FALSE(mesh.triangles.empty());
+    ASSERT_EQ(drawn.positions.size(), mesh.positions.size());
+    for (std::size_t index = 0; index < mesh.positions.size(); ++index) {
+        EXPECT_EQ(drawn.positions.at(index).x, mesh.positions.at(index).x);
+        EXPECT_EQ(drawn.positions.at(index).y, mesh.positions.at(index).y);
+        EXPECT_EQ(drawn.positions.at(index).z, mesh.positions.at(index).z);
+    }
+    ASSERT_EQ(drawn.normals.size(), mesh.normals.size());
+    for (std::size_t index = 0; index < mesh.normals.size(); ++index) {
+        EXPECT_EQ(drawn.normals.at(index).x, mesh.normals.at(index).x);
+        EXPECT_EQ(drawn.normals.at(index).y, mesh.normals.at(index).y);
+        EXPECT_EQ(drawn.normals.at(index).z, mesh.normals.at(index).z);
+    }
+    EXPECT_EQ(drawn.triangles, mesh.triangles);
+}
+
+// The skips of a seam (a cylinder's) and of a degenerated edge (a cone's
+// apex) wait for a curved shape the asan gate can mesh: OpenCASCADE's mesher
+// trips UBSan on curved faces (#25).
+
+// An edge on no face, here a lone circle, has no triangles to follow and is
+// sampled from its curve: every point on the circle, closed, and more than
+// a few of them at this deflection.
+TEST(Display, FreeEdgeIsSampledFromItsCurve) {
+    constexpr double kRadius = 5.0;
+    const gp_Circ circle{gp_Ax2{gp_Pnt{1.0, 2.0, 3.0}, gp_Dir{0.0, 0.0, 1.0}}, kRadius};
+    const Shape wire = detail::ShapeAccess::wrap(BRepBuilderAPI_MakeEdge{circle}.Shape());
+    const Display drawn = display_of(wire);
+    EXPECT_TRUE(drawn.mesh.triangles.empty());
+    ASSERT_EQ(drawn.edges.edges.size(), 1U);
+    const core::Polyline& line = drawn.edges.edges.front();
+    ASSERT_GT(line.points.size(), 8U);
+    for (const Point3& point : line.points) {
+        EXPECT_NEAR(std::hypot(point.x - 1.0, point.y - 2.0), kRadius, 1e-9);
+        EXPECT_NEAR(point.z, 3.0, 1e-9);
+    }
+    EXPECT_NEAR(line.points.front().x, line.points.back().x, 1e-9);
+    EXPECT_NEAR(line.points.front().y, line.points.back().y, 1e-9);
+    // No chord strays further from the circle than the deflection.
+    for (std::size_t index = 1; index < line.points.size(); ++index) {
+        const Point3& a = line.points.at(index - 1);
+        const Point3& b = line.points.at(index);
+        const double mid_x = ((a.x + b.x) / 2.0) - 1.0;
+        const double mid_y = ((a.y + b.y) / 2.0) - 2.0;
+        EXPECT_LE(kRadius - std::hypot(mid_x, mid_y), kDeflection.value() + 1e-9);
+    }
+}
+
+TEST(Display, RejectsADeflectionThatIsNotPositive) {
+    const Shape box = make_test_box();
+    for (const double deflection : {0.0, -0.1, std::numeric_limits<double>::quiet_NaN(),
+                                    std::numeric_limits<double>::infinity()}) {
+        const auto drawn = display(box, Millimetres{deflection});
+        ASSERT_FALSE(drawn.has_value()) << "deflection " << deflection;
+        EXPECT_EQ(drawn.error().kind, GeometryErrorKind::InvalidArgument);
+    }
+}
+
+}  // namespace
+}  // namespace lilivy::geometry
