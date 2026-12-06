@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "lilivy/core/colour.hpp"
@@ -74,6 +75,10 @@ public:
     /// table next changes.
     [[nodiscard]] std::expected<std::reference_wrapper<const Layer>, LayerError> layer(
         LayerId id) const noexcept;
+
+    /// The layer named exactly `name` (names are unique), or nothing if none
+    /// is.
+    [[nodiscard]] std::optional<LayerId> id_of(std::string_view name) const noexcept;
 
     /// Where `id` is in display order, or nothing if no layer has it.
     [[nodiscard]] std::optional<std::size_t> position(LayerId id) const noexcept;
