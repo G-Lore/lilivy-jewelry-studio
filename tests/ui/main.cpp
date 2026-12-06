@@ -21,5 +21,6 @@ int main(int argc, char** argv) {
     failures += lilivy::ui::test::run_main_window_tests(argc, argv);
     failures += lilivy::ui::test::run_viewport_tests(argc, argv);
     failures += lilivy::ui::test::run_layers_panel_tests(argc, argv);
+    failures += lilivy::ui::test::run_command_panel_tests(argc, argv);
     return failures == 0 ? 0 : 1;
 }

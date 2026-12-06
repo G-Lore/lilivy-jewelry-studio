@@ -19,7 +19,7 @@ namespace lilivy::ui {
 /// The application's main window, showing one document: a KDDockWidgets
 /// main window with the viewport grid in its central area and three docks,
 /// whose object names are `layers`, `properties` and `command`. The Layers
-/// dock holds a `LayersPanel`.
+/// dock holds a `LayersPanel`, the Command dock a `CommandPanel`.
 ///
 /// The Edit menu (object name `edit`) holds Undo and Redo (`undo`, `redo`):
 /// Ctrl+Z, and both Ctrl+Y and Ctrl+Shift+Z, beside the platform's own keys.

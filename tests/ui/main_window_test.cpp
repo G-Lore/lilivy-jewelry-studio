@@ -17,6 +17,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -114,7 +115,7 @@ private Q_SLOTS:
     }
 
     // The viewport grid is the central widget, shown inside the window, and
-    // the Layers dock holds the layers panel.
+    // the Layers and Command docks hold their panels.
     void grid_and_panel_are_shown() {
         DocumentController document;
         MainWindow window(document);
@@ -127,6 +128,9 @@ private Q_SLOTS:
         const auto* layers = window.findChild<DockWidget*>(u"layers"_s);
         QVERIFY(layers != nullptr);
         QVERIFY(qobject_cast<LayersPanel*>(layers->widget()) != nullptr);
+        const auto* command = window.findChild<DockWidget*>(u"command"_s);
+        QVERIFY(command != nullptr);
+        QVERIFY(qobject_cast<CommandPanel*>(command->widget()) != nullptr);
     }
 
     // Undo and Redo are in the Edit menu, under the standard keys and both

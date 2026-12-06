@@ -4,6 +4,7 @@
 # The headers are listed so that AUTOMOC finds their Q_OBJECT: AUTOMOC looks
 # for a header beside each source, and ours live under include/.
 add_library(lilivy_ui STATIC
+    include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/document_controller.hpp
     include/lilivy/ui/layer_colours.hpp
     include/lilivy/ui/layers_panel.hpp
@@ -11,6 +12,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/make_child.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
+    src/command_panel.cpp
     src/document_controller.cpp
     src/layer_colours.cpp
     src/layers_panel.cpp

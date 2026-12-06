@@ -22,6 +22,7 @@
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
@@ -89,7 +90,8 @@ MainWindow::MainWindow(DocumentController& document)
     auto& panel = make_child<LayersPanel>(*layers_, document);
     layers_->setWidget(&panel);
     hold_place(*properties_);
-    hold_place(*command_);
+    auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
+    command_->setWidget(&commands);
     addDockWidget(layers_.get(), KDDockWidgets::Location_OnLeft);
     addDockWidget(properties_.get(), KDDockWidgets::Location_OnRight);
     addDockWidget(command_.get(), KDDockWidgets::Location_OnBottom);
