@@ -50,4 +50,15 @@ struct Mesh {
 /// "empty box" would be a valid-looking value every caller had to test for.
 [[nodiscard]] std::optional<Aabb> bounds(const Mesh& mesh) noexcept;
 
+/// An edge between two positions of a mesh, by index, the lower one first.
+using MeshEdge = std::array<std::uint32_t, 2>;
+
+/// The edges of `mesh` that only one triangle uses, sorted, each once.
+///
+/// Tessellation gives every face positions of its own, so these are the
+/// borders of the faces (and the rim of any open surface), never the
+/// diagonals inside one: the lines a CAD view draws over the shading. A
+/// triangle that repeats an index has no edges.
+[[nodiscard]] std::vector<MeshEdge> boundary_edges(const Mesh& mesh);
+
 }  // namespace lilivy::core
