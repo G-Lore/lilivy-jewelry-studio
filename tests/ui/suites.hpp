@@ -9,5 +9,6 @@ namespace lilivy::ui::test {
 
 int run_make_child_tests(int argc, char** argv);
 int run_main_window_tests(int argc, char** argv);
+int run_viewport_tests(int argc, char** argv);
 
 }  // namespace lilivy::ui::test

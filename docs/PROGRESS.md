@@ -4,14 +4,16 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-05** — M1, the application shell, is in build.
+> Snapshot: **2026-12-06** — M1, the application shell, is in build.
 > OpenCASCADE now comes from vcpkg on Linux and Windows, and the `geometry`
 > layer makes a box, measures its volume and tessellates it into a `core`
 > mesh, with no kernel type or exception crossing out of the layer, under
 > every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck).
 > Qt 6 and KDDockWidgets now come from vcpkg too: `lilivy` opens a main window
 > with Layers, Properties and Command docks, and the `ui` tests run headless
-> under the same gates. Next: the viewports.
+> under the same gates. The central area is four OpenGL viewports, Top, Front,
+> Right and Perspective, drawing a box with a camera from `core`; the ui
+> tests read their pixels under llvmpipe. Next: layers and undo.
 
 ## How to read this
 
@@ -29,9 +31,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 25% | 10 | Ring sizes and the mesh type done; gems, metals, settings rules to come |
+| core | In build | 30% | 27 | Ring sizes, the mesh type and the viewport camera done; gems, metals, settings rules to come |
 | geometry | In build | 10% | 15 | OpenCASCADE through vcpkg; a box, its volume and its tessellation; the modeling core to come |
-| ui | In build | 15% | 5 | The main window with its docks, and Qt object ownership; viewports, layers and the command line to come |
+| ui | In build | 35% | 11 | The main window with its docks, Qt object ownership and the four viewports; layers and the command line to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -40,7 +42,10 @@ and stable in real use).
 
 - [x] Strong length type (`Millimetres`)
 - [x] US ring sizes: from number, from inner diameter, diameter and circumference
-- [x] Triangle mesh value type (`Mesh`) with its bounding box, the form shapes take for display
+- [x] Triangle mesh value type (`Mesh`) with its bounding box and its face
+      borders, the form shapes take for display
+- [x] Viewport camera (`Camera`): the four standard views, orbit, pan, zoom and
+      fit, with the vector and matrix arithmetic they need
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
 - [ ] Gem cuts with standard proportions and carat-weight estimate
 - [ ] Metal alloys with density and casting weight
@@ -63,7 +68,7 @@ and stable in real use).
       action per panel in the View menu that closes it and reopens it in place
 - [x] `make_child`: Qt parent ownership through one checked function
 - [x] Headless ui tests under Valgrind and the sanitizers (`xvfb-run`)
-- [ ] Viewports: four OpenGL views with a camera, maximise and restore
+- [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore
 - [ ] Layers panel and undo
 - [ ] Command line
 

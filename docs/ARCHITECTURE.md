@@ -12,16 +12,19 @@ reference-counted handles, and is slow to start, so everything outside
 `geometry` sees plain value types and `std::expected` results, and `core`
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
-All three layers exist. `ui` holds only the main window and its empty docks
-so far, and the `lilivy` executable shows it.
+All three layers exist. `ui` holds the main window, its empty docks and the
+four viewports, and the `lilivy` executable shows a box in them.
 
 ## Layers
 
 ### core
 
 - **Holds:** domain values and rules that are true independent of any shape:
-  strong unit types (`Millimetres`), ring-size scales, and — as they land —
-  gem cuts and their proportions, metal alloys and densities, setting rules.
+  strong unit types (`Millimetres`), ring-size scales, the display mesh and
+  the viewport camera (`Camera`, with its vectors and matrices), and — as
+  they land — gem cuts and their proportions, metal alloys and densities,
+  setting rules. The camera is here rather than in `ui` because it is plain
+  arithmetic, tested without a GPU.
 - **Depends on:** the C++ standard library only.
 - **Must never know about:** Qt or OpenCASCADE, because its tests must run
   fast and memory-clean under Valgrind, and because these rules are the part
@@ -53,8 +56,18 @@ so far, and the `lilivy` executable shows it.
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window with a central area and
-  the Layers, Properties and Command docks (placeholders), and `make_child`,
-  the one way to create a Qt object owned by its parent (CODING_STANDARD §1).
+  the Layers, Properties and Command docks (placeholders); `ViewportGrid`,
+  the central area, with the Top, Front, Right and Perspective views in a
+  2×2 grid of splitters, any of which a double-click maximises; and
+  `make_child`, the one way to create a Qt object owned by its parent
+  (CODING_STANDARD §1).
+- **The viewport:** `Viewport` is a `QOpenGLWidget` on an OpenGL 4.5 core
+  context, drawing `SceneItem`s — a `core::Mesh` and a colour — with its
+  own shaders (ADR012): the triangles flat-shaded under a headlight, then
+  the borders of the faces as lines. Its camera is a `core::Camera`, moved
+  by the mouse (orbit, pan, zoom). It keeps the scene on the CPU, in the form
+  the GPU takes, and uploads it into each new context; its OpenGL objects are
+  deleted when the context goes or the widget does.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
@@ -64,7 +77,8 @@ so far, and the `lilivy` executable shows it.
   trip none of its checks, so the layer has no `.clang-tidy` of its own.
 
 The application's entry point, `src/app/main.cpp` (the `lilivy`
-executable), starts Qt and KDDockWidgets and shows the `MainWindow`; it
+executable), starts Qt and KDDockWidgets, shows the `MainWindow` with a
+box in its viewports (made, tessellated and handed over as a `SceneItem`); it
 holds nothing a test would want to reach.
 
 ## Components
@@ -75,7 +89,7 @@ holds nothing a test would want to reach.
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties and their tessellation |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
-| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, and Qt object ownership |
+| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, the viewports, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless under `xvfb-run` |
 
