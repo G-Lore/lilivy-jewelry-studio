@@ -40,7 +40,13 @@ four viewports, and the `lilivy` executable shows a box in them.
 
 - **Holds:** every call into OpenCASCADE (and Manifold, openNURBS): shape
   construction, booleans, sweeps, fillets, tessellation, file import/export.
-  Today: `Shape`, a box and its volume, and tessellation into `core::Mesh`.
+  Today: `Shape`, a box and its volume, and tessellation into `core::Mesh`;
+  and the document: `Model` (the objects, each a shape on a layer with the
+  mesh it was tessellated into when added), `Edit` (the edit records, a
+  closed `std::variant`, each applying and reverting itself) and `Document`
+  (the layers, the model and their `core::UndoStack`). The model and the
+  layers are read-only from outside the document: every change is an `Edit`
+  pushed onto the stack, so every change can be undone.
 - **Depends on:** `core`, OpenCASCADE and the other geometry libraries, all
   from vcpkg (ADR011).
 - **Must never know about:** Qt, because a geometry operation must be
@@ -90,7 +96,7 @@ holds nothing a test would want to reach.
 |---|---|---|---|
 | `lilivy_core` | static library | standard library | Domain values and rules, layers and the undo stack |
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
-| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties and their tessellation |
+| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties and their tessellation; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, the viewports, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |

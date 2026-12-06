@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <string>
+#include <variant>
+
+#include "lilivy/core/colour.hpp"
+#include "lilivy/core/layer.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/shape.hpp"
+
+namespace lilivy::geometry {
+
+/// What the edit records change: a document's layers and objects.
+struct DocumentState {
+    core::LayerTable layers;
+    Model model;
+};
+
+/// Why an edit was rejected: by the layer table, or by the model.
+using EditError = std::variant<core::LayerError, ModelError>;
+
+/// The records an `Edit` holds, one per kind of edit. Each keeps, when it is
+/// applied, what it needs to revert; build them through `Edit`'s factories.
+namespace edits {
+
+struct AddObject {
+    std::string name;
+    core::LayerId layer;
+    Shape shape;
+    core::Mesh mesh;
+    std::optional<ObjectId> id;  // Minted at the first apply, kept for a redo.
+};
+
+struct RemoveObject {
+    ObjectId id;
+    std::optional<Object> removed;
+    std::size_t position = 0;
+};
+
+struct MoveToLayer {
+    ObjectId id;
+    core::LayerId to;
+    std::optional<core::LayerId> from;
+};
+
+struct AddLayer {
+    std::string name;
+    core::Rgb colour;
+    std::optional<core::Layer> added;  // Set at the first apply: a redo restores it, id and all.
+};
+
+struct RenameLayer {
+    core::LayerId id;
+    std::string name;
+    std::string previous;
+};
+
+struct RemoveLayer {
+    core::LayerId id;
+    std::optional<core::Layer> removed;
+    std::size_t position = 0;
+};
+
+struct SetLayerColour {
+    core::LayerId id;
+    core::Rgb colour;
+    core::Rgb previous{};
+};
+
+struct SetLayerVisible {
+    core::LayerId id;
+    bool visible;
+    bool previous = false;
+};
+
+struct SetLayerLocked {
+    core::LayerId id;
+    bool locked;
+    bool previous = false;
+};
+
+struct SetCurrentLayer {
+    core::LayerId id;
+    std::optional<core::LayerId> previous;
+};
+
+}  // namespace edits
+
+/// One undoable edit of a document: the record `core::UndoStack` keeps.
+///
+/// A closed set of records, one `std::variant`, rather than an interface:
+/// records are plain values, and `std::visit` makes every kind handled.
+///
+/// `apply` checks before it changes anything, so a rejected edit leaves the
+/// state as it was; `revert` must only follow the `apply` that succeeded
+/// last, on the state that apply left (the undo stack's order guarantees
+/// both). Rules the records keep, beyond the layer table's own:
+/// - an object cannot be added to, removed from, or moved onto or off a
+///   locked layer (`ModelError::LayerLocked`);
+/// - a layer that holds objects cannot be removed (`LayerError::InUse`).
+class Edit final {
+public:
+    /// Adds a shape to `layer`, tessellated now to within `deflection`, so
+    /// that a failure of the kernel is reported before the edit exists.
+    [[nodiscard]] static std::expected<Edit, GeometryError> add_object(
+        std::string name, core::LayerId layer, const Shape& shape, core::Millimetres deflection);
+    [[nodiscard]] static Edit remove_object(ObjectId id);
+    [[nodiscard]] static Edit move_to_layer(ObjectId id, core::LayerId layer);
+
+    [[nodiscard]] static Edit add_layer(std::string name, core::Rgb colour);
+    [[nodiscard]] static Edit rename_layer(core::LayerId id, std::string name);
+    [[nodiscard]] static Edit remove_layer(core::LayerId id);
+    [[nodiscard]] static Edit set_layer_colour(core::LayerId id, core::Rgb colour);
+    [[nodiscard]] static Edit set_layer_visible(core::LayerId id, bool visible);
+    [[nodiscard]] static Edit set_layer_locked(core::LayerId id, bool locked);
+    [[nodiscard]] static Edit set_current_layer(core::LayerId id);
+
+    [[nodiscard]] std::expected<void, EditError> apply(DocumentState& state);
+    void revert(DocumentState& state);
+
+private:
+    using Record =
+        std::variant<edits::AddObject, edits::RemoveObject, edits::MoveToLayer, edits::AddLayer,
+                     edits::RenameLayer, edits::RemoveLayer, edits::SetLayerColour,
+                     edits::SetLayerVisible, edits::SetLayerLocked, edits::SetCurrentLayer>;
+
+    explicit Edit(Record record) noexcept;
+
+    Record record_;
+};
+
+}  // namespace lilivy::geometry

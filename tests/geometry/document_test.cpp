@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/geometry/document.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <expected>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "lilivy/core/colour.hpp"
+#include "lilivy/core/layer.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/shape.hpp"
+
+namespace lilivy::geometry {
+namespace {
+
+using core::LayerError;
+using core::LayerId;
+using core::LayerTable;
+using core::Millimetres;
+
+constexpr core::Rgb kRed{.red = 255, .green = 0, .blue = 0};
+constexpr core::Rgb kBlue{.red = 0, .green = 0, .blue = 255};
+constexpr Millimetres kDeflection{0.1};
+
+Shape box() {
+    auto shape = make_box(Millimetres{2.0}, Millimetres{3.0}, Millimetres{4.0});
+    EXPECT_TRUE(shape.has_value());
+    return *std::move(shape);
+}
+
+Edit add_box(std::string name, LayerId layer) {
+    auto edit = Edit::add_object(std::move(name), layer, box(), kDeflection);
+    EXPECT_TRUE(edit.has_value());
+    return *std::move(edit);
+}
+
+/// Adds a layer and returns its id: the last in the table.
+LayerId add_layer(Document& document, std::string name, core::Rgb colour) {
+    EXPECT_TRUE(document.push(Edit::add_layer(std::move(name), colour)));
+    return document.layers().layers().back().id;
+}
+
+/// Everything an edit can change, in a form that compares whole.
+using LayerRow =
+    std::tuple<std::uint32_t, std::string, std::uint8_t, std::uint8_t, std::uint8_t, bool, bool>;
+using ObjectRow = std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>;
+struct Snapshot {
+    std::vector<LayerRow> layers;
+    std::uint32_t current;
+    std::vector<ObjectRow> objects;
+
+    friend bool operator==(const Snapshot&, const Snapshot&) = default;
+};
+
+Snapshot snapshot(const Document& document) {
+    Snapshot result{.layers = {}, .current = document.layers().current().value(), .objects = {}};
+    for (const core::Layer& layer : document.layers().layers()) {
+        result.layers.emplace_back(layer.id.value(), layer.name, layer.colour.red,
+                                   layer.colour.green, layer.colour.blue, layer.visible,
+                                   layer.locked);
+    }
+    for (const Object& object : document.model().objects()) {
+        result.objects.emplace_back(object.id.value(), object.name, object.layer.value(),
+                                    object.mesh.triangles.size());
+    }
+    return result;
+}
+
+TEST(Document, UndoAddRemovesTheObjectAndItsMesh) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Box", stones)));
+    ASSERT_EQ(document.model().objects().size(), 1U);
+    const Object& added = document.model().objects().front();
+    EXPECT_EQ(added.layer, stones);
+    EXPECT_EQ(added.name, "Box");
+    EXPECT_EQ(added.mesh.triangles.size(), 12U);  // Six faces, two triangles each.
+    EXPECT_TRUE(document.model().uses(stones));
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_TRUE(document.model().objects().empty());
+    EXPECT_FALSE(document.model().uses(stones));
+    EXPECT_TRUE(document.model().visible_items(document.layers()).empty());
+    // The layer was a separate edit, still done.
+    EXPECT_TRUE(document.layers().layer(stones).has_value());
+}
+
+TEST(Document, RedoAddRestoresTheSameObject) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Box", LayerTable::kDefaultLayer)));
+    const Snapshot added = snapshot(document);
+    ASSERT_TRUE(document.undo());
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(snapshot(document), added);
+}
+
+TEST(Document, VisibleItemsLeaveOutHiddenLayers) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Gold", LayerTable::kDefaultLayer)));
+    ASSERT_TRUE(document.push(add_box("Ruby", stones)));
+    const ObjectId gold = document.model().objects()[0].id;
+    const ObjectId ruby = document.model().objects()[1].id;
+
+    auto items = document.model().visible_items(document.layers());
+    ASSERT_EQ(items.size(), 2U);
+    EXPECT_EQ(items[0].id, gold);
+    EXPECT_EQ(items[0].colour, LayerTable::kDefaultColour);
+    EXPECT_EQ(items[1].id, ruby);
+    EXPECT_EQ(items[1].colour, kRed);
+    EXPECT_EQ(&items[1].mesh.get(), &document.model().objects()[1].mesh);
+
+    ASSERT_TRUE(document.push(Edit::set_layer_visible(stones, false)));
+    items = document.model().visible_items(document.layers());
+    ASSERT_EQ(items.size(), 1U);
+    EXPECT_EQ(items[0].id, gold);
+    // Hidden, not gone.
+    EXPECT_EQ(document.model().objects().size(), 2U);
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.model().visible_items(document.layers()).size(), 2U);
+}
+
+TEST(Document, LayerInUseCannotBeRemoved) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Ruby", stones)));
+    const Snapshot before = snapshot(document);
+
+    EXPECT_EQ(document.push(Edit::remove_layer(stones)),
+              std::unexpected(EditError{LayerError::InUse}));
+    EXPECT_EQ(snapshot(document), before);
+
+    const ObjectId ruby = document.model().objects().front().id;
+    ASSERT_TRUE(document.push(Edit::remove_object(ruby)));
+    ASSERT_TRUE(document.push(Edit::remove_layer(stones)));
+    EXPECT_FALSE(document.layers().layer(stones).has_value());
+    ASSERT_TRUE(document.undo());
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(snapshot(document), before);
+}
+
+TEST(Document, LockedLayerKeepsItsObjects) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Ruby", stones)));
+    const ObjectId ruby = document.model().objects().front().id;
+    ASSERT_TRUE(document.push(Edit::set_layer_locked(stones, true)));
+    const Snapshot locked = snapshot(document);
+
+    const auto rejected = std::unexpected(EditError{ModelError::LayerLocked});
+    EXPECT_EQ(document.push(Edit::remove_object(ruby)), rejected);
+    EXPECT_EQ(document.push(Edit::move_to_layer(ruby, LayerTable::kDefaultLayer)), rejected);
+    EXPECT_EQ(document.push(add_box("Sapphire", stones)), rejected);
+    EXPECT_EQ(snapshot(document), locked);
+}
+
+TEST(Document, MoveToLayerUndoes) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Ruby", LayerTable::kDefaultLayer)));
+    const ObjectId ruby = document.model().objects().front().id;
+    ASSERT_TRUE(document.push(Edit::move_to_layer(ruby, stones)));
+    EXPECT_EQ(document.model().objects().front().layer, stones);
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.model().objects().front().layer, LayerTable::kDefaultLayer);
+
+    EXPECT_EQ(document.push(Edit::move_to_layer(ruby, LayerId{99})),
+              std::unexpected(EditError{LayerError::NoSuchLayer}));
+    EXPECT_EQ(document.push(Edit::move_to_layer(ObjectId{99}, stones)),
+              std::unexpected(EditError{ModelError::NoSuchObject}));
+}
+
+TEST(Document, RejectedEditLeavesHistoryAlone) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.undo());
+    const Snapshot before = snapshot(document);
+
+    EXPECT_EQ(document.push(Edit::rename_layer(LayerTable::kDefaultLayer, "")),
+              std::unexpected(EditError{LayerError::EmptyName}));
+    EXPECT_EQ(snapshot(document), before);
+    EXPECT_FALSE(document.can_undo());
+    ASSERT_TRUE(document.can_redo());
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_TRUE(document.layers().layer(stones).has_value());
+}
+
+// Every kind of edit, then undo to the start and redo to the end: each state
+// on the way back matches the one on the way forward, ids included.
+TEST(Document, EveryEditRoundTrips) {
+    Document document;
+    std::vector<Snapshot> states{snapshot(document)};
+    const auto push = [&](Edit edit) {
+        ASSERT_TRUE(document.push(std::move(edit)));
+        states.push_back(snapshot(document));
+    };
+
+    push(Edit::add_layer("Stones", kRed));
+    const LayerId stones = document.layers().layers().back().id;
+    push(Edit::add_layer("Spare", kBlue));
+    const LayerId spare = document.layers().layers().back().id;
+    push(add_box("Ruby", stones));
+    const ObjectId ruby = document.model().objects().back().id;
+    push(add_box("Gold", LayerTable::kDefaultLayer));
+    push(Edit::rename_layer(stones, "Gems"));
+    push(Edit::set_layer_colour(stones, kBlue));
+    push(Edit::set_layer_visible(stones, false));
+    push(Edit::set_layer_locked(LayerTable::kDefaultLayer, true));
+    push(Edit::set_current_layer(stones));
+    push(Edit::move_to_layer(ruby, spare));
+    push(Edit::remove_object(ruby));
+    push(Edit::set_layer_locked(LayerTable::kDefaultLayer, false));
+    push(Edit::remove_layer(spare));
+
+    for (auto state = states.rbegin() + 1; state != states.rend(); ++state) {
+        ASSERT_TRUE(document.undo());
+        ASSERT_EQ(snapshot(document), *state);
+    }
+    EXPECT_FALSE(document.undo());
+    for (auto state = states.begin() + 1; state != states.end(); ++state) {
+        ASSERT_EQ(document.redo(), true);
+        ASSERT_EQ(snapshot(document), *state);
+    }
+    EXPECT_EQ(document.redo(), false);
+}
+
+}  // namespace
+}  // namespace lilivy::geometry
