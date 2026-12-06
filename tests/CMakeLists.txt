@@ -51,17 +51,20 @@ add_executable(lilivy_ui_tests
 set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
 lilivy_set_warnings(lilivy_ui_tests)
+# The same qt.conf as the application (cmake/QtRuntime.cmake), so the msvc
+# job's run of this test is also the check that the program finds its plugins.
+lilivy_qt_runtime(lilivy_ui_tests)
 
 add_test(NAME lilivy_ui_tests COMMAND lilivy_ui_tests)
 # On Linux the test needs an X display: CI and CONTRIBUTING run ctest under
 # `xvfb-run -a`. The X11 platform is named, so that a Wayland session (WSLg
 # sets WAYLAND_DISPLAY) does not send Qt looking for a plugin it lacks.
-# On Windows, vcpkg's Qt is a set of DLLs whose platform plugin (qwindows) is
-# found through QT_PLUGIN_PATH; the Debug build needs the debug plugins,
-# which vcpkg keeps under debug/.
+# On Windows, the platform plugin is found through qt.conf (above). Qt also
+# searches QT_PLUGIN_PATH, so a value left by another Qt install could load
+# a foreign qwindows.dll: the test runs without it.
 if(WIN32)
-    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT
-        "QT_PLUGIN_PATH=${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>Qt6/plugins")
+    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT_MODIFICATION
+        "QT_PLUGIN_PATH=unset:")
 else()
     set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=xcb")
     # libxkbcommon-x11 copies X atom names with strndup(name, length) out of

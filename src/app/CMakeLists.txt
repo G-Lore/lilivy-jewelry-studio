@@ -9,3 +9,5 @@ set_target_properties(lilivy PROPERTIES WIN32_EXECUTABLE ON)
 
 target_link_libraries(lilivy PRIVATE lilivy::ui)
 lilivy_set_warnings(lilivy)
+# Where Qt is shared (Windows), a qt.conf beside the program finds its plugins.
+lilivy_qt_runtime(lilivy)

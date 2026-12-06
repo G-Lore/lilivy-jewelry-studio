@@ -13,8 +13,10 @@ endif()
 if(NOT EXISTS "${CMAKE_TOOLCHAIN_FILE}")
     message(FATAL_ERROR
         "The vcpkg toolchain was not found (CMAKE_TOOLCHAIN_FILE is "
-        "'${CMAKE_TOOLCHAIN_FILE}'). Set VCPKG_ROOT to a full vcpkg clone and "
-        "configure through a preset; see CONTRIBUTING.md, Prerequisites.")
+        "'${CMAKE_TOOLCHAIN_FILE}'). Set VCPKG_ROOT to a full vcpkg clone, or "
+        "on Windows configure from Visual Studio or its Developer PowerShell "
+        "with its vcpkg component, and configure through a preset; see "
+        "CONTRIBUTING.md, Prerequisites.")
 endif()
 
 project(LilivyJewelryStudio
@@ -69,6 +71,7 @@ find_package(OpenCASCADE CONFIG REQUIRED
 # for the same reason as OpenCASCADE: the tests link them as well.
 find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets OpenGLWidgets Test)
 find_package(KDDockWidgets-qt6 CONFIG REQUIRED)
+include(QtRuntime)
 
 add_subdirectory(src)
 
