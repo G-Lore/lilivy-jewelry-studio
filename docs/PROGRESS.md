@@ -4,7 +4,7 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-06** — M1, the application shell, is in build.
+> Snapshot: **2026-12-06** — M1, the application shell, has landed.
 > OpenCASCADE now comes from vcpkg on Linux and Windows, and the `geometry`
 > layer makes a box, measures its volume and tessellates it into a `core`
 > mesh, with no kernel type or exception crossing out of the layer, under
@@ -16,8 +16,11 @@
 > tests read their pixels under llvmpipe. The box is now an object of a
 > document, on a layer: the Layers panel adds, renames, colours, hides, locks
 > and removes layers and sets the current one, and every edit, the box
-> included, goes through an undo stack behind Edit > Undo and Redo. Next:
-> the command line.
+> included, goes through an undo stack behind Edit > Undo and Redo. The
+> Command dock runs typed commands (`box`, `undo`, `redo`, `layer new`,
+> `layer current`, `zoom extents`) through the same stack, with history,
+> Tab completion and errors marked at their column. Next: M2, the modeling
+> core.
 
 ## How to read this
 
@@ -35,9 +38,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 40% | 42 | Ring sizes, the mesh type, the viewport camera, layers and the undo stack done; gems, metals, settings rules to come |
+| core | In build | 45% | 62 | Ring sizes, the mesh type, the viewport camera, layers, the undo stack and the command-line parser done; gems, metals, settings rules to come |
 | geometry | In build | 20% | 23 | OpenCASCADE through vcpkg; a box, its volume and its tessellation; the document model and its undoable edits; the modeling core to come |
-| ui | In build | 50% | 19 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel and undo; the command line to come |
+| ui | In build | 60% | 28 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo and the command line; the modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -53,6 +56,8 @@ and stable in real use).
 - [x] Layers (`LayerTable`): add, rename, remove, colour, show/hide, lock and
       the current layer, each rejection its own error
 - [x] Undo stack (`UndoStack`), generic over its edit records
+- [x] Command-line parser (`CommandRegistry`): tokens with their columns,
+      lengths in mm, commands matched by unique prefix
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
 - [ ] Gem cuts with standard proportions and carat-weight estimate
 - [ ] Metal alloys with density and casting weight
@@ -77,13 +82,15 @@ and stable in real use).
 - [x] Headless ui tests under Valgrind and the sanitizers (`xvfb-run`)
 - [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore
 - [x] Layers panel, and Undo and Redo in the Edit menu
-- [ ] Command line
+- [x] Command line: `box`, `undo`, `redo`, `layer new`, `layer current` and
+      `zoom extents`, with history, Tab completion and errors at their column
 
 ## Milestones
 
 | Milestone | Landed | What it was |
 |---|---|---|
 | M0 — Toolchain and workflow | 2026-12-05 | Contribution workflow, CMake build, CI gates under Valgrind and sanitizers on Linux and MSVC |
+| M1 — Application shell | 2026-12-06 | OpenCASCADE, Qt and KDDockWidgets through vcpkg; the main window with its docks, four OpenGL viewports, layers, undo and redo, and the command line |
 
 ## Update discipline
 

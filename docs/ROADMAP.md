@@ -36,11 +36,12 @@ yet be modeled has nothing to render.
 
 ## Current position
 
-**2026-12-05** — M0 has landed. M1 is in build, as a series of five pull
-requests: dependencies and the first geometry code, then the Qt window, the
-viewports, layers with undo, and the command line. The first brings
-OpenCASCADE in through vcpkg (ADR011) and gives the geometry layer a box,
-its volume and its tessellation.
+**2026-12-06** — M0 and M1 have landed. M1 came in five pull requests:
+dependencies and the first geometry code, the Qt window, the viewports,
+layers with undo, and the command line. The application now opens a window
+with four viewports on a document of layered objects, edited through the
+Layers panel and typed commands, all undoable. Next is M2, the modeling
+core.
 
 ### Path history
 
