@@ -65,8 +65,16 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
   per machine and per dependency change, not once per preset.
 - GoogleTest is fetched by CMake at configure time, so the first configure
   needs network access.
-- Optional, on Windows: Visual Studio 2022 for the `msvc-debug` preset, with
-  `VCPKG_ROOT` set the same way (triplet `x64-windows`).
+- Optional, on Windows: Visual Studio 2022 for the `msvc-debug` preset
+  (triplet `x64-windows`), with *Desktop development with C++* and its *C++
+  CMake tools for Windows*. vcpkg is either a full clone with `VCPKG_ROOT`
+  set as a user variable, or Visual Studio's own *vcpkg package manager*
+  component, which sets `VCPKG_ROOT` inside Visual Studio and its Developer
+  PowerShell (not in a plain console). Open the folder, pick `msvc-debug`,
+  and run `lilivy.exe`: a `qt.conf` that the build writes beside each Qt
+  executable points at vcpkg's Qt plugins for the configuration built
+  (`cmake/QtRuntime.cmake`), so it starts from F5, a console or Explorer
+  — in place, in the build tree: the path is absolute.
 
 All C++ follows [docs/CODING_STANDARD.md](docs/CODING_STANDARD.md), the safe
 subset this project is written in (the decision:
