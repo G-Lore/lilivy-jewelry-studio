@@ -12,6 +12,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/shape.hpp"
 
 namespace lilivy::geometry {
@@ -33,14 +34,22 @@ private:
     std::uint32_t value_;
 };
 
-/// An object of the model: a shape on a layer, with the mesh it is drawn
-/// from, tessellated when it was added.
+/// An object of the model: a shape on a layer, with the mesh and the edges
+/// it is drawn from, made when it was added (`display`).
+///
+/// `revision` counts the changes to `mesh` and `edges`, so that a view can
+/// tell an object it already holds from one whose geometry changed: one id
+/// and one revision always name the same geometry. Its layer, and with it
+/// its colour and whether it shows, is not geometry and leaves `revision`
+/// alone. An object starts at revision 0.
 struct Object {
     ObjectId id;
     std::string name;
     core::LayerId layer;
     Shape shape;
     core::Mesh mesh;
+    core::Wireframe edges;
+    std::uint32_t revision = 0;
 };
 
 /// Why an edit of the model's objects was rejected.
@@ -49,11 +58,14 @@ enum class ModelError : std::uint8_t {
     LayerLocked,   ///< The edit would change an object on a locked layer, or put one there.
 };
 
-/// What the viewport draws of one object: its mesh, in its layer's colour.
-/// The mesh is the model's, valid until the model next changes.
+/// What the viewport draws of one object: its mesh and edges, in its layer's
+/// colour, with the object's id and revision. The mesh and the edges are the
+/// model's, valid until the model next changes.
 struct DisplayItem {
     ObjectId id;
+    std::uint32_t revision;
     std::reference_wrapper<const core::Mesh> mesh;
+    std::reference_wrapper<const core::Wireframe> edges;
     core::Rgb colour;
 };
 

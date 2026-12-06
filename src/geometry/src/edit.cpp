@@ -14,10 +14,10 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/display.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
-#include "lilivy/geometry/tessellate.hpp"
 #include "model_access.hpp"
 
 namespace lilivy::geometry {
@@ -77,7 +77,9 @@ std::expected<void, EditError> apply_record(edits::AddObject& record, DocumentSt
                           .name = std::move(record.name),
                           .layer = record.layer,
                           .shape = std::move(record.shape),
-                          .mesh = std::move(record.mesh)});
+                          .mesh = std::move(record.mesh),
+                          .edges = std::move(record.edges),
+                          .revision = 0});
     return {};
 }
 
@@ -89,6 +91,7 @@ void revert_record(edits::AddObject& record, DocumentState& state) {
     record.name = std::move(added.name);
     record.shape = std::move(added.shape);
     record.mesh = std::move(added.mesh);
+    record.edges = std::move(added.edges);
     // The erase is what takes the object, and its mesh, out of the model.
     std::erase_if(ModelAccess::objects(state.model),
                   [&record](const Object& object) { return object.id == *record.id; });
@@ -265,14 +268,15 @@ Edit::Edit(Record record) noexcept : record_{std::move(record)} {}
 std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::LayerId layer,
                                                     const Shape& shape,
                                                     core::Millimetres deflection) {
-    auto mesh = tessellate(shape, deflection);
-    if (!mesh) {
-        return std::unexpected(std::move(mesh).error());
+    auto drawn = display(shape, deflection);
+    if (!drawn) {
+        return std::unexpected(std::move(drawn).error());
     }
     return Edit{edits::AddObject{.name = std::move(name),
                                  .layer = layer,
                                  .shape = shape,
-                                 .mesh = *std::move(mesh),
+                                 .mesh = std::move(drawn->mesh),
+                                 .edges = std::move(drawn->edges),
                                  .id = std::nullopt}};
 }
 
