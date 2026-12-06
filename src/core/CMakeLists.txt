@@ -3,6 +3,7 @@
 
 add_library(lilivy_core STATIC
     src/camera.cpp
+    src/command_line.cpp
     src/layer.cpp
     src/mat.cpp
     src/mesh.cpp

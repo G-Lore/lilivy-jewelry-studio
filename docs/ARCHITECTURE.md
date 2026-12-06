@@ -23,12 +23,15 @@ them: an object of the document, on a layer, added through the undo stack.
 - **Holds:** domain values and rules that are true independent of any shape:
   strong unit types (`Millimetres`), ring-size scales, the display mesh and
   the viewport camera (`Camera`, with its vectors and matrices), a
-  document's layers (`LayerTable`) and the undo stack (`UndoStack`), and —
+  document's layers (`LayerTable`), the undo stack (`UndoStack`) and the
+  command-line parser (`CommandRegistry`), and —
   as they land — gem cuts and their proportions, metal alloys and
   densities, setting rules. The camera is here rather than in `ui` because
   it is plain arithmetic, tested without a GPU. The undo stack is a template
   over its records: the records of a document hold shapes, so they live in
-  `geometry`, and `core` knows none of them.
+  `geometry`, and `core` knows none of them. The parser maps a typed line
+  to a handler id and its arguments, and runs nothing: what a command does
+  needs the document, so the `ui` layer executes it.
 - **Depends on:** the C++ standard library only.
 - **Must never know about:** Qt or OpenCASCADE, because its tests must run
   fast and memory-clean under Valgrind, and because these rules are the part
