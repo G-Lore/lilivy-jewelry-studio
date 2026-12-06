@@ -84,6 +84,8 @@ xvfb-run -a ctest --test-dir build/debug -T memcheck     # Valgrind
 cmake --preset asan && cmake --build --preset asan       # Clang 19
 xvfb-run -a ctest --preset asan                          # ASan + UBSan
 scripts/lint.sh                                          # clang-tidy + cppcheck
+
+build/debug/src/app/lilivy                               # run it (needs a display)
 ```
 
 On Windows, Visual Studio 2022 builds the `msvc-debug` preset; CI runs it
