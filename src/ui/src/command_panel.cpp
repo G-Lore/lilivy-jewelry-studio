@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/ui/command_panel.hpp"
+
+#include <QEvent>
+#include <QFont>
+#include <QFontDatabase>
+#include <QKeyCombination>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QLineEdit>
+#include <QObject>
+#include <QPlainTextEdit>
+#include <QString>
+#include <QStringList>
+#include <QStringView>
+#include <QVBoxLayout>
+#include <QWidget>
+#include <QtLogging>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "lilivy/core/command_line.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/layer_colours.hpp"
+#include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/viewport_grid.hpp"
+
+namespace lilivy::ui {
+namespace {
+
+using core::ArgumentKind;
+using core::ArgumentSpec;
+using core::Millimetres;
+using core::ParsedCommand;
+using geometry::Edit;
+using namespace Qt::StringLiterals;
+
+// What an echoed line starts with; a caret is indented past it.
+constexpr QStringView kPrompt = u"> ";
+
+// How closely a box's triangles follow it: as for the application's first box.
+constexpr Millimetres kDeflection{0.01};
+
+ArgumentSpec length(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Length};
+}
+
+ArgumentSpec text(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Text};
+}
+
+/// The argument at `index`, which the command's spec says is a `T`; one
+/// that is not is a handler registered with the wrong spec, and aborts.
+template <typename T>
+const T& argument_at(const ParsedCommand& command, std::size_t index) {
+    if (const auto* value = std::get_if<T>(&command.arguments.at(index).value)) {
+        return *value;
+    }
+    qFatal("The command '%s' was registered with the wrong argument kinds", command.name.c_str());
+    std::unreachable();  // qFatal does not return, which MSVC cannot see.
+}
+
+Millimetres length_at(const ParsedCommand& command, std::size_t index) {
+    return argument_at<Millimetres>(command, index);
+}
+
+std::string text_at(const ParsedCommand& command, std::size_t index) {
+    return argument_at<std::string>(command, index);
+}
+
+/// Whether `key` is one of the Edit menu's undo or redo keys
+/// (MainWindow: the platform's, plus Ctrl+Y and Ctrl+Shift+Z).
+bool is_undo_key(const QKeyEvent& key) {
+    const QKeyCombination combination = key.keyCombination();
+    return key.matches(QKeySequence::Undo) || key.matches(QKeySequence::Redo) ||
+           combination == (Qt::CTRL | Qt::Key_Y) ||
+           combination == (Qt::CTRL | Qt::SHIFT | Qt::Key_Z);
+}
+
+/// The longest start that every one of `names` shares.
+std::string common_start(const std::vector<std::string>& names) {
+    std::string start = names.front();
+    for (const std::string& name : names) {
+        const auto [ends, unused] = std::ranges::mismatch(start, name);
+        start.erase(ends, start.end());
+    }
+    return start;
+}
+
+}  // namespace
+
+CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports)
+    : document_{&document},
+      viewports_{&viewports},
+      input_{&make_child<QLineEdit>(*this)},
+      log_{&make_child<QPlainTextEdit>(*this)} {
+    add_command("box", {length("x"), length("y"), length("z")}, &CommandPanel::run_box);
+    add_command("undo", {}, &CommandPanel::run_undo);
+    add_command("redo", {}, &CommandPanel::run_redo);
+    add_command("layer new", {text("name")}, &CommandPanel::run_layer_new);
+    add_command("layer current", {text("name")}, &CommandPanel::run_layer_current);
+    add_command("zoom extents", {}, &CommandPanel::run_zoom_extents);
+
+    const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    log_->setObjectName(u"command_log"_s);
+    log_->setReadOnly(true);
+    log_->setFont(fixed);
+    log_->setFocusPolicy(Qt::NoFocus);
+    input_->setObjectName(u"command_input"_s);
+    input_->setFont(fixed);
+    input_->setPlaceholderText(tr("Type a command; Tab completes it"));
+    input_->installEventFilter(this);
+
+    auto& column = make_child<QVBoxLayout>(*this);
+    setLayout(&column);
+    column.addWidget(log_);
+    column.addWidget(input_);
+    setFocusProxy(input_);
+
+    connect(input_, &QLineEdit::returnPressed, this, &CommandPanel::entered);
+    connect(document_, &DocumentController::rejected, this,
+            [this](const QString& reason) { rejection_ = reason; });
+}
+
+bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
+    const auto* key = dynamic_cast<const QKeyEvent*>(event);
+    if (watched != input_ || key == nullptr) {
+        return QWidget::eventFilter(watched, event);
+    }
+    // The line edit claims the undo keys for its own text; left unclaimed,
+    // they reach the Edit menu and undo the document, which is what a user
+    // who has just entered a command means.
+    if (event->type() == QEvent::ShortcutOverride) {
+        if (is_undo_key(*key)) {
+            event->ignore();
+            return true;
+        }
+        return false;
+    }
+    // The keypad modifier is how an arrow arrives on macOS, and from the
+    // keypad elsewhere.
+    if (event->type() != QEvent::KeyPress ||
+        (key->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier) {
+        return false;
+    }
+    switch (key->key()) {
+        case Qt::Key_Up:
+            recall(true);
+            return true;
+        case Qt::Key_Down:
+            recall(false);
+            return true;
+        case Qt::Key_Tab:
+            return complete();
+        default:
+            return false;
+    }
+}
+
+void CommandPanel::add_command(const std::string& name, std::vector<ArgumentSpec> arguments,
+                               Handler handler) {
+    const core::HandlerId id{static_cast<std::uint32_t>(handlers_.size())};
+    if (!registry_.add({.name = name, .arguments = std::move(arguments), .handler = id})) {
+        qFatal("Cannot register the command '%s'", name.c_str());
+    }
+    handlers_.push_back(handler);
+}
+
+void CommandPanel::entered() {
+    // A tab (pasted in) is a space: one column wide, as the caret counts it.
+    const QString line = input_->text().replace(u'\t', u' ');
+    input_->clear();
+    draft_.clear();
+    if (line.trimmed().isEmpty()) {
+        recalled_ = history_.size();
+        return;
+    }
+    if (history_.empty() || history_.back() != line) {
+        history_.push_back(line);
+    }
+    recalled_ = history_.size();
+
+    report(kPrompt.toString() + line);
+    const auto parsed = registry_.parse(line.toStdString());
+    if (!parsed) {
+        report_error(parsed.error().column, QString::fromStdString(parsed.error().message));
+        return;
+    }
+    std::invoke(handlers_.at(parsed->handler.value()), this, *parsed);
+}
+
+void CommandPanel::recall(bool older) {
+    if (older) {
+        if (recalled_ == 0) {
+            return;
+        }
+        if (recalled_ == history_.size()) {
+            draft_ = input_->text();
+        }
+        --recalled_;
+        input_->setText(history_.at(recalled_));
+    } else {
+        if (recalled_ >= history_.size()) {
+            return;
+        }
+        ++recalled_;
+        input_->setText(recalled_ == history_.size() ? draft_ : history_.at(recalled_));
+    }
+}
+
+bool CommandPanel::complete() {
+    const std::string typed = input_->text().toStdString();
+    const std::vector<std::string> names = registry_.completions(typed);
+    if (names.empty()) {
+        return false;
+    }
+    if (names.size() == 1) {
+        input_->setText(QString::fromStdString(names.front()) + u' ');
+        return true;
+    }
+    const std::string start = common_start(names);
+    if (start.size() > typed.size()) {
+        input_->setText(QString::fromStdString(start));
+        return true;
+    }
+    QStringList listed;
+    for (const std::string& name : names) {
+        listed.append(QString::fromStdString(name));
+    }
+    report(listed.join(u", "_s));
+    return true;
+}
+
+void CommandPanel::run_box(const ParsedCommand& command) {
+    const Millimetres size_x = length_at(command, 0);
+    const Millimetres size_y = length_at(command, 1);
+    const Millimetres size_z = length_at(command, 2);
+    auto edit =
+        geometry::make_box(size_x, size_y, size_z).and_then([this](const geometry::Shape& shape) {
+            return Edit::add_object("Box", document_->document().layers().current(), shape,
+                                    kDeflection);
+        });
+    if (!edit) {
+        report(QString::fromStdString(edit.error().message));
+        return;
+    }
+    push(*std::move(edit), tr("Added a %1 × %2 × %3 mm box")
+                               .arg(size_x.value())
+                               .arg(size_y.value())
+                               .arg(size_z.value()));
+}
+
+void CommandPanel::run_undo(const ParsedCommand& /*command*/) {
+    if (!document_->document().can_undo()) {
+        report(tr("Nothing to undo"));
+        return;
+    }
+    document_->undo();
+    report(tr("Undone"));
+}
+
+void CommandPanel::run_redo(const ParsedCommand& /*command*/) {
+    if (!document_->document().can_redo()) {
+        report(tr("Nothing to redo"));
+        return;
+    }
+    rejection_.clear();
+    document_->redo();
+    report(rejection_.isEmpty() ? tr("Redone") : rejection_);
+}
+
+void CommandPanel::run_layer_new(const ParsedCommand& command) {
+    std::string name = text_at(command, 0);
+    const QString done = tr("Added the layer %1").arg(QString::fromStdString(name));
+    push(Edit::add_layer(std::move(name), new_layer_colour(document_->document().layers())), done);
+}
+
+void CommandPanel::run_layer_current(const ParsedCommand& command) {
+    const std::string name = text_at(command, 0);
+    const auto& layers = document_->document().layers();
+    const auto id = layers.id_of(name);
+    if (!id) {
+        report_error(command.arguments.at(0).column,
+                     tr("No layer is named '%1'").arg(QString::fromStdString(name)));
+        return;
+    }
+    if (*id == layers.current()) {
+        report(tr("%1 is already the current layer").arg(QString::fromStdString(name)));
+        return;
+    }
+    push(Edit::set_current_layer(*id),
+         tr("%1 is now the current layer").arg(QString::fromStdString(name)));
+}
+
+void CommandPanel::run_zoom_extents(const ParsedCommand& /*command*/) {
+    viewports_->zoom_extents();
+    report(tr("Zoomed to the extents"));
+}
+
+void CommandPanel::push(Edit edit, const QString& done) {
+    rejection_.clear();
+    report(document_->push(std::move(edit)) ? done : rejection_);
+}
+
+void CommandPanel::report(const QString& text) { log_->appendPlainText(text); }
+
+void CommandPanel::report_error(std::size_t column, const QString& message) {
+    const qsizetype indent = kPrompt.size() + static_cast<qsizetype>(column) - 1;
+    report(QString(indent, u' ') + u'^');
+    report(message);
+}
+
+}  // namespace lilivy::ui

@@ -16,7 +16,8 @@ Headings within a section, in this order, omitting any that are empty:
 
 - **Lilivy opens a main window.** The `lilivy` program shows an empty central
   area surrounded by three dockable panels, Layers, Properties and Command;
-  **View** closes a panel, and reopens a closed one where it was. The panels are placeholders that later releases fill.
+  **View** closes a panel, and reopens a closed one where it was. The
+  Properties panel is a placeholder that a later release fills.
 - **Four viewports.** The central area shows the model from the Top, Front,
   Right and in Perspective, shaded with the borders of its faces drawn; for
   now the model is a 20 × 20 × 10 mm box. Drag with the middle mouse button
@@ -33,3 +34,14 @@ Headings within a section, in this order, omitting any that are empty:
   included, can be undone with **Edit > Undo** (Ctrl+Z) and redone with
   **Edit > Redo** (Ctrl+Y or Ctrl+Shift+Z). A change that cannot be made, such
   as removing a layer with objects on it, says why in the status bar.
+- **The command line.** Type commands in the Command panel and press Enter:
+  `box <x> <y> <z>` adds a box to the current layer, `undo` and `redo` step
+  through the history, `layer new <name>` and `layer current <name>` add a
+  layer and make one current, and `zoom extents` fits the viewports to the
+  model. Lengths are in millimetres, with or without `mm`. Put a name with
+  spaces in double quotes (`layer new "Side stones"`). The start of each word
+  is enough when no other command shares it (`z e` is `zoom extents`), and
+  case does not matter. Tab completes a command's name, and Up and Down
+  recall earlier commands. A mistake is marked with a caret under the place
+  where it was found. Every change a command makes can be undone like any
+  other, with `undo` or Ctrl+Z.

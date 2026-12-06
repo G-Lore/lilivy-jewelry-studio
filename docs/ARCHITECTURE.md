@@ -69,11 +69,13 @@ them: an object of the document, on a layer, added through the undo stack.
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
-  with the Layers, Properties and Command docks (the last two placeholders)
+  with the Layers, Properties and Command docks (Properties a placeholder)
   and an Edit menu with Undo and Redo; `DocumentController`, which holds the
   `geometry::Document`, takes every edit, undo and redo, and signals each
   change; `LayersPanel`, the Layers dock's table, whose every edit is a
-  `geometry::Edit`; `ViewportGrid`, the central area, with the Top, Front, Right and Perspective views in a
+  `geometry::Edit`; `CommandPanel`, the Command dock's line and log, which
+  runs each parsed command through the same controller; `ViewportGrid`, the
+  central area, with the Top, Front, Right and Perspective views in a
   2×2 grid of splitters, any of which a double-click maximises; and
   `make_child`, the one way to create a Qt object owned by its parent
   (CODING_STANDARD §1).
