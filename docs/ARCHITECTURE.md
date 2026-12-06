@@ -12,8 +12,9 @@ reference-counted handles, and is slow to start, so everything outside
 `geometry` sees plain value types and `std::expected` results, and `core`
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
-All three layers exist. `ui` holds the main window, its empty docks and the
-four viewports, and the `lilivy` executable shows a box in them.
+All three layers exist. `ui` holds the main window, its docks, the Layers
+panel and the four viewports, and the `lilivy` executable shows a box in
+them: an object of the document, on a layer, added through the undo stack.
 
 ## Layers
 
@@ -64,9 +65,12 @@ four viewports, and the `lilivy` executable shows a box in them.
 ### ui
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
-  Today: `MainWindow`, a KDDockWidgets main window with a central area and
-  the Layers, Properties and Command docks (placeholders); `ViewportGrid`,
-  the central area, with the Top, Front, Right and Perspective views in a
+  Today: `MainWindow`, a KDDockWidgets main window showing one document,
+  with the Layers, Properties and Command docks (the last two placeholders)
+  and an Edit menu with Undo and Redo; `DocumentController`, which holds the
+  `geometry::Document`, takes every edit, undo and redo, and signals each
+  change; `LayersPanel`, the Layers dock's table, whose every edit is a
+  `geometry::Edit`; `ViewportGrid`, the central area, with the Top, Front, Right and Perspective views in a
   2×2 grid of splitters, any of which a double-click maximises; and
   `make_child`, the one way to create a Qt object owned by its parent
   (CODING_STANDARD §1).
@@ -86,9 +90,10 @@ four viewports, and the `lilivy` executable shows a box in them.
   trip none of its checks, so the layer has no `.clang-tidy` of its own.
 
 The application's entry point, `src/app/main.cpp` (the `lilivy`
-executable), starts Qt and KDDockWidgets, shows the `MainWindow` with a
-box in its viewports (made, tessellated and handed over as a `SceneItem`); it
-holds nothing a test would want to reach.
+executable), starts Qt and KDDockWidgets, creates the `DocumentController`
+and the `MainWindow` on it, and pushes an edit that adds a box to the
+current layer, so that Ctrl+Z takes it away; it holds nothing a test would
+want to reach.
 
 ## Components
 
@@ -98,7 +103,7 @@ holds nothing a test would want to reach.
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties and their tessellation; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
-| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, the viewports, and Qt object ownership |
+| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, the Layers panel, the viewports, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless under `xvfb-run` |
 
@@ -109,6 +114,14 @@ The intended main path, for orientation: a **command** in `ui` → a
 document stores the shape → `geometry` tessellates it to a mesh → the `ui`
 viewport draws the mesh. Rendering takes the document's meshes and materials
 to LuxCoreRender.
+
+The edit path, as built: a widget (the Layers panel, the Edit menu, and
+later a command) makes a `geometry::Edit` → `DocumentController::push` →
+`Document::push` → `core::UndoStack` applies the record to the layers and
+the model, or returns why not → the controller emits `changed` (or
+`rejected`, shown in the status bar) → the main window hands the viewports
+the model's `visible_items` as `SceneItem`s, and the Layers panel re-reads
+the table. Undo and redo take the same path from the stack onward.
 
 ## Why it is shaped this way
 

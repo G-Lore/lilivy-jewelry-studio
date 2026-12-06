@@ -49,6 +49,7 @@ set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
 # QtTest rather than GoogleTest: it drives the event loop and the widgets.
 # One executable, one CTest test, as above (tests/ui/main.cpp runs every suite).
 add_executable(lilivy_ui_tests
+    ui/layers_panel_test.cpp
     ui/main.cpp
     ui/main_window_test.cpp
     ui/make_child_test.cpp

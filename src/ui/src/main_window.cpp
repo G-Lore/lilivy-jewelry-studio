@@ -5,15 +5,28 @@
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 
 #include <QAction>
+#include <QColor>
+#include <QKeySequence>
 #include <QLabel>
+#include <QList>
 #include <QMenu>
 #include <QMenuBar>
+#include <QStatusBar>
 #include <QString>
 #include <QWidget>
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
+#include <vector>
 
+#include "lilivy/core/colour.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/viewport.hpp"
+#include "lilivy/ui/viewport_grid.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -21,16 +34,23 @@ namespace {
 using KDDockWidgets::QtWidgets::DockWidget;
 using namespace Qt::StringLiterals;
 
+// How long a refused edit's reason stays in the status bar.
+constexpr int kMessageMilliseconds = 5000;
+
 /// A dock named `name` (its object name and its unique KDDockWidgets name),
-/// titled `title`, holding a placeholder until a later milestone fills it.
+/// titled `title`, still empty.
 std::unique_ptr<DockWidget> make_dock(const QString& name, const QString& title) {
     auto dock = std::make_unique<DockWidget>(name);
     dock->setObjectName(name);
     dock->setTitle(title);
-    auto& placeholder = make_child<QLabel>(*dock, title);
-    placeholder.setAlignment(Qt::AlignCenter);
-    dock->setWidget(&placeholder);
     return dock;
+}
+
+/// Fills `dock` with a placeholder, until a later milestone fills it.
+void hold_place(DockWidget& dock) {
+    auto& placeholder = make_child<QLabel>(dock, dock.title());
+    placeholder.setAlignment(Qt::AlignCenter);
+    dock.setWidget(&placeholder);
 }
 
 /// Adds the dock's open/close action to `menu`, under `show_<name>`.
@@ -40,32 +60,83 @@ void add_toggle(QMenu& menu, const DockWidget& dock) {
     menu.addAction(toggle);
 }
 
+/// The platform's redo keys, with Ctrl+Y and Ctrl+Shift+Z added where the
+/// platform lacks either: both are what CAD users expect, on every system.
+QList<QKeySequence> redo_keys() {
+    QList<QKeySequence> keys = QKeySequence::keyBindings(QKeySequence::Redo);
+    for (const QKeySequence& wanted :
+         {QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)}) {
+        if (!keys.contains(wanted)) {
+            keys.append(wanted);
+        }
+    }
+    return keys;
+}
+
 }  // namespace
 
-MainWindow::MainWindow()
+MainWindow::MainWindow(DocumentController& document)
     : KDDockWidgets::QtWidgets::MainWindow(u"lilivy"_s,
                                            KDDockWidgets::MainWindowOption_HasCentralWidget),
+      document_{&document},
       layers_{make_dock(u"layers"_s, tr("Layers"))},
       properties_{make_dock(u"properties"_s, tr("Properties"))},
-      command_{make_dock(u"command"_s, tr("Command"))} {
+      command_{make_dock(u"command"_s, tr("Command"))},
+      grid_{&make_child<ViewportGrid>(*this)} {
     setWindowTitle(tr("Lilivy Jewelry Studio"));
+    setPersistentCentralWidget(grid_);
 
+    auto& panel = make_child<LayersPanel>(*layers_, document);
+    layers_->setWidget(&panel);
+    hold_place(*properties_);
+    hold_place(*command_);
     addDockWidget(layers_.get(), KDDockWidgets::Location_OnLeft);
     addDockWidget(properties_.get(), KDDockWidgets::Location_OnRight);
     addDockWidget(command_.get(), KDDockWidgets::Location_OnBottom);
 
-    // The menu bar owns the menu (Qt parent ownership, inside Qt).
+    // The menu bar owns the menus, and the menus their actions (Qt parent
+    // ownership, inside Qt).
+    QMenu* edit = menuBar()->addMenu(tr("&Edit"));
+    edit->setObjectName(u"edit"_s);
+    undo_ = edit->addAction(tr("&Undo"));
+    undo_->setObjectName(u"undo"_s);
+    undo_->setShortcuts(QKeySequence::Undo);
+    redo_ = edit->addAction(tr("&Redo"));
+    redo_->setObjectName(u"redo"_s);
+    redo_->setShortcuts(redo_keys());
+    connect(undo_, &QAction::triggered, document_, &DocumentController::undo);
+    connect(redo_, &QAction::triggered, document_, &DocumentController::redo);
+
     QMenu* view = menuBar()->addMenu(tr("&View"));
     view->setObjectName(u"view"_s);
     add_toggle(*view, *layers_);
     add_toggle(*view, *properties_);
     add_toggle(*view, *command_);
+
+    connect(document_, &DocumentController::changed, this, &MainWindow::document_changed);
+    connect(document_, &DocumentController::rejected, this, [this](const QString& reason) {
+        statusBar()->showMessage(reason, kMessageMilliseconds);
+    });
+    document_changed();
 }
 
 // Out of line: DockWidget is incomplete in the header. The members delete the
 // docks here, while the layout that holds the open ones still exists.
 MainWindow::~MainWindow() = default;
 
-void MainWindow::set_central(QWidget& widget) { setPersistentCentralWidget(&widget); }
+void MainWindow::document_changed() {
+    const geometry::Document& document = document_->document();
+    const std::vector<geometry::DisplayItem> items =
+        document.model().visible_items(document.layers());
+    std::vector<SceneItem> scene;
+    scene.reserve(items.size());
+    std::ranges::transform(items, std::back_inserter(scene), [](const geometry::DisplayItem& item) {
+        return SceneItem{.mesh = item.mesh.get(),
+                         .colour = QColor(item.colour.red, item.colour.green, item.colour.blue)};
+    });
+    grid_->set_scene(scene);
+    undo_->setEnabled(document.can_undo());
+    redo_->setEnabled(document.can_redo());
+}
 
 }  // namespace lilivy::ui

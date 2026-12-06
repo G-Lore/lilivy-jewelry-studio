@@ -24,3 +24,12 @@ Headings within a section, in this order, omitting any that are empty:
   views the middle button pans. The wheel zooms. Double-click a view to fill
   the area with it, and again to bring the four back. The viewports need a
   GPU with OpenGL 4.5.
+- **Layers, and undo.** The Layers panel lists the layers: add one, remove the
+  selected one, rename it (double-click its name), pick its colour
+  (double-click its swatch), hide or lock it with its check boxes, and make it
+  the current layer, where new objects go (the **Make current** button, or a
+  double-click on its mark). Objects are drawn in their layer's colour, and a
+  hidden layer's objects are not drawn. Every change, the box at start-up
+  included, can be undone with **Edit > Undo** (Ctrl+Z) and redone with
+  **Edit > Redo** (Ctrl+Y or Ctrl+Shift+Z). A change that cannot be made, such
+  as removing a layer with objects on it, says why in the status bar.
