@@ -83,12 +83,19 @@ them: an object of the document, on a layer, added through the undo stack.
   `make_child`, the one way to create a Qt object owned by its parent
   (CODING_STANDARD §1).
 - **The viewport:** `Viewport` is a `QOpenGLWidget` on an OpenGL 4.5 core
-  context, drawing `SceneItem`s — a `core::Mesh` and a colour — with its
-  own shaders (ADR012): the triangles flat-shaded under a headlight, then
-  the borders of the faces as lines. Its camera is a `core::Camera`, moved
-  by the mouse (orbit, pan, zoom). It keeps the scene on the CPU, in the form
-  the GPU takes, and uploads it into each new context; its OpenGL objects are
-  deleted when the context goes or the widget does.
+  context, drawing `SceneItem`s — an object's id and revision, references to
+  its `core::Mesh` and `core::Wireframe`, and a colour — with its own shaders
+  (ADR012): the triangles flat-shaded under a headlight, then the shape's
+  edges as line strips. Its camera is a `core::Camera`, moved by the mouse
+  (orbit, pan, zoom). It keeps its state per object, by id: `set_scene`
+  reads the geometry only of an object new to it or of a new revision,
+  takes a new colour without reading anything, and lets go of an object no
+  longer given. It reads what it needs before `set_scene` returns and keeps
+  no reference to the model past it. Each object is kept on the CPU in the
+  form the GPU takes, and uploaded into each new context. Its OpenGL objects
+  are deleted at the next paint after the object goes (a view hidden behind
+  a maximised one keeps them until it is shown again), when the context goes,
+  or with the widget.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
@@ -128,8 +135,10 @@ later a command) makes a `geometry::Edit` → `DocumentController::push` →
 `Document::push` → `core::UndoStack` applies the record to the layers and
 the model, or returns why not → the controller emits `changed` (or
 `rejected`, shown in the status bar) → the main window hands the viewports
-the model's `visible_items` as `SceneItem`s, and the Layers panel re-reads
-the table. Undo and redo take the same path from the stack onward.
+the model's `visible_items` as `SceneItem`s, which refer to the model's
+meshes and edges rather than copy them, and each viewport reads only the
+objects that are new or changed; the Layers panel re-reads the table. Undo
+and redo take the same path from the stack onward.
 
 ## Why it is shaped this way
 

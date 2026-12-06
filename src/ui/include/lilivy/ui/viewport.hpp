@@ -7,13 +7,18 @@
 #include <QPoint>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/wireframe.hpp"
+#include "lilivy/geometry/model.hpp"
 
 class QLabel;
 class QMouseEvent;
@@ -21,26 +26,39 @@ class QWheelEvent;
 
 namespace lilivy::ui {
 
-/// One thing a viewport draws: a mesh, shaded in one colour.
+/// One object a viewport draws: its mesh shaded in one colour, and its edges
+/// as lines over it.
+///
+/// The mesh and the edges are referred to, not copied: they are the model's
+/// (`geometry::DisplayItem`), and need to last only until `set_scene`
+/// returns. `id` and `revision` name the geometry (`geometry::Object`): an
+/// item a view already holds under the same id and revision is not read
+/// again, so every item a view is given must come from one model
+/// (`Viewport::set_scene`).
 struct SceneItem {
-    core::Mesh mesh;
+    geometry::ObjectId id;
+    std::uint32_t revision;
+    std::reference_wrapper<const core::Mesh> mesh;
+    std::reference_wrapper<const core::Wireframe> edges;
     QColor colour;
 };
 
 /// A view of the scene, drawn with OpenGL 4.5 core (ADR012): each item's
-/// triangles flat-shaded in its colour, and the borders of its faces
-/// (`core::boundary_edges`) as dark lines over them. A label in the corner
-/// names the view.
+/// triangles flat-shaded in its colour, and its edges as dark lines over
+/// them. A label in the corner names the view.
 ///
 /// The mouse moves the camera. In the perspective view the middle button
 /// orbits, and Shift with it pans; in the orthographic views the middle
 /// button pans. The wheel zooms in every view. A double-click with the left
 /// button emits `double_clicked`.
 ///
+/// The view keeps each object it draws under its id, in GPU form on the
+/// CPU and, once painted, as OpenGL objects, until the object changes or
+/// leaves the scene: a new scene costs only what changed in it.
+///
 /// The OpenGL objects live as long as the widget's context: they are made
 /// when it is (`initializeGL`) and deleted when it goes, or with the widget.
-/// The scene is also kept on the CPU, already in GPU form, to be uploaded
-/// again into a new context.
+/// The CPU form is what is uploaded again into a new context.
 class Viewport final : public QOpenGLWidget {
     Q_OBJECT
 
@@ -53,11 +71,34 @@ public:
     Viewport(Viewport&&) = delete;
     Viewport& operator=(Viewport&&) = delete;
 
-    /// Replaces what the view draws with `items`, which it copies. An item
-    /// whose mesh breaks a `core::Mesh` guarantee (an index out of range) is
-    /// left out, with a warning. The camera stays where it is, but its
-    /// clip planes take in the new scene (`core::Camera::hold`).
+    /// Makes `items` what the view draws, in their order, and keeps no
+    /// reference to them past the call.
+    ///
+    /// Only an item whose id is new to the view, or whose revision differs
+    /// from the one it holds, has its geometry read and converted (counted
+    /// by `reads`); one it holds takes its new colour alone, and an id no
+    /// longer in `items` is let go, so one that comes back (a hidden layer
+    /// shown again) is read again. An item whose mesh breaks a `core::Mesh`
+    /// guarantee (an index out of range), or is too large to draw, is left
+    /// out, with a warning, and is read and warned about again at every call
+    /// until it is fixed. The camera stays where it is, but its clip planes
+    /// take in the new scene (`core::Camera::hold`).
+    ///
+    /// The ids name objects of one model for the life of the view: ids and
+    /// revisions both start at 0 in every model, so a view given another
+    /// model's scene would keep drawing the old geometry under a matching
+    /// id. Showing another document needs a new view, or a cleared scene
+    /// (`set_scene({})`) between the two.
     void set_scene(std::span<const SceneItem> items);
+
+    /// How many times `set_scene` has read an item's geometry into GPU form
+    /// since the view was made: once for each item new to it or changed.
+    /// It counts the reading of the model, not the uploads to the GPU,
+    /// which a new context repeats from what the view already holds.
+    [[nodiscard]] std::uint64_t reads() const noexcept { return reads_; }
+
+    /// How many objects the view holds: those of the last scene it drew.
+    [[nodiscard]] std::size_t item_count() const noexcept { return order_.size(); }
 
     /// Fits the camera to the whole scene, at the next paint, when the
     /// view's size is known. An empty scene keeps the camera where it is.
@@ -86,15 +127,17 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
-    /// An item in the form the GPU takes it.
+    /// An object's geometry in the form the GPU takes it: the mesh's
+    /// positions, then the edges' points, in one array.
     struct Prepared {
         std::vector<float> positions;  // x, y, z per position
         std::vector<std::uint32_t> triangles;
+        /// Line strips, one per drawn edge, apart by the restart index.
         std::vector<std::uint32_t> edges;
-        std::array<float, 3> colour{};
+        std::optional<core::Aabb> bounds;
     };
 
-    /// The OpenGL objects of one item.
+    /// The OpenGL objects of one object.
     struct Uploaded {
         GLuint vertex_array = 0;
         GLuint position_buffer = 0;
@@ -102,23 +145,42 @@ private:
         GLuint edge_buffer = 0;
         GLsizei triangle_indices = 0;
         GLsizei edge_indices = 0;
+    };
+
+    /// What the view holds of one object.
+    struct Item {
+        std::uint32_t revision = 0;
+        Prepared prepared;
         std::array<float, 3> colour{};
+        /// Made at the first paint that finds it missing.
+        std::optional<Uploaded> uploaded;
     };
 
     enum class Drag : std::uint8_t { None, Orbit, Pan };
 
+    /// `item`'s geometry in GPU form, or none if it cannot be drawn.
+    [[nodiscard]] static std::optional<Prepared> prepare(const SceneItem& item);
+    /// Makes the OpenGL objects of `prepared`; needs the context current.
+    [[nodiscard]] static Uploaded upload(QOpenGLFunctions_4_5_Core& gl, const Prepared& prepared);
+    /// Deletes the OpenGL objects of `uploaded`; needs the context current.
+    static void release(QOpenGLFunctions_4_5_Core& gl, const Uploaded& uploaded);
+
     [[nodiscard]] float aspect() const noexcept;
-    void upload(QOpenGLFunctions_4_5_Core& gl);
-    void release_items(QOpenGLFunctions_4_5_Core& gl);
+    void upload_missing(QOpenGLFunctions_4_5_Core& gl);
+    void release_retired(QOpenGLFunctions_4_5_Core& gl);
     void release_gl();
 
     core::StandardView view_;
     core::Camera camera_;
     QLabel* label_;  // Owned by this widget, as its child.
 
-    std::vector<Prepared> scene_;
+    std::map<geometry::ObjectId, Item> items_;
+    std::vector<geometry::ObjectId> order_;  // The ids of items_, in scene order.
+    /// OpenGL objects of items that left the scene or changed, to delete at
+    /// the next paint, when the context is current.
+    std::vector<Uploaded> retired_;
     std::optional<core::Aabb> scene_bounds_;
-    bool scene_changed_ = false;
+    std::uint64_t reads_ = 0;
     bool fit_pending_ = false;
 
     /// The context's OpenGL 4.5 functions, made with each context and let go
@@ -128,7 +190,6 @@ private:
     bool renders_ = false;
     GLuint shaded_program_ = 0;
     GLuint edge_program_ = 0;
-    std::vector<Uploaded> uploaded_;
 
     Drag drag_ = Drag::None;
     QPoint last_position_;

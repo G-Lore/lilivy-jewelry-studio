@@ -132,8 +132,13 @@ void MainWindow::document_changed() {
         document.model().visible_items(document.layers());
     std::vector<SceneItem> scene;
     scene.reserve(items.size());
+    // The items refer to the model's meshes and edges, which the views read
+    // (only those new to them, or changed) before set_scene returns.
     std::ranges::transform(items, std::back_inserter(scene), [](const geometry::DisplayItem& item) {
-        return SceneItem{.mesh = item.mesh.get(),
+        return SceneItem{.id = item.id,
+                         .revision = item.revision,
+                         .mesh = item.mesh,
+                         .edges = item.edges,
                          .colour = QColor(item.colour.red, item.colour.green, item.colour.blue)};
     });
     grid_->set_scene(scene);
