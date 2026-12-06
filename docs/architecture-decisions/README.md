@@ -17,6 +17,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR009](adr009-ai-assistance-disclosure.md) | AI assistance is disclosed with `Assisted-by:`, never credited as authorship | Accepted |
 | [ADR010](adr010-cmake-build-system.md) | CMake as the build system, not Meson | Accepted |
 | [ADR011](adr011-dependencies-through-vcpkg.md) | Third-party libraries come from vcpkg in manifest mode | Accepted |
+| [ADR012](adr012-viewport-draws-meshes.md) | The viewport draws meshes with its own OpenGL, not OpenCASCADE's AIS | Accepted |
 
 ## When to write one
 

@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/ui/viewport_grid.hpp"
+
+#include <QSplitter>
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <span>
+
+#include "lilivy/core/camera.hpp"
+#include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/viewport.hpp"
+
+namespace lilivy::ui {
+namespace {
+
+using core::StandardView;
+
+// Named, not temporaries, for make_child (its header says why).
+constexpr Qt::Orientation kHorizontal = Qt::Horizontal;
+constexpr StandardView kTop = StandardView::Top;
+constexpr StandardView kFront = StandardView::Front;
+constexpr StandardView kRight = StandardView::Right;
+constexpr StandardView kPerspective = StandardView::Perspective;
+
+constexpr std::array kViews{kTop, kFront, kRight, kPerspective};
+
+std::size_t index_of(StandardView view) noexcept { return static_cast<std::size_t>(view); }
+
+}  // namespace
+
+ViewportGrid::ViewportGrid()
+    : QSplitter(Qt::Vertical),
+      top_row_{&make_child<QSplitter>(*this, kHorizontal)},
+      bottom_row_{&make_child<QSplitter>(*this, kHorizontal)} {
+    viewports_.at(index_of(kTop)) = &make_child<Viewport>(*top_row_, kTop);
+    viewports_.at(index_of(kPerspective)) = &make_child<Viewport>(*top_row_, kPerspective);
+    viewports_.at(index_of(kFront)) = &make_child<Viewport>(*bottom_row_, kFront);
+    viewports_.at(index_of(kRight)) = &make_child<Viewport>(*bottom_row_, kRight);
+
+    // Each row from left to right, the top row first.
+    top_row_->addWidget(&viewport(kTop));
+    top_row_->addWidget(&viewport(kPerspective));
+    bottom_row_->addWidget(&viewport(kFront));
+    bottom_row_->addWidget(&viewport(kRight));
+    addWidget(top_row_);
+    addWidget(bottom_row_);
+    for (QSplitter* splitter : std::array<QSplitter*, 3>{this, top_row_, bottom_row_}) {
+        splitter->setChildrenCollapsible(false);
+        splitter->setStretchFactor(0, 1);
+        splitter->setStretchFactor(1, 1);
+    }
+
+    // setSizes does not emit splitterMoved, so the two do not chase each other.
+    connect(top_row_, &QSplitter::splitterMoved, this,
+            [this] { bottom_row_->setSizes(top_row_->sizes()); });
+    connect(bottom_row_, &QSplitter::splitterMoved, this,
+            [this] { top_row_->setSizes(bottom_row_->sizes()); });
+
+    for (const StandardView view : kViews) {
+        connect(&viewport(view), &Viewport::double_clicked, this,
+                [this, view] { toggle_maximised(view); });
+    }
+}
+
+void ViewportGrid::set_scene(std::span<const SceneItem> items) {
+    for (Viewport* view : viewports_) {
+        view->set_scene(items);
+    }
+}
+
+void ViewportGrid::zoom_extents() {
+    for (Viewport* view : viewports_) {
+        view->zoom_extents();
+    }
+}
+
+Viewport& ViewportGrid::viewport(StandardView view) const { return *viewports_.at(index_of(view)); }
+
+void ViewportGrid::toggle_maximised(StandardView view) {
+    if (maximised_ == view) {
+        for (Viewport* other : viewports_) {
+            other->show();
+        }
+        top_row_->show();
+        bottom_row_->show();
+        maximised_.reset();
+        return;
+    }
+    for (Viewport* other : viewports_) {
+        other->setVisible(other->view() == view);
+    }
+    const QWidget* row = viewport(view).parentWidget();
+    top_row_->setVisible(row == top_row_);
+    bottom_row_->setVisible(row == bottom_row_);
+    maximised_ = view;
+}
+
+}  // namespace lilivy::ui

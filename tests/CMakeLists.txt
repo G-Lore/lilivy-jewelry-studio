@@ -48,7 +48,8 @@ set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
 add_executable(lilivy_ui_tests
     ui/main.cpp
     ui/main_window_test.cpp
-    ui/make_child_test.cpp)
+    ui/make_child_test.cpp
+    ui/viewport_test.cpp)
 set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
 lilivy_set_warnings(lilivy_ui_tests)

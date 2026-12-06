@@ -1,15 +1,30 @@
-# lilivy_ui: the Qt layer — the main window, its docks, and (later) the
-# viewports and tools. It depends on geometry and core, never the reverse.
+# lilivy_ui: the Qt layer — the main window, its docks, the viewports and
+# (later) the tools. It depends on geometry and core, never the reverse.
 
-# The header is listed so that AUTOMOC finds its Q_OBJECT: AUTOMOC looks for
-# a header beside each source, and ours live under include/.
+# The headers are listed so that AUTOMOC finds their Q_OBJECT: AUTOMOC looks
+# for a header beside each source, and ours live under include/.
 add_library(lilivy_ui STATIC
     include/lilivy/ui/main_window.hpp
     include/lilivy/ui/make_child.hpp
-    src/main_window.cpp)
+    include/lilivy/ui/viewport.hpp
+    include/lilivy/ui/viewport_grid.hpp
+    src/main_window.cpp
+    src/viewport.cpp
+    src/viewport_grid.cpp)
 add_library(lilivy::ui ALIAS lilivy_ui)
 
 set_target_properties(lilivy_ui PROPERTIES AUTOMOC ON)
+
+# The viewport's shaders, compiled into the library as Qt resources under
+# :/lilivy/shaders/. For a static library, Qt links the resources' object
+# files into whatever links the library, so no Q_INIT_RESOURCE is needed.
+qt_add_resources(lilivy_ui "shaders"
+    PREFIX "/lilivy/shaders"
+    BASE shaders
+    FILES
+        shaders/edge.frag
+        shaders/mesh.vert
+        shaders/shaded.frag)
 
 target_include_directories(lilivy_ui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
