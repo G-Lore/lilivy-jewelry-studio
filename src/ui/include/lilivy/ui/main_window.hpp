@@ -27,8 +27,9 @@ namespace lilivy::ui {
 /// closes the dock and opens it again where it was. An edit the document
 /// refuses is reported in the status bar.
 ///
-/// The viewports draw the document's visible objects, again after every
-/// change to it.
+/// The viewports draw the document's visible objects. After every change to
+/// it they are given the scene again, and read only the objects new to them
+/// or changed (`Viewport::set_scene`).
 ///
 /// The window owns its docks. KDDockWidgets parents a dock to whichever
 /// window shows it and leaves a closed dock without a parent, so Qt's

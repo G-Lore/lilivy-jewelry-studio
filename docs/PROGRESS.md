@@ -19,8 +19,10 @@
 > included, goes through an undo stack behind Edit > Undo and Redo. The
 > Command dock runs typed commands (`box`, `undo`, `redo`, `layer new`,
 > `layer current`, `zoom extents`) through the same stack, with history,
-> Tab completion and errors marked at their column. Next: M2, the modeling
-> core.
+> Tab completion and errors marked at their column. M2, the modeling core,
+> has begun: each object carries its B-rep edges, which the viewports draw,
+> and the viewports keep their state per object, reading only the objects
+> new to them or changed.
 
 ## How to read this
 
@@ -38,9 +40,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 45% | 62 | Ring sizes, the mesh type, the viewport camera, layers, the undo stack and the command-line parser done; gems, metals, settings rules to come |
-| geometry | In build | 20% | 23 | OpenCASCADE through vcpkg; a box, its volume and its tessellation; the document model and its undoable edits; the modeling core to come |
-| ui | In build | 60% | 28 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo and the command line; the modeling tools to come |
+| core | In build | 45% | 64 | Ring sizes, the mesh and wireframe types, the viewport camera, layers, the undo stack and the command-line parser done; gems, metals, settings rules to come |
+| geometry | In build | 20% | 29 | OpenCASCADE through vcpkg; a box, its volume, its tessellation and its edges for display; the document model and its undoable edits; the modeling core to come |
+| ui | In build | 60% | 32 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo and the command line; the modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -49,8 +51,9 @@ and stable in real use).
 
 - [x] Strong length type (`Millimetres`)
 - [x] US ring sizes: from number, from inner diameter, diameter and circumference
-- [x] Triangle mesh value type (`Mesh`) with its bounding box and its face
-      borders, the form shapes take for display
+- [x] Triangle mesh value type (`Mesh`), the form a shape's faces take for
+      display, with its bounding box and its face borders; and the wireframe
+      (`Wireframe`) its edges take
 - [x] Viewport camera (`Camera`): the four standard views, orbit, pan, zoom and
       fit, with the vector and matrix arithmetic they need
 - [x] Layers (`LayerTable`): add, rename, remove, colour, show/hide, lock and
@@ -67,7 +70,9 @@ and stable in real use).
 - [x] Kernel boundary: `Shape` hides the OpenCASCADE shape, and kernel
       exceptions become `GeometryError` values
 - [x] Box, and the volume of a shape
-- [x] Tessellation into `core::Mesh`, with face placement and orientation applied
+- [x] Tessellation into `core::Mesh`, with face placement and orientation applied,
+      and display (`display`): the mesh with the shape's B-rep edges, one
+      polyline per edge, indexed as the kernel numbers them
 - [x] Document model: objects with ids, on layers, edited through undo
 - [ ] Curves, sweeps and rail sweeps
 - [ ] Booleans and fillets
@@ -80,7 +85,9 @@ and stable in real use).
       action per panel in the View menu that closes it and reopens it in place
 - [x] `make_child`: Qt parent ownership through one checked function
 - [x] Headless ui tests under Valgrind and the sanitizers (`xvfb-run`)
-- [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore
+- [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore;
+      state kept per object, reading only the objects new to a view or
+      changed, and the shapes' B-rep edges drawn as lines
 - [x] Layers panel, and Undo and Redo in the Edit menu
 - [x] Command line: `box`, `undo`, `redo`, `layer new`, `layer current` and
       `zoom extents`, with history, Tab completion and errors at their column

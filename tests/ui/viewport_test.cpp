@@ -12,11 +12,15 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <initializer_list>
 #include <optional>
 #include <span>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/wireframe.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
@@ -64,6 +68,40 @@ core::Mesh cube() {
     return mesh;
 }
 
+// The unit cube's twelve edges: every pair of corners one unit apart.
+core::Wireframe cube_edges() {
+    core::Wireframe wireframe;
+    for (int from = 0; from < 8; ++from) {
+        for (const int axis : {1, 2, 4}) {
+            if ((from & axis) == 0) {
+                const int to = from | axis;
+                const auto corner = [](int bits) {
+                    return core::Point3{.x = static_cast<double>(bits & 1),
+                                        .y = static_cast<double>((bits >> 1) & 1),
+                                        .z = static_cast<double>((bits >> 2) & 1)};
+                };
+                wireframe.edges.push_back(core::Polyline{.points = {corner(from), corner(to)}});
+            }
+        }
+    }
+    return wireframe;
+}
+
+// A cube's mesh and edges, held for the scene items that refer to them.
+struct Cube {
+    core::Mesh mesh = cube();
+    core::Wireframe edges = cube_edges();
+
+    [[nodiscard]] SceneItem item(std::uint32_t id, std::uint32_t revision,
+                                 const QColor& colour) const {
+        return SceneItem{.id = geometry::ObjectId{id},
+                         .revision = revision,
+                         .mesh = std::cref(mesh),
+                         .edges = std::cref(edges),
+                         .colour = colour};
+    }
+};
+
 // The pixel at the centre of what `view` draws, and one in its corner,
 // where nothing of a fitted scene reaches: the clear colour.
 struct Samples {
@@ -100,7 +138,8 @@ private Q_SLOTS:
         }
         QCOMPARE(empty.centre, empty.corner);
 
-        const std::array scene{SceneItem{.mesh = cube(), .colour = QColor(Qt::yellow)}};
+        const Cube cube;
+        const std::array scene{cube.item(0, 0, QColor(Qt::yellow))};
         grid.set_scene(scene);
         grid.zoom_extents();
         const Samples drawn = sample(front);
@@ -110,6 +149,136 @@ private Q_SLOTS:
         grid.set_scene({});
         const Samples cleared = sample(front);
         QCOMPARE(cleared.centre, cleared.corner);
+    }
+
+    // A view reads an item's geometry only when its id is new to it or its
+    // revision changed; a new colour alone is no new geometry, and an id
+    // left out is let go, so that bringing it back reads it again. None of
+    // this needs a context: the reading is set_scene's.
+    void scene_reads_only_new_or_changed_items() {
+        Viewport view(StandardView::Front);
+        const Cube cube;
+        const auto set = [&view](std::initializer_list<SceneItem> items) {
+            view.set_scene(std::span<const SceneItem>(items.begin(), items.size()));
+        };
+
+        set({cube.item(0, 0, QColor(Qt::yellow))});
+        QCOMPARE(view.reads(), 1U);
+        QCOMPARE(view.item_count(), 1U);
+
+        set({cube.item(0, 0, QColor(Qt::yellow))});
+        QCOMPARE(view.reads(), 1U);
+        set({cube.item(0, 0, QColor(Qt::blue))});
+        QCOMPARE(view.reads(), 1U);
+
+        set({cube.item(0, 0, QColor(Qt::blue)), cube.item(1, 0, QColor(Qt::red))});
+        QCOMPARE(view.reads(), 2U);
+        QCOMPARE(view.item_count(), 2U);
+
+        set({cube.item(0, 1, QColor(Qt::blue)), cube.item(1, 0, QColor(Qt::red))});
+        QCOMPARE(view.reads(), 3U);
+
+        set({cube.item(1, 0, QColor(Qt::red))});
+        QCOMPARE(view.reads(), 3U);
+        QCOMPARE(view.item_count(), 1U);
+        set({cube.item(0, 1, QColor(Qt::blue)), cube.item(1, 0, QColor(Qt::red))});
+        QCOMPARE(view.reads(), 4U);
+
+        set({});
+        QCOMPARE(view.item_count(), 0U);
+    }
+
+    // A new colour for an item the view holds changes what it draws, though
+    // the geometry is not read again.
+    void recolour_redraws_without_reading_geometry() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& front = grid.viewport(StandardView::Front);
+        static_cast<void>(front.grabFramebuffer());
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+
+        const Cube cube;
+        const std::array yellow{cube.item(0, 0, QColor(Qt::yellow))};
+        grid.set_scene(yellow);
+        grid.zoom_extents();
+        const Samples before = sample(front);
+        QVERIFY(before.centre != before.corner);
+        const std::uint64_t reads = front.reads();
+
+        const std::array blue{cube.item(0, 0, QColor(Qt::blue))};
+        grid.set_scene(blue);
+        const Samples after = sample(front);
+        QCOMPARE(front.reads(), reads);
+        QVERIFY(after.centre != after.corner);
+        QVERIFY(after.centre != before.centre);
+    }
+
+    // Each edge is a line strip of its own: two strips, one down the left
+    // side and one down the right, draw nothing between them. Drawn as one
+    // strip, the end of the first would join the start of the second
+    // through the centre. A strip through the centre is drawn there.
+    void edges_are_separate_strips() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& front = grid.viewport(StandardView::Front);
+        static_cast<void>(front.grabFramebuffer());
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+
+        // Seen from the front, x runs right and z up; y is depth.
+        const core::Mesh no_faces;
+        const core::Wireframe sides{.edges = {
+                                        core::Polyline{.points = {{0, 0, 1}, {0, 0, 0}}},
+                                        core::Polyline{},  // A seam: kept, not drawn.
+                                        core::Polyline{.points = {{1, 0, 1}, {1, 0, 0}}},
+                                    }};
+        const core::Wireframe diagonal{.edges = {core::Polyline{.points = {{0, 0, 0}, {1, 0, 1}}}}};
+        const auto item = [&no_faces](std::uint32_t id, const core::Wireframe& edges) {
+            return SceneItem{.id = geometry::ObjectId{id},
+                             .revision = 0,
+                             .mesh = std::cref(no_faces),
+                             .edges = std::cref(edges),
+                             .colour = QColor(Qt::yellow)};
+        };
+        // Whether any pixel within one of the centre is not the background.
+        const auto centre_drawn = [&front] {
+            const QImage image = front.grabFramebuffer();
+            const QColor background = image.pixelColor(1, 1);
+            const int x = image.width() / 2;
+            const int y = image.height() / 2;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (image.pixelColor(x + dx, y + dy) != background) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        const std::array apart{item(0, sides)};
+        grid.set_scene(apart);
+        grid.zoom_extents();
+        QVERIFY(!centre_drawn());
+
+        const std::array crossed{item(0, sides), item(1, diagonal)};
+        grid.set_scene(crossed);
+        QVERIFY(centre_drawn());
     }
 
     // Double-clicking a view hides the other three; double-clicking it again
@@ -159,7 +328,8 @@ private Q_SLOTS:
             QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
 #endif
         }
-        const std::array scene{SceneItem{.mesh = cube(), .colour = QColor(Qt::yellow)}};
+        const Cube cube;
+        const std::array scene{cube.item(0, 0, QColor(Qt::yellow))};
         view.set_scene(scene);
         view.zoom_extents();
 

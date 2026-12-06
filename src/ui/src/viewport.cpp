@@ -17,13 +17,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/wireframe.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
 
 namespace lilivy::ui {
@@ -140,21 +144,30 @@ GLuint link(QOpenGLFunctions_4_5_Core& gl, const QString& vertex_path,
     return program;
 }
 
-/// Whether every index of `mesh` names one of its positions, and its counts
-/// fit what OpenGL draws in one call.
-bool drawable(const core::Mesh& mesh) noexcept {
-    constexpr auto kMaxIndices = static_cast<std::size_t>(std::numeric_limits<GLsizei>::max());
-    // Up to six edge indices per triangle, when no triangle shares an edge.
-    constexpr std::size_t kMaxEdgeIndicesPerTriangle = 6;
-    if (mesh.positions.size() > std::numeric_limits<std::uint32_t>::max() ||
-        mesh.triangles.size() > kMaxIndices / kMaxEdgeIndicesPerTriangle) {
-        return false;
-    }
-    const auto count = static_cast<std::uint32_t>(mesh.positions.size());
+/// The index that ends one line strip and starts the next: the fixed one
+/// (GL_PRIMITIVE_RESTART_FIXED_INDEX) for 32-bit indices, which no position
+/// may therefore have.
+constexpr std::uint32_t kRestartIndex = std::numeric_limits<std::uint32_t>::max();
+
+/// The most indices one draw call takes.
+constexpr auto kMaxIndices = static_cast<std::size_t>(std::numeric_limits<GLsizei>::max());
+
+/// Whether a polyline is drawn: a strip of one point or none draws nothing.
+bool drawn(const core::Polyline& line) noexcept { return line.points.size() >= 2; }
+
+/// Whether every index of `mesh` names one of its positions.
+bool indices_in_range(const core::Mesh& mesh) noexcept {
+    const std::size_t count = mesh.positions.size();
     return std::ranges::all_of(mesh.triangles, [count](const auto& triangle) {
         return std::ranges::all_of(triangle,
                                    [count](std::uint32_t index) { return index < count; });
     });
+}
+
+void append(std::vector<float>& positions, const core::Point3& point) {
+    positions.push_back(static_cast<float>(point.x));
+    positions.push_back(static_cast<float>(point.y));
+    positions.push_back(static_cast<float>(point.z));
 }
 
 /// The union of two boxes.
@@ -165,6 +178,13 @@ core::Aabb merged(const core::Aabb& lhs, const core::Aabb& rhs) noexcept {
             .max = {.x = std::max(lhs.max.x, rhs.max.x),
                     .y = std::max(lhs.max.y, rhs.max.y),
                     .z = std::max(lhs.max.z, rhs.max.z)}};
+}
+
+/// `box` merged into `into`, either of which may be no box.
+void merge_into(std::optional<core::Aabb>& into, const std::optional<core::Aabb>& box) noexcept {
+    if (box) {
+        into = into ? merged(*into, *box) : *box;
+    }
 }
 
 }  // namespace
@@ -186,40 +206,109 @@ Viewport::Viewport(core::StandardView view)
 
 Viewport::~Viewport() { release_gl(); }
 
-void Viewport::set_scene(std::span<const SceneItem> items) {
-    scene_.clear();
-    scene_bounds_.reset();
-    for (const SceneItem& item : items) {
-        if (!drawable(item.mesh)) {
-            qWarning("Viewport: a mesh with an index out of range is not drawn");
-            continue;
-        }
-        Prepared prepared;
-        prepared.positions.reserve(item.mesh.positions.size() * 3);
-        for (const core::Point3& point : item.mesh.positions) {
-            prepared.positions.push_back(static_cast<float>(point.x));
-            prepared.positions.push_back(static_cast<float>(point.y));
-            prepared.positions.push_back(static_cast<float>(point.z));
-        }
-        prepared.triangles.reserve(item.mesh.triangles.size() * 3);
-        for (const auto& triangle : item.mesh.triangles) {
-            prepared.triangles.insert(prepared.triangles.end(), triangle.begin(), triangle.end());
-        }
-        for (const core::MeshEdge& edge : core::boundary_edges(item.mesh)) {
-            prepared.edges.insert(prepared.edges.end(), edge.begin(), edge.end());
-        }
-        prepared.colour = {item.colour.redF(), item.colour.greenF(), item.colour.blueF()};
-        scene_.push_back(std::move(prepared));
-
-        if (const std::optional<core::Aabb> box = core::bounds(item.mesh)) {
-            scene_bounds_ = scene_bounds_ ? merged(*scene_bounds_, *box) : *box;
+std::optional<Viewport::Prepared> Viewport::prepare(const SceneItem& item) {
+    const core::Mesh& mesh = item.mesh.get();
+    const core::Wireframe& wireframe = item.edges.get();
+    if (!indices_in_range(mesh)) {
+        qWarning("Viewport: a mesh with an index out of range is not drawn");
+        return std::nullopt;
+    }
+    // Every count must fit what one draw call takes, and every position an
+    // index short of the restart index.
+    std::size_t points = 0;
+    std::size_t strips = 0;
+    for (const core::Polyline& line : wireframe.edges) {
+        if (drawn(line)) {
+            points += line.points.size();
+            ++strips;
         }
     }
+    const std::size_t positions = mesh.positions.size() + points;
+    const std::size_t edge_indices = strips > 0 ? points + strips - 1 : 0;
+    if (positions > kRestartIndex || mesh.triangles.size() > kMaxIndices / 3 ||
+        edge_indices > kMaxIndices) {
+        qWarning("Viewport: an object too large to draw in one call is not drawn");
+        return std::nullopt;
+    }
+
+    Prepared prepared;
+    prepared.positions.reserve(positions * 3);
+    for (const core::Point3& point : mesh.positions) {
+        append(prepared.positions, point);
+    }
+    prepared.triangles.reserve(mesh.triangles.size() * 3);
+    for (const auto& triangle : mesh.triangles) {
+        prepared.triangles.insert(prepared.triangles.end(), triangle.begin(), triangle.end());
+    }
+    // The checks above keep every index below kRestartIndex.
+    auto next = static_cast<std::uint32_t>(mesh.positions.size());
+    prepared.edges.reserve(edge_indices);
+    for (const core::Polyline& line : wireframe.edges) {
+        if (!drawn(line)) {
+            continue;
+        }
+        if (!prepared.edges.empty()) {
+            prepared.edges.push_back(kRestartIndex);
+        }
+        for (const core::Point3& point : line.points) {
+            append(prepared.positions, point);
+            prepared.edges.push_back(next);
+            ++next;
+        }
+    }
+    prepared.bounds = core::bounds(mesh);
+    merge_into(prepared.bounds, core::bounds(wireframe));
+    return prepared;
+}
+
+void Viewport::set_scene(std::span<const SceneItem> items) {
+    std::map<geometry::ObjectId, Item> kept;
+    std::vector<geometry::ObjectId> order;
+    order.reserve(items.size());
+    std::optional<core::Aabb> bounds;
+    for (const SceneItem& item : items) {
+        if (kept.contains(item.id)) {
+            qWarning("Viewport: an object given twice is drawn once");
+            continue;
+        }
+        // What the view already holds of the object, taken out of items_:
+        // whatever is left there afterwards has left the scene.
+        auto held = items_.extract(item.id);
+        Item next;
+        if (held && held.mapped().revision == item.revision) {
+            next = std::move(held.mapped());
+        } else {
+            if (held) {
+                const std::optional<Uploaded>& uploaded = held.mapped().uploaded;
+                if (uploaded) {
+                    retired_.push_back(*uploaded);
+                }
+            }
+            std::optional<Prepared> prepared = prepare(item);
+            if (!prepared) {
+                continue;
+            }
+            ++reads_;
+            next.revision = item.revision;
+            next.prepared = *std::move(prepared);
+        }
+        next.colour = {item.colour.redF(), item.colour.greenF(), item.colour.blueF()};
+        merge_into(bounds, next.prepared.bounds);
+        order.push_back(item.id);
+        kept.emplace(item.id, std::move(next));
+    }
+    for (const auto& [id, gone] : items_) {
+        if (gone.uploaded) {
+            retired_.push_back(*gone.uploaded);
+        }
+    }
+    items_ = std::move(kept);
+    order_ = std::move(order);
+    scene_bounds_ = bounds;
     // A scene of another size must not be clipped before the next fit.
     if (scene_bounds_) {
         camera_.hold(*scene_bounds_);
     }
-    scene_changed_ = true;
     update();
 }
 
@@ -255,7 +344,6 @@ void Viewport::initializeGL() {
     }
     label_->setText(title);
     label_->adjustSize();
-    scene_changed_ = true;
 }
 
 void Viewport::paintGL() {
@@ -268,10 +356,8 @@ void Viewport::paintGL() {
         return;
     }
     QOpenGLFunctions_4_5_Core& gl = *gl_;
-    if (scene_changed_) {
-        upload(gl);
-        scene_changed_ = false;
-    }
+    release_retired(gl);
+    upload_missing(gl);
     if (fit_pending_) {
         if (scene_bounds_) {
             camera_.fit(*scene_bounds_, aspect());
@@ -299,70 +385,86 @@ void Viewport::paintGL() {
     gl.glUseProgram(shaded_program_);
     gl.glEnable(GL_POLYGON_OFFSET_FILL);
     gl.glPolygonOffset(1.0F, 1.0F);
-    for (const Uploaded& item : uploaded_) {
-        if (item.triangle_indices > 0) {
+    for (const geometry::ObjectId id : order_) {
+        const Item& item = items_.at(id);
+        // upload_missing has just made every item's OpenGL objects.
+        if (item.uploaded && item.uploaded->triangle_indices > 0) {
+            const Uploaded& uploaded = *item.uploaded;
             gl.glProgramUniform3fv(shaded_program_, kColourLocation, 1, item.colour.data());
-            gl.glVertexArrayElementBuffer(item.vertex_array, item.triangle_buffer);
-            gl.glBindVertexArray(item.vertex_array);
-            gl.glDrawElements(GL_TRIANGLES, item.triangle_indices, GL_UNSIGNED_INT, nullptr);
+            gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.triangle_buffer);
+            gl.glBindVertexArray(uploaded.vertex_array);
+            gl.glDrawElements(GL_TRIANGLES, uploaded.triangle_indices, GL_UNSIGNED_INT, nullptr);
         }
     }
     gl.glDisable(GL_POLYGON_OFFSET_FILL);
 
+    // The edges, as line strips apart by the restart index.
     gl.glUseProgram(edge_program_);
     gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, kEdgeColour.data());
-    for (const Uploaded& item : uploaded_) {
-        if (item.edge_indices > 0) {
-            gl.glVertexArrayElementBuffer(item.vertex_array, item.edge_buffer);
-            gl.glBindVertexArray(item.vertex_array);
-            gl.glDrawElements(GL_LINES, item.edge_indices, GL_UNSIGNED_INT, nullptr);
+    gl.glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+    for (const geometry::ObjectId id : order_) {
+        const Item& item = items_.at(id);
+        if (item.uploaded && item.uploaded->edge_indices > 0) {
+            const Uploaded& uploaded = *item.uploaded;
+            gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
+            gl.glBindVertexArray(uploaded.vertex_array);
+            gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
         }
     }
+    gl.glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
     gl.glBindVertexArray(0);
     gl.glUseProgram(0);
 }
 
-void Viewport::upload(QOpenGLFunctions_4_5_Core& gl) {
-    release_items(gl);
-    uploaded_.reserve(scene_.size());
-    for (const Prepared& item : scene_) {
-        Uploaded uploaded;
-        uploaded.colour = item.colour;
-        gl.glCreateVertexArrays(1, &uploaded.vertex_array);
-        gl.glCreateBuffers(1, &uploaded.position_buffer);
-        gl.glCreateBuffers(1, &uploaded.triangle_buffer);
-        gl.glCreateBuffers(1, &uploaded.edge_buffer);
-        // set_scene kept only meshes whose index counts, triangles and edges
-        // both, fit a GLsizei.
-        uploaded.triangle_indices = static_cast<GLsizei>(item.triangles.size());
-        uploaded.edge_indices = static_cast<GLsizei>(item.edges.size());
-        uploaded_.push_back(uploaded);
+Viewport::Uploaded Viewport::upload(QOpenGLFunctions_4_5_Core& gl, const Prepared& prepared) {
+    Uploaded uploaded;
+    gl.glCreateVertexArrays(1, &uploaded.vertex_array);
+    gl.glCreateBuffers(1, &uploaded.position_buffer);
+    gl.glCreateBuffers(1, &uploaded.triangle_buffer);
+    gl.glCreateBuffers(1, &uploaded.edge_buffer);
+    // prepare kept only objects whose index counts, triangles and edges
+    // both, fit a GLsizei.
+    uploaded.triangle_indices = static_cast<GLsizei>(prepared.triangles.size());
+    uploaded.edge_indices = static_cast<GLsizei>(prepared.edges.size());
 
-        gl.glNamedBufferData(uploaded.position_buffer, byte_size(item.positions),
-                             item.positions.data(), GL_STATIC_DRAW);
-        gl.glNamedBufferData(uploaded.triangle_buffer, byte_size(item.triangles),
-                             item.triangles.data(), GL_STATIC_DRAW);
-        gl.glNamedBufferData(uploaded.edge_buffer, byte_size(item.edges), item.edges.data(),
-                             GL_STATIC_DRAW);
+    gl.glNamedBufferData(uploaded.position_buffer, byte_size(prepared.positions),
+                         prepared.positions.data(), GL_STATIC_DRAW);
+    gl.glNamedBufferData(uploaded.triangle_buffer, byte_size(prepared.triangles),
+                         prepared.triangles.data(), GL_STATIC_DRAW);
+    gl.glNamedBufferData(uploaded.edge_buffer, byte_size(prepared.edges), prepared.edges.data(),
+                         GL_STATIC_DRAW);
 
-        gl.glVertexArrayVertexBuffer(uploaded.vertex_array, kPositionBinding,
-                                     uploaded.position_buffer, 0, 3 * sizeof(float));
-        gl.glEnableVertexArrayAttrib(uploaded.vertex_array, kPositionAttribute);
-        gl.glVertexArrayAttribFormat(uploaded.vertex_array, kPositionAttribute, 3, GL_FLOAT,
-                                     GL_FALSE, 0);
-        gl.glVertexArrayAttribBinding(uploaded.vertex_array, kPositionAttribute, kPositionBinding);
+    gl.glVertexArrayVertexBuffer(uploaded.vertex_array, kPositionBinding, uploaded.position_buffer,
+                                 0, 3 * sizeof(float));
+    gl.glEnableVertexArrayAttrib(uploaded.vertex_array, kPositionAttribute);
+    gl.glVertexArrayAttribFormat(uploaded.vertex_array, kPositionAttribute, 3, GL_FLOAT, GL_FALSE,
+                                 0);
+    gl.glVertexArrayAttribBinding(uploaded.vertex_array, kPositionAttribute, kPositionBinding);
+    return uploaded;
+}
+
+void Viewport::release(QOpenGLFunctions_4_5_Core& gl, const Uploaded& uploaded) {
+    gl.glDeleteVertexArrays(1, &uploaded.vertex_array);
+    gl.glDeleteBuffers(1, &uploaded.position_buffer);
+    gl.glDeleteBuffers(1, &uploaded.triangle_buffer);
+    gl.glDeleteBuffers(1, &uploaded.edge_buffer);
+}
+
+// Needs the context current.
+void Viewport::upload_missing(QOpenGLFunctions_4_5_Core& gl) {
+    for (auto& [id, item] : items_) {
+        if (!item.uploaded) {
+            item.uploaded = upload(gl, item.prepared);
+        }
     }
 }
 
 // Needs the context current.
-void Viewport::release_items(QOpenGLFunctions_4_5_Core& gl) {
-    for (const Uploaded& item : uploaded_) {
-        gl.glDeleteVertexArrays(1, &item.vertex_array);
-        gl.glDeleteBuffers(1, &item.position_buffer);
-        gl.glDeleteBuffers(1, &item.triangle_buffer);
-        gl.glDeleteBuffers(1, &item.edge_buffer);
+void Viewport::release_retired(QOpenGLFunctions_4_5_Core& gl) {
+    for (const Uploaded& uploaded : retired_) {
+        release(gl, uploaded);
     }
-    uploaded_.clear();
+    retired_.clear();
 }
 
 // Called with the widget, or by the context about to go; either way the
@@ -382,12 +484,23 @@ void Viewport::release_gl() {
         return;
     }
     QOpenGLFunctions_4_5_Core& gl = *gl_;
-    if (shaded_program_ == 0 && edge_program_ == 0 && uploaded_.empty()) {
+    const bool holds_uploads =
+        !retired_.empty() || std::ranges::any_of(items_, [](const auto& entry) {
+            return entry.second.uploaded.has_value();
+        });
+    if (shaded_program_ == 0 && edge_program_ == 0 && !holds_uploads) {
         gl_.reset();
         return;
     }
     makeCurrent();
-    release_items(gl);
+    release_retired(gl);
+    // The CPU form stays, to be uploaded into the next context.
+    for (auto& [id, item] : items_) {
+        if (item.uploaded) {
+            release(gl, *item.uploaded);
+            item.uploaded.reset();
+        }
+    }
     gl.glDeleteProgram(shaded_program_);
     gl.glDeleteProgram(edge_program_);
     shaded_program_ = 0;

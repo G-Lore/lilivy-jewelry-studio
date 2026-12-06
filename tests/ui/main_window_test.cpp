@@ -13,13 +13,20 @@
 #include <QTest>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
 
+#include "lilivy/core/camera.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layers_panel.hpp"
+#include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 
@@ -164,6 +171,55 @@ private Q_SLOTS:
         QCOMPARE(document.document().layers().layers().size(), 2U);
         QVERIFY(undo->isEnabled());
         QVERIFY(!redo->isEnabled());
+    }
+
+    // Every view reads an object's geometry once, when it is added: edits of
+    // its layer's name or colour, and of which layer is current, read
+    // nothing again. Undoing the addition lets the object go.
+    void scene_reads_only_what_changed() {
+        DocumentController document;
+        MainWindow window(document);
+        const auto views = [&window] {
+            return std::array{&window.viewports().viewport(core::StandardView::Top),
+                              &window.viewports().viewport(core::StandardView::Front),
+                              &window.viewports().viewport(core::StandardView::Right),
+                              &window.viewports().viewport(core::StandardView::Perspective)};
+        };
+        const auto expect = [&views](std::uint64_t reads, std::size_t items) {
+            for (const Viewport* view : views()) {
+                QCOMPARE(view->reads(), reads);
+                QCOMPARE(view->item_count(), items);
+            }
+        };
+        expect(0, 0);
+
+        auto box = geometry::make_box(core::Millimetres{2.0}, core::Millimetres{3.0},
+                                      core::Millimetres{4.0});
+        QVERIFY(box.has_value());
+        auto add = geometry::Edit::add_object("Box", core::LayerTable::kDefaultLayer, *box,
+                                              core::Millimetres{0.1});
+        QVERIFY(add.has_value());
+        QVERIFY(document.push(*std::move(add)));
+        expect(1, 1);
+
+        const core::LayerId metal = core::LayerTable::kDefaultLayer;
+        QVERIFY(document.push(geometry::Edit::rename_layer(metal, "Metal")));
+        expect(1, 1);
+        const core::Rgb red{.red = 255, .green = 0, .blue = 0};
+        QVERIFY(document.push(geometry::Edit::set_layer_colour(metal, red)));
+        expect(1, 1);
+        QVERIFY(document.push(geometry::Edit::add_layer("Stones", red)));
+        const core::LayerId stones = document.document().layers().layers().back().id;
+        QVERIFY(document.push(geometry::Edit::set_current_layer(stones)));
+        expect(1, 1);
+
+        // Back to the addition, and before it.
+        for (int edit = 0; edit < 4; ++edit) {
+            document.undo();
+        }
+        expect(1, 1);
+        document.undo();
+        expect(1, 0);
     }
 
     // An edit the document refuses is reported in the status bar.

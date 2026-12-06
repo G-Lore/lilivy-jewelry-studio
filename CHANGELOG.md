@@ -19,7 +19,7 @@ Headings within a section, in this order, omitting any that are empty:
   **View** closes a panel, and reopens a closed one where it was. The
   Properties panel is a placeholder that a later release fills.
 - **Four viewports.** The central area shows the model from the Top, Front,
-  Right and in Perspective, shaded with the borders of its faces drawn; for
+  Right and in Perspective, shaded with the edges of its shapes drawn; for
   now the model is a 20 × 20 × 10 mm box. Drag with the middle mouse button
   to orbit the Perspective view, or with Shift held to pan it; in the other
   views the middle button pans. The wheel zooms. Double-click a view to fill
