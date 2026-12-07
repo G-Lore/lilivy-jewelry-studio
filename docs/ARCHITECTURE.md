@@ -169,7 +169,8 @@ them: an object of the document, on a layer, added through the undo stack.
   plane (`PickRequest` names the view). Snapping reads the candidates each
   object carries from `display` (`Object::snaps`) and its wireframe for
   Near, and measures them on the screen with `core::find_snap`: no kernel
-  call at the cursor. While a point is asked for, each `hovered` move
+  call at the cursor; the status bar's `OsnapBar` says which kinds are on,
+  kept with `QSettings`. While a point is asked for, each `hovered` move
   marks where a click would put it. Both waits share the same rules:
   clicks go to the panel, the first click of a double-click is taken
   back (and the command it ran undone), Esc or any change to the document or the selection cancels, and

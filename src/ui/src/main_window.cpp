@@ -31,6 +31,7 @@
 #include "lilivy/ui/interchange.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -99,6 +100,11 @@ MainWindow::MainWindow(DocumentController& document)
     auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
     command_->setWidget(&commands);
     commands_ = &commands;
+    // The status bar holds the bar, and takes it over (Qt parent ownership).
+    auto& osnap = make_child<OsnapBar>(*statusBar());
+    statusBar()->addPermanentWidget(&osnap);
+    commands.set_snap_kinds(osnap.kinds());
+    connect(&osnap, &OsnapBar::kinds_changed, &commands, &CommandPanel::set_snap_kinds);
     addDockWidget(layers_.get(), KDDockWidgets::Location_OnLeft);
     addDockWidget(properties_.get(), KDDockWidgets::Location_OnRight);
     addDockWidget(command_.get(), KDDockWidgets::Location_OnBottom);

@@ -6,14 +6,29 @@
 // between them: a test function named there is unknown to the other suites,
 // which report it as a failure, and an `-o` file is rewritten by each suite
 // in turn. Run the whole executable.
+//
+// Settings (`QSettings`, the Osnap bar's) go to an INI file in a temporary
+// folder, removed at exit: a test run neither reads nor writes the user's.
 #include <kddockwidgets/KDDockWidgets.h>
 
 #include <QApplication>
+#include <QSettings>
+#include <QTemporaryDir>
 
 #include "suites.hpp"
 
 int main(int argc, char** argv) {
+    using namespace Qt::StringLiterals;
+
     const QApplication application(argc, argv);
+    QApplication::setOrganizationName(u"Lilivy Tests"_s);
+    QApplication::setApplicationName(u"lilivy_ui_tests"_s);
+    const QTemporaryDir settings;
+    if (!settings.isValid()) {
+        qFatal("Cannot make a folder for the tests' settings");
+    }
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
 
     int failures = 0;

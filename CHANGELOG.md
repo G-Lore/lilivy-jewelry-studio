@@ -117,6 +117,8 @@ Headings within a section, in this order, omitting any that are empty:
   view, adds no point. Esc cancels, and nothing is
   added until every argument is in. Commands typed in full work as
   before.
+  The **Osnap** buttons in the status bar turn each kind of snap on or
+  off, and Lilivy remembers your choice.
 - **STEP and STL files.** **File > Import** reads a STEP file (`.step`,
   `.stp`) or an STL file (`.stl`) into the document, in one step that
   Ctrl+Z undoes. A STEP file's objects keep their names and go on the
