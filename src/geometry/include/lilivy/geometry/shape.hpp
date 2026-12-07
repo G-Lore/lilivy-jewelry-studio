@@ -53,6 +53,11 @@ private:
     friend struct detail::ShapeAccess;
 };
 
+/// Whether `shape` is solids and nothing else: one solid at least, with no
+/// face, edge or vertex outside them. What the booleans, fillets and
+/// chamfers take; false if the kernel cannot tell.
+[[nodiscard]] bool is_solids(const Shape& shape) noexcept;
+
 /// The volume enclosed by `shape`, in cubic millimetres: never negative,
 /// whichever way the shape is oriented.
 [[nodiscard]] std::expected<double, GeometryError> volume(const Shape& shape) noexcept;

@@ -47,7 +47,7 @@ and stable in real use).
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
 | core | In build | 50% | 85 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
-| geometry | In build | 50% | 90 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; fillets and interchange to come |
+| geometry | In build | 55% | 100 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; interchange to come |
 | ui | In build | 74% | 53 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps and booleans of the selected objects; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
@@ -93,7 +93,9 @@ and stable in real use).
       that turns and scales its profile to the second rail, and loft
 - [x] Booleans: union, difference and intersection of solids, single-threaded,
       touching within the modeling tolerance, with coplanar faces merged
-- [ ] Fillets and chamfers
+- [x] Fillets and chamfers: constant-radius fillets and equal-distance
+      chamfers of a solid's edges, named by their index in its display
+      edges (ADR013)
 - [ ] STEP and STL import and export
 
 ### ui
