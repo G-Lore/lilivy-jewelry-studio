@@ -46,7 +46,7 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 50% | 86 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
+| core | In build | 53% | 98 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 122 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
 | ui | In build | 78% | 67 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
@@ -68,6 +68,10 @@ and stable in real use).
 - [x] Picking: the ray through a point of a view (`Camera::ray_at`), its
       nearest hit on a mesh (`pick_mesh`), and the distance on the screen to
       an edge (`screen_distance`)
+- [x] Snapping: each view's construction plane (`plane_for`) and where a
+      click's ray meets it (`intersect`), and the object snap nearest the
+      cursor (`find_snap`: End, Mid, Centre, Near, Point, Quad, ties to the
+      kind ranked first)
 - [x] Command-line parser (`CommandRegistry`): tokens with their columns,
       lengths in mm, points (`x,y,z`) and counts, a trailing run of points,
       commands matched by unique prefix

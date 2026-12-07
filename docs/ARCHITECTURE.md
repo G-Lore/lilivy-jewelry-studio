@@ -24,7 +24,9 @@ them: an object of the document, on a layer, added through the undo stack.
   strong unit types (`Millimetres`), ring-size scales, the display mesh and
   the viewport camera (`Camera`, with its vectors and matrices), the
   arithmetic of picking (`Ray`, `Camera::ray_at`, `pick_mesh`,
-  `screen_distance`), a
+  `screen_distance`) and of snapping (`snap.hpp`: each view's
+  `ConstructionPlane`, and `find_snap`, which measures on the screen the
+  snap candidates the geometry layer found in advance), a
   document's layers (`LayerTable`), the undo stack (`UndoStack`) and the
   command-line parser (`CommandRegistry`), and —
   as they land — gem cuts and their proportions, metal alloys and
