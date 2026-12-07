@@ -53,3 +53,19 @@ Headings within a section, in this order, omitting any that are empty:
   view. Objects on hidden or locked layers cannot be selected. The `delete`
   command removes the selected objects, all in one step that Ctrl+Z undoes;
   `select all` and `select none` do what the menu does.
+- **Curves and curved solids from the command line.** Points are typed as
+  `x,y,z`, or `x,y` on the ground plane, each coordinate a length with or
+  without `mm` and no spaces between them. `line <from> <to>`, `arc <start>
+  <through> <end>` and `rectangle <corner> <opposite>` draw what they say;
+  `circle <centre> <radius>` and the rectangle lie flat, in the plane the Top
+  view looks at. `polyline` and `curve` take any number of points (a curve
+  passes smoothly through each); end on the first point again to close
+  either one. `sphere <centre> <radius>`, `cylinder <base> <axis> <radius>
+  <height>`, `cone <base> <axis> <base radius> <top radius> <height>` (one
+  radius may be 0, for a point) and `torus <centre> <axis> <major> <minor>`
+  make solids; the axis is typed as a point, the direction it points in.
+  Sizes run from one micrometre to a metre, and no coordinate may be more
+  than a metre from 0; anything outside, or two points in the same place,
+  is refused with the reason. With the new commands, `l`, `re` and `s` no
+  longer name `layer`, `redo` and `select` on their own: type `la`, `red`
+  and `se`.

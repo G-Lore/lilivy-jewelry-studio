@@ -11,10 +11,16 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <cmath>
+#include <cstddef>
+
+#include "lilivy/core/camera.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/vec.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/main_window.hpp"
+#include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 
@@ -219,7 +225,7 @@ private Q_SLOTS:
         QCOMPARE(layers.layers().back().name, "Side stones");
         QVERIFY(layers.layers().back().colour == colour);
 
-        type_line(panel, u"l c \"Side stones\""_s);
+        type_line(panel, u"la c \"Side stones\""_s);
         QCOMPARE(layers.current(), layers.layers().back().id);
 
         type_line(panel, u"layer current Nope"_s);
@@ -229,6 +235,104 @@ private Q_SLOTS:
 
         type_line(panel, u"undo"_s);
         QCOMPARE(layers.current(), core::LayerTable::kDefaultLayer);
+    }
+
+    // A circle is a curve: an object with edges and no faces. A torus is a
+    // solid, with faces. Each is one undo step.
+    void circle_is_a_line_and_torus_a_solid() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+
+        type_line(panel, u"circle 0,0 5"_s);
+        QCOMPARE(log_of(panel).last(), u"Added a circle of radius 5 mm"_s);
+        QCOMPARE(objects().size(), 1U);
+        QVERIFY(objects().back().mesh.triangles.empty());
+        QCOMPARE(objects().back().edges.edges.size(), 1U);
+        QVERIFY(objects().back().edges.edges.front().points.size() > 8);
+
+        type_line(panel, u"torus 0,0,0 0,0,1 9 1"_s);
+        QCOMPARE(log_of(panel).last(), u"Added a torus of radii 9 and 1 mm"_s);
+        QCOMPARE(objects().size(), 2U);
+        QVERIFY(!objects().back().mesh.triangles.empty());
+
+        type_line(panel, u"undo"_s);
+        QCOMPARE(objects().size(), 1U);
+    }
+
+    // Every new command adds one object from what is typed; the ones that
+    // take a run of points close it when the last point is the first.
+    void curves_and_solids_from_points() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+        const auto added = [&](const QString& line, const QString& done, std::size_t edges) {
+            type_line(panel, line);
+            QCOMPARE(log_of(panel).last(), done);
+            QCOMPARE(objects().back().edges.edges.size(), edges);
+        };
+
+        added(u"line 0,0 1,1,1"_s, u"Added a line"_s, 1);
+        added(u"polyline 0,0 2,0 2,2"_s, u"Added a polyline of 3 points"_s, 2);
+        added(u"polyline 0,0 2,0 2,2 0,0"_s, u"Added a closed polyline of 3 points"_s, 3);
+        added(u"arc 2,0 0,2 -2,0"_s, u"Added an arc"_s, 1);
+        added(u"curve 0,0 1,2 3,1"_s, u"Added a curve through 3 points"_s, 1);
+        added(u"curve 0,0 1,2 3,1 0,0"_s, u"Added a closed curve through 3 points"_s, 1);
+        added(u"rectangle 0,0 3,2"_s, u"Added a 3 × 2 mm rectangle"_s, 4);
+        added(u"sphere 0,0,0 2"_s, u"Added a sphere of radius 2 mm"_s, 3);
+        added(u"cylinder 0,0,0 0,0,1 2 3"_s, u"Added a cylinder of radius 2 mm and height 3 mm"_s,
+              3);
+        added(u"cone 0,0,0 1,0,0 2 0 3"_s, u"Added a cone of radii 2 and 0 mm and height 3 mm"_s,
+              3);
+        QCOMPARE(objects().size(), 10U);
+        for (const auto& object : objects().last(3)) {
+            QVERIFY(!object.mesh.triangles.empty());
+        }
+    }
+
+    // What the geometry refuses is logged, and nothing is added.
+    void refused_shape_is_reported() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+
+        type_line(panel, u"torus 0,0 0,0,1 1 2"_s);
+        QVERIFY2(log_of(panel).last().contains(u"minor radius"_s),
+                 qPrintable(log_of(panel).last()));
+        type_line(panel, u"line 1,1 1,1"_s);
+        QVERIFY2(log_of(panel).last().contains(u"same point"_s), qPrintable(log_of(panel).last()));
+        QVERIFY(document.document().model().objects().empty());
+        QVERIFY(!document.document().can_undo());
+    }
+
+    // Zoom extents covers a curve, which has edges and no faces: the Top
+    // view fits on the circle's centre, away from the origin.
+    void zoom_extents_covers_a_curve() {
+        DocumentController document;
+        MainWindow window(document);
+        window.resize(1000, 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+
+        type_line(*panel, u"circle 10,20 5"_s);
+        type_line(*panel, u"zoom extents"_s);
+        Viewport& top = window.viewports().viewport(core::StandardView::Top);
+        static_cast<void>(top.grabFramebuffer());  // The fit waits for a paint.
+        if (!top.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        const core::Vec3 target = top.camera().target();
+        QVERIFY2(std::abs(target.x - 10.0F) < 0.01F && std::abs(target.y - 20.0F) < 0.01F,
+                 qPrintable(u"target %1, %2"_s.arg(static_cast<double>(target.x))
+                                .arg(static_cast<double>(target.y))));
     }
 };
 
