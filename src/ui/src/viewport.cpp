@@ -49,6 +49,8 @@ constexpr std::array<float, 3> kClearColour{0.19F, 0.20F, 0.22F};
 constexpr std::array<float, 3> kEdgeColour{0.06F, 0.06F, 0.07F};
 /// A selected object's edges, and what its faces are mixed with, half and half.
 constexpr std::array<float, 3> kHighlightColour{1.0F, 0.84F, 0.0F};
+/// The overlay's lines: what a running command has picked.
+constexpr std::array<float, 3> kPickedColour{1.0F, 0.27F, 0.0F};
 
 /// The uniform locations the shaders fix (`layout(location = ...)`).
 constexpr GLint kModelViewLocation = 0;
@@ -333,6 +335,50 @@ void Viewport::set_highlighted(std::span<const geometry::ObjectId> ids) {
     }
 }
 
+void Viewport::set_overlay(std::span<const core::Polyline> lines) {
+    std::size_t points = 0;
+    std::size_t strips = 0;
+    for (const core::Polyline& line : lines) {
+        if (drawn(line)) {
+            points += line.points.size();
+            ++strips;
+        }
+    }
+    std::size_t indices = strips > 0 ? points + strips - 1 : 0;
+    if (points > kRestartIndex || indices > kMaxIndices) {
+        // Drawn as no overlay, rather than as the lines it replaces.
+        qWarning("Viewport: an overlay too large to draw in one call is not drawn");
+        lines = {};
+        points = 0;
+        strips = 0;
+        indices = 0;
+    }
+    Prepared next;
+    next.positions.reserve(points * 3);
+    next.edges.reserve(indices);
+    std::uint32_t index = 0;  // Below kRestartIndex, as checked.
+    for (const core::Polyline& line : lines) {
+        if (!drawn(line)) {
+            continue;
+        }
+        if (!next.edges.empty()) {
+            next.edges.push_back(kRestartIndex);
+        }
+        for (const core::Point3& point : line.points) {
+            append(next.positions, point);
+            next.edges.push_back(index);
+            ++index;
+        }
+    }
+    if (overlay_uploaded_) {
+        retired_.push_back(*overlay_uploaded_);
+        overlay_uploaded_.reset();
+    }
+    overlay_ = std::move(next);
+    overlay_lines_ = strips;
+    update();
+}
+
 void Viewport::zoom_extents() {
     fit_pending_ = true;
     update();
@@ -463,6 +509,15 @@ void Viewport::paintGL() {
             gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
         }
     }
+    // The overlay last, so that a picked edge wins the depth test against
+    // the same edge drawn as part of its object.
+    if (overlay_uploaded_ && overlay_uploaded_->edge_indices > 0) {
+        const Uploaded& uploaded = *overlay_uploaded_;
+        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, kPickedColour.data());
+        gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
+        gl.glBindVertexArray(uploaded.vertex_array);
+        gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
+    }
     gl.glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
     gl.glBindVertexArray(0);
     gl.glUseProgram(0);
@@ -509,6 +564,9 @@ void Viewport::upload_missing(QOpenGLFunctions_4_5_Core& gl) {
             item.uploaded = upload(gl, item.prepared);
         }
     }
+    if (!overlay_uploaded_ && !overlay_.edges.empty()) {
+        overlay_uploaded_ = upload(gl, overlay_);
+    }
 }
 
 // Needs the context current.
@@ -536,10 +594,10 @@ void Viewport::release_gl() {
         return;
     }
     QOpenGLFunctions_4_5_Core& gl = *gl_;
-    const bool holds_uploads =
-        !retired_.empty() || std::ranges::any_of(items_, [](const auto& entry) {
-            return entry.second.uploaded.has_value();
-        });
+    const bool holds_uploads = overlay_uploaded_.has_value() || !retired_.empty() ||
+                               std::ranges::any_of(items_, [](const auto& entry) {
+                                   return entry.second.uploaded.has_value();
+                               });
     if (shaded_program_ == 0 && edge_program_ == 0 && !holds_uploads) {
         gl_.reset();
         return;
@@ -552,6 +610,10 @@ void Viewport::release_gl() {
             release(gl, *item.uploaded);
             item.uploaded.reset();
         }
+    }
+    if (overlay_uploaded_) {
+        release(gl, *overlay_uploaded_);
+        overlay_uploaded_.reset();
     }
     gl.glDeleteProgram(shaded_program_);
     gl.glDeleteProgram(edge_program_);

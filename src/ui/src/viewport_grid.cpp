@@ -9,6 +9,7 @@
 #include <span>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/viewport.hpp"
@@ -70,6 +71,12 @@ ViewportGrid::ViewportGrid()
 void ViewportGrid::set_highlighted(std::span<const geometry::ObjectId> ids) {
     for (Viewport* view : viewports_) {
         view->set_highlighted(ids);
+    }
+}
+
+void ViewportGrid::set_overlay(std::span<const core::Polyline> lines) {
+    for (Viewport* view : viewports_) {
+        view->set_overlay(lines);
     }
 }
 

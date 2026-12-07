@@ -8,6 +8,7 @@
 #include <span>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
@@ -35,6 +36,9 @@ public:
 
     /// Highlights `ids` in every view (`Viewport::set_highlighted`).
     void set_highlighted(std::span<const geometry::ObjectId> ids);
+
+    /// Draws `lines` over the scene in every view (`Viewport::set_overlay`).
+    void set_overlay(std::span<const core::Polyline> lines);
 
     /// Fits every view to the scene (`Viewport::zoom_extents`).
     void zoom_extents();
