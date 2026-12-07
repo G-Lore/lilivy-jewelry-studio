@@ -1,0 +1,24 @@
+# UndefinedBehaviorSanitizer suppressions for the `asan` preset
+# (UBSAN_OPTIONS in CMakePresets.json), under the rules of ADR015.
+#
+# Rules:
+#   * One check per line, each with a comment saying what it hides and why
+#     it is not ours, scoped as narrowly as UBSan allows. UBSan matches a
+#     suppression against the innermost frame of a report only (its
+#     function, file or module), never against a frame further up.
+#   * Never a file or function of ours (src/, tests/): a report there is a
+#     bug to fix.
+#   * Only a check made recoverable in cmake/Sanitizers.cmake can be
+#     suppressed at all; every other check aborts before this file is read.
+#
+# OpenCASCADE 8.0.1's mesher places each BRepMeshData_Face with an
+# NCollection_IncAllocator, whose AllocateOptimal advances its block by the
+# size asked for without rounding it up to the alignment it promises, so a
+# face can land on a 4-byte boundary (#25). Every inline OCCT function that
+# then touches it (handle copies, TopoDS_Shape and TopLoc_Location copies,
+# NCollection lists: over forty sites on one cylinder and one cone) reports
+# a misaligned access. OCCT itself is built uninstrumented; only its header
+# code, compiled into our objects, is checked, and that code is all under
+# the installed include/opencascade/ directory. Harmless on x86-64; remove
+# when vcpkg ships an OCCT whose AllocateOptimal rounds the size up.
+alignment:*/include/opencascade/*

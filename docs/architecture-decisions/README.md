@@ -20,6 +20,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR012](adr012-viewport-draws-meshes.md) | The viewport draws meshes with its own OpenGL, not OpenCASCADE's AIS | Accepted |
 | [ADR013](adr013-direct-modeling-without-feature-history.md) | Direct modeling without feature history | Accepted |
 | [ADR014](adr014-modeling-tolerances-and-deflection-floor.md) | Modeling tolerances and the display deflection floor: one micrometre, rejected below | Accepted |
+| [ADR015](adr015-ubsan-alignment-suppressed-in-opencascade-headers.md) | UBSan's alignment check is suppressed in OpenCASCADE's headers, and only there | Accepted |
 
 ## When to write one
 

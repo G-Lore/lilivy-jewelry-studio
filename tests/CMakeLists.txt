@@ -41,7 +41,7 @@ target_include_directories(lilivy_geometry_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/geometry/src)
 target_include_directories(lilivy_geometry_tests SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(lilivy_geometry_tests PRIVATE
-    lilivy::geometry TKTopAlgo TKBRep TKG3d TKMath TKernel GTest::gtest_main)
+    lilivy::geometry TKPrim TKTopAlgo TKBRep TKG3d TKMath TKernel GTest::gtest_main)
 lilivy_set_warnings(lilivy_geometry_tests)
 
 add_test(NAME lilivy_geometry_tests COMMAND lilivy_geometry_tests)

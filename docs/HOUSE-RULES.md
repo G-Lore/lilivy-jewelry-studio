@@ -198,6 +198,8 @@ run · `convention` = discipline, not machine-checked.
 - **Every test runs clean under Valgrind and under ASan + UBSan.** Valgrind
   on the GCC `debug` build (errors and definite/indirect leaks fail the
   test), the sanitizers on the Clang `asan` build — never both in one build.
+  The one exception is UBSan's alignment check in OpenCASCADE's headers,
+  which its mesher trips (`tests/ubsan.supp`, ADR015).
   `CI` · [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates
 - **One CTest test per test executable.** Valgrind then starts one process
   per executable rather than one per GoogleTest case, which keeps the memcheck
