@@ -7,12 +7,17 @@
 #include <optional>
 #include <span>
 
+#include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
+
+/// How closely the triangles and edges of every object the application adds
+/// to the document follow its shape.
+inline constexpr core::Millimetres kDisplayDeflection{0.01};
 
 /// The open document, for the widgets that show and edit it: every edit,
 /// undo and redo goes through here, which tells them with `changed`.
