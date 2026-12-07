@@ -48,7 +48,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 50% | 85 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
 | geometry | In build | 50% | 90 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; fillets and interchange to come |
-| ui | In build | 72% | 51 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps of the selected curves; the other modeling tools to come |
+| ui | In build | 74% | 53 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps and booleans of the selected objects; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -116,6 +116,8 @@ and stable in real use).
       all` and `select none` commands
 - [x] Sweep commands on the selected curves, in pick order: `extrude`,
       `revolve`, `sweep one`, `sweep two` and `loft`
+- [x] Boolean commands on the selected solids, in pick order: `union`,
+      `difference` and `intersection`, replacing them in one undo step
 
 ## Milestones
 

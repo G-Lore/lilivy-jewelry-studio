@@ -81,3 +81,13 @@ Headings within a section, in this order, omitting any that are empty:
   all open, in the order you picked them. The curves you selected stay,
   and the result goes on the current layer. A command given the wrong
   number of curves says what it wants.
+- **Booleans.** Select solids and combine them into one: `union` joins two
+  or more; `difference` takes from the first one you picked every one you
+  picked after it; `intersection` keeps what two solids share. The solids
+  you picked are replaced by the result, which takes the name and the layer
+  of the first of them, and Ctrl+Z brings them all back in one step. Faces
+  closer than a micrometre count as touching, and faces left lying on one
+  surface are joined, so two boxes side by side become one box. A curve is
+  refused, and so is a result with nothing in it, such as the intersection
+  of solids that do not overlap. With the new commands, `u` and `d` no
+  longer name `undo` and `delete` on their own: type `und` and `de`.

@@ -17,6 +17,7 @@
 #include <numbers>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/layer.hpp"
@@ -403,6 +404,92 @@ private Q_SLOTS:
         type_line(panel, u"extrude 0,0,1"_s);
         QVERIFY2(log_of(panel).last().startsWith(u"Curve 2: "_s), qPrintable(log_of(panel).last()));
         QCOMPARE(objects().size(), 3U);
+    }
+
+    // A sphere and a box, picked in that order and united, become one
+    // object named as the sphere is and on its layer, not the current one.
+    // The inputs go in the same undo step: undo brings both back, in their
+    // order, and the selection keeps none of the ids the union removed.
+    void union_replaces_the_selection() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+
+        type_line(panel, u"box 10 10 10"_s);
+        type_line(panel, u"layer new Gems"_s);
+        type_line(panel, u"layer current Gems"_s);
+        type_line(panel, u"sphere 0,0 6"_s);
+        type_line(panel, u"layer new Metal"_s);
+        type_line(panel, u"layer current Metal"_s);
+        QCOMPARE(objects().size(), 2U);
+        const std::array<geometry::ObjectId, 2> before{objects()[0].id, objects()[1].id};
+        const core::LayerId box_layer = objects()[0].layer;
+        const core::LayerId gems = objects()[1].layer;
+        QVERIFY(box_layer != gems);
+
+        document.set_selection(std::array{before[1]});
+        type_line(panel, u"union"_s);
+        QVERIFY2(log_of(panel).last().contains(u"Select two solids or more"_s),
+                 qPrintable(log_of(panel).last()));
+
+        document.set_selection(std::array{before[1], before[0]});
+        type_line(panel, u"union"_s);
+        QCOMPARE(log_of(panel).last(), u"United 2 objects"_s);
+        QCOMPARE(objects().size(), 1U);
+        QCOMPARE(objects().front().name, "Sphere");
+        QVERIFY(objects().front().layer == gems);
+        QVERIFY(!objects().front().mesh.triangles.empty());
+        // The box and the sphere, less the octant of the sphere they share.
+        const double octant = 36.0 * std::numbers::pi;
+        QVERIFY(std::abs(geometry::volume(objects().front().shape).value_or(0.0) -
+                         (1000.0 + (288.0 * std::numbers::pi) - octant)) < 1e-3);
+        QVERIFY(document.selection().empty());
+
+        type_line(panel, u"undo"_s);
+        QCOMPARE(objects().size(), 2U);
+        QVERIFY(objects()[0].id == before[0] && objects()[1].id == before[1]);
+        QVERIFY(document.selection().empty());
+    }
+
+    // The first picked is the target, and the rest are taken from it; the
+    // result keeps the target's name. Intersection takes exactly two, and
+    // a refusal from the geometry changes nothing.
+    void difference_and_intersection() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+        const auto ids = [&objects] {
+            std::vector<geometry::ObjectId> all;
+            for (const auto& object : objects()) {
+                all.push_back(object.id);
+            }
+            return all;
+        };
+
+        type_line(panel, u"box 10 10 10"_s);
+        type_line(panel, u"sphere 0,0 6"_s);
+        document.set_selection(ids());
+        type_line(panel, u"difference"_s);
+        QCOMPARE(log_of(panel).last(), u"Took 1 tool from the target"_s);
+        QCOMPARE(objects().size(), 1U);
+        QCOMPARE(objects().front().name, "Box");
+        QVERIFY(std::abs(geometry::volume(objects().front().shape).value_or(0.0) -
+                         (1000.0 - (36.0 * std::numbers::pi))) < 1e-3);
+
+        type_line(panel, u"sphere 50,0 2"_s);
+        type_line(panel, u"sphere 60,0 2"_s);
+        document.set_selection(ids());
+        type_line(panel, u"intersection"_s);
+        QVERIFY2(log_of(panel).last().contains(u"Select the two solids"_s),
+                 qPrintable(log_of(panel).last()));
+        document.set_selection(std::array{ids()[1], ids()[2]});
+        type_line(panel, u"intersection"_s);
+        QVERIFY2(log_of(panel).last().contains(u"do not overlap"_s),
+                 qPrintable(log_of(panel).last()));
+        QCOMPARE(objects().size(), 3U);
+        QCOMPARE(document.selection().ids().size(), 2U);
     }
 
     // What the geometry refuses is logged, and nothing is added.

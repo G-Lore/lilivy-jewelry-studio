@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -35,6 +36,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/edit.hpp"
@@ -218,6 +220,9 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("sweep one", {}, &CommandPanel::run_sweep_one);
     add_command("sweep two", {}, &CommandPanel::run_sweep_two);
     add_command("loft", {}, &CommandPanel::run_loft);
+    add_command("union", {}, &CommandPanel::run_union);
+    add_command("difference", {}, &CommandPanel::run_difference);
+    add_command("intersection", {}, &CommandPanel::run_intersection);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);
@@ -597,6 +602,47 @@ void CommandPanel::run_loft(const ParsedCommand& /*command*/) {
               tr("Lofted %1 sections").arg(sections->size()));
 }
 
+void CommandPanel::run_union(const ParsedCommand& /*command*/) {
+    const auto solids = selected_shapes(2, kAny, tr("Select two solids or more to unite"));
+    if (!solids) {
+        return;
+    }
+    replace_selection(geometry::boolean_union(*solids),
+                      tr("United %1 objects").arg(solids->size()));
+}
+
+void CommandPanel::run_difference(const ParsedCommand& /*command*/) {
+    const auto picked =
+        selected_shapes(2, kAny, tr("Select the target, then one tool or more, in that order"));
+    if (!picked) {
+        return;
+    }
+    const auto tools = std::span{*picked}.subspan(1);
+    replace_selection(
+        geometry::boolean_difference(picked->front(), tools),
+        tr("Took %1 from the target")
+            .arg(tools.size() == 1 ? tr("1 tool") : tr("%1 tools").arg(tools.size())));
+}
+
+void CommandPanel::run_intersection(const ParsedCommand& /*command*/) {
+    const auto solids = selected_shapes(2, 2, tr("Select the two solids to intersect"));
+    if (!solids) {
+        return;
+    }
+    replace_selection(geometry::boolean_intersection(solids->at(0), solids->at(1)),
+                      tr("Intersected 2 solids"));
+}
+
+const geometry::Object& CommandPanel::selected_object(geometry::ObjectId id) const {
+    // The selection holds only objects of the model (DocumentController).
+    const auto object = document_->document().model().object(id);
+    if (!object) {
+        qFatal("A selected object is not in the model");
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    return object->get();
+}
+
 std::optional<std::vector<geometry::Shape>> CommandPanel::selected_shapes(std::size_t least,
                                                                           std::size_t most,
                                                                           const QString& wanted) {
@@ -608,16 +654,33 @@ std::optional<std::vector<geometry::Shape>> CommandPanel::selected_shapes(std::s
     }
     std::vector<geometry::Shape> shapes;
     shapes.reserve(ids.size());
-    for (const geometry::ObjectId id : ids) {
-        // The selection holds only objects of the model (DocumentController).
-        const auto object = document_->document().model().object(id);
-        if (!object) {
-            qFatal("A selected object is not in the model");
-            std::unreachable();  // qFatal does not return, which MSVC cannot see.
-        }
-        shapes.push_back(object->get().shape);
-    }
+    std::ranges::transform(ids, std::back_inserter(shapes),
+                           [this](geometry::ObjectId id) { return selected_object(id).shape; });
     return shapes;
+}
+
+void CommandPanel::replace_selection(
+    const std::expected<geometry::Shape, geometry::GeometryError>& shape, const QString& done) {
+    const auto ids = document_->selection().ids();
+    if (ids.empty()) {
+        qFatal("A selection is replaced with nothing selected");
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    const geometry::Object& first = selected_object(ids.front());
+    auto addition = shape.and_then([&first](const geometry::Shape& made) {
+        return Edit::add_object(first.name, first.layer, made, kDeflection);
+    });
+    if (!addition) {
+        report(QString::fromStdString(addition.error().message));
+        return;
+    }
+    // The inputs are consumed (ADR013). One group, one undo step: an input
+    // on a locked layer refuses all of it.
+    std::vector<Edit> parts;
+    parts.reserve(ids.size() + 1);
+    std::ranges::transform(ids, std::back_inserter(parts), &Edit::remove_object);
+    parts.push_back(*std::move(addition));
+    push(Edit::group(std::move(parts)), done);
 }
 
 void CommandPanel::add_shape(const std::string& name,
