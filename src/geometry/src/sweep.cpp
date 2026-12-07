@@ -3,7 +3,6 @@
 
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
-#include <BRepCheck_Analyzer.hxx>
 #include <BRepFill_TypeOfContact.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
@@ -36,6 +35,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
+#include "valid.hpp"
 #include "validate.hpp"
 
 namespace lilivy::geometry {
@@ -114,21 +114,11 @@ std::expected<TopoDS_Wire, GeometryError> profile_of(const Shape& profile, bool 
     return wire;
 }
 
-/// `made`, if the kernel finds it a valid shape; else a `KernelFailure`
-/// naming it `what`.
-std::expected<Shape, GeometryError> valid(const TopoDS_Shape& made, std::string_view what) {
-    if (made.IsNull() || !BRepCheck_Analyzer{made}.IsValid()) {
-        return detail::fail(GeometryErrorKind::KernelFailure,
-                            std::format("the {} came out as an invalid shape", what));
-    }
-    return detail::ShapeAccess::wrap(made);
-}
-
 /// `made`, if `valid` accepts it and, with `cap`, it encloses a volume: a
 /// capped profile moved within its own plane makes a valid solid of none.
 std::expected<Shape, GeometryError> valid_moved(const TopoDS_Shape& made, std::string_view what,
                                                 bool cap) {
-    auto shape = valid(made, what);
+    auto shape = detail::valid(made, what);
     if (!shape || !cap) {
         return shape;
     }
@@ -160,7 +150,7 @@ std::expected<Shape, GeometryError> swept(BRepOffsetAPI_MakePipeShell& maker, bo
         return detail::fail(GeometryErrorKind::KernelFailure,
                             "the sweep could not be closed into a solid");
     }
-    return valid(maker.Shape(), "sweep");
+    return detail::valid(maker.Shape(), "sweep");
 }
 
 }  // namespace
@@ -322,7 +312,7 @@ std::expected<Shape, GeometryError> loft(std::span<const Shape> sections, bool c
             return detail::fail(GeometryErrorKind::KernelFailure,
                                 "no surface could be lofted through the sections");
         }
-        return valid(maker.Shape(), "loft");
+        return detail::valid(maker.Shape(), "loft");
     });
 }
 
