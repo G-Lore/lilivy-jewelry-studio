@@ -358,5 +358,65 @@ TEST(CommandRegistry, CompletesTheNamesATypedPrefixBegins) {
     EXPECT_EQ(registry.completions("").size(), registry.commands().size());
 }
 
+// A line that stops short gives the arguments typed so far, each checked,
+// and the command they belong to.
+TEST(CommandLine, ParseLeadingTakesALineThatStopsShort) {
+    const CommandRegistry registry = make_point_registry();
+    const auto bare = registry.parse_leading("circle");
+    ASSERT_TRUE(bare) << bare.error().message;
+    EXPECT_EQ(bare->handler, kCircle);
+    EXPECT_TRUE(bare->arguments.empty());
+
+    const auto centre = registry.parse_leading("c 1,2");
+    ASSERT_TRUE(centre) << centre.error().message;
+    ASSERT_EQ(centre->arguments.size(), 1U);
+    expect_point(std::get<Point3>(centre->arguments.front().value), 1.0, 2.0, 0.0);
+
+    const auto none = registry.parse_leading("polyline");
+    ASSERT_TRUE(none) << none.error().message;
+    EXPECT_TRUE(none->arguments.empty());
+
+    const auto bad = registry.parse_leading("circle x");
+    ASSERT_FALSE(bad);
+    EXPECT_EQ(bad.error().column, 8U);
+    const auto many = registry.parse_leading("circle 1,2 3 4");
+    ASSERT_FALSE(many);
+    EXPECT_EQ(many.error().column, 14U);
+    // A command's name must still be whole.
+    EXPECT_FALSE(make_registry().parse_leading("layer"));
+}
+
+TEST(CommandRegistry, FindsTheCommandAHandlerRuns) {
+    const CommandRegistry registry = make_registry();
+    const auto spec = registry.spec_of(kLayerNew);
+    ASSERT_TRUE(spec.has_value());
+    EXPECT_EQ(spec->get().name, "layer new");
+    EXPECT_FALSE(registry.spec_of(HandlerId{99}).has_value());
+}
+
+// The answer to a prompt is one argument of its kind, with its columns
+// counted from the start of the answer.
+TEST(ParseArgument, TakesOneTokenOfTheArgumentsKind) {
+    const ArgumentSpec centre{.name = "centre", .kind = ArgumentKind::Point};
+    const auto point = parse_argument("  3,4,5", centre);
+    ASSERT_TRUE(point) << point.error().message;
+    expect_point(std::get<Point3>(point->value), 3.0, 4.0, 5.0);
+    EXPECT_EQ(point->column, 3U);
+
+    const auto radius = parse_argument("2mm", {.name = "radius", .kind = ArgumentKind::Length});
+    ASSERT_TRUE(radius) << radius.error().message;
+    EXPECT_EQ(std::get<Millimetres>(radius->value).value(), 2.0);
+
+    const auto wrong = parse_argument("3,x", centre);
+    ASSERT_FALSE(wrong);
+    EXPECT_EQ(wrong.error().column, 3U);
+    const auto empty = parse_argument("  ", centre);
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error().message, "Missing <centre>");
+    const auto two = parse_argument("1,1 2,2", centre);
+    ASSERT_FALSE(two);
+    EXPECT_EQ(two.error().column, 5U);
+}
+
 }  // namespace
 }  // namespace lilivy::core

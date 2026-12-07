@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -105,6 +107,12 @@ struct ParsedCommand {
     std::vector<Argument> arguments;
 };
 
+/// `line` as one argument of the kind `argument` takes: the answer to a
+/// prompt for it. The line must hold that one token; columns count from the
+/// start of `line`. Rejects an empty line and a second token.
+[[nodiscard]] std::expected<Argument, CommandError> parse_argument(std::string_view line,
+                                                                   const ArgumentSpec& argument);
+
 /// Why a command could not be registered.
 enum class RegistryError : std::uint8_t {
     InvalidName,      ///< Empty, or a word that is not lowercase ASCII letters.
@@ -130,12 +138,27 @@ public:
     /// Parses `line` into the command it names and that command's arguments.
     [[nodiscard]] std::expected<ParsedCommand, CommandError> parse(std::string_view line) const;
 
+    /// Parses `line` as `parse` does, but takes a line that stops short of
+    /// the command's arguments: those typed are checked and returned, and
+    /// those not typed are left for the caller to ask for, one at a time
+    /// (`parse_argument`). A repeating argument may be missing altogether.
+    /// Too many arguments is still an error.
+    [[nodiscard]] std::expected<ParsedCommand, CommandError> parse_leading(
+        std::string_view line) const;
+
+    /// The command that `handler` runs, if one does.
+    [[nodiscard]] std::optional<std::reference_wrapper<const CommandSpec>> spec_of(
+        HandlerId handler) const noexcept;
+
     /// The names of the commands whose full name starts with `typed`, in
     /// the order they were added, ignoring ASCII case: completions for a
     /// command not yet typed in full.
     [[nodiscard]] std::vector<std::string> completions(std::string_view typed) const;
 
 private:
+    [[nodiscard]] std::expected<ParsedCommand, CommandError> parse_with(std::string_view line,
+                                                                        bool allow_missing) const;
+
     std::vector<CommandSpec> commands_;
     std::vector<std::vector<std::string>> words_;  // Each command's name, split at spaces.
 };
