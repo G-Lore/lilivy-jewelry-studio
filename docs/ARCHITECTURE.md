@@ -51,7 +51,11 @@ them: an object of the document, on a layer, added through the undo stack.
   `curves.hpp` (wires with no face: a line, a polyline, a circle, an arc, an
   interpolated curve, a rectangle), the sweeps of `sweep.hpp` (extrude,
   revolve, a sweep along one rail or two, and loft: curves into surfaces, or
-  capped into solids), tessellation into `core::Mesh`, and
+  capped into solids), the booleans of `boolean.hpp` (union, difference and
+  intersection of solids; they run single-threaded, on the calling thread,
+  which is the UI thread until a worker design lands, #3), tessellation
+  into `core::Mesh` (which leaves out the internal faces a boolean can
+  leave inside a solid), and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them; and the document: `Model` (the objects,

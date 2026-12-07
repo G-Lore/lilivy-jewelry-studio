@@ -28,6 +28,7 @@ lilivy_set_warnings(lilivy_core_tests)
 add_test(NAME lilivy_core_tests COMMAND lilivy_core_tests)
 
 add_executable(lilivy_geometry_tests
+    geometry/boolean_test.cpp
     geometry/box_test.cpp
     geometry/curves_test.cpp
     geometry/display_test.cpp

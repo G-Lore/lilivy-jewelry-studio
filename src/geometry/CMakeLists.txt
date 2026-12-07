@@ -4,6 +4,7 @@
 # detail::guarded (src/guarded.hpp).
 
 add_library(lilivy_geometry STATIC
+    src/boolean.cpp
     src/box.cpp
     src/curves.cpp
     src/display.cpp
@@ -25,7 +26,7 @@ target_include_directories(lilivy_geometry SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_
 
 target_link_libraries(lilivy_geometry
     PUBLIC lilivy::core
-    PRIVATE TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
+    PRIVATE TKBO TKBool TKShHealing TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
 
 target_compile_features(lilivy_geometry PUBLIC cxx_std_23)
 lilivy_set_warnings(lilivy_geometry)
