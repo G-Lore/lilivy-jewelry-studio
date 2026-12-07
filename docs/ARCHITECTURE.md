@@ -160,7 +160,20 @@ them: an object of the document, on a layer, added through the undo stack.
   one shape value only (ADR013), so picks cannot outlive the shape they
   were made on. The result replaces the solid's shape in place
   (`Edit::replace_shape`), so the object keeps its id and stays selected.
-  This is the one waiting state so far; points picked in a view come next.
+- **The prompt state:** the panel holds at most one waiting command, a
+  `std::variant` of the edge wait above and an argument wait. A command
+  typed without all its arguments (`CommandRegistry::parse_leading`) asks
+  for the rest one at a time, by name; the answer is typed
+  (`core::parse_argument`) or, for a point, a click: snapped to a shown
+  object within `kSnapRadius` pixels, or else on the view's construction
+  plane (`PickRequest` names the view). Snapping reads the candidates each
+  object carries from `display` (`Object::snaps`) and its wireframe for
+  Near, and measures them on the screen with `core::find_snap`: no kernel
+  call at the cursor. While a point is asked for, each `hovered` move
+  marks where a click would put it. Both waits share the same rules:
+  clicks go to the panel, the first click of a double-click is taken
+  back (and the command it ran undone), Esc or any change to the document or the selection cancels, and
+  nothing is pushed until the command runs.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without

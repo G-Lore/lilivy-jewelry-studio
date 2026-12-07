@@ -103,6 +103,20 @@ Headings within a section, in this order, omitting any that are empty:
   edges stay picked, so you can let one go and try again. Of two edges
   that line up on the screen, a click picks the one nearer you, and never
   one hidden behind a face.
+- **Points from clicks, snapped to the model.** Type a command without its
+  arguments (`circle`, `line`, `polyline`, `cylinder`, …) and it asks for
+  each in turn by name: "Centre point:", "Radius:". Type the answer, or
+  for a point click in a viewport: the point snaps to the model when the
+  cursor is near an end of an edge, its middle, a circle's centre or
+  quadrant, a lone point, or anywhere along an edge (End, Mid, Centre,
+  Quad, Point, Near), and otherwise lands on the plane the view looks at,
+  the ground for Top and Perspective. Before you click, a small square
+  shows where the point will go, named for what it snaps to. A polyline
+  or a curve takes points until you press Enter. A direction, such as a
+  cylinder's axis, is typed. A double-click, which fills the area with a
+  view, adds no point. Esc cancels, and nothing is
+  added until every argument is in. Commands typed in full work as
+  before.
 - **STEP and STL files.** **File > Import** reads a STEP file (`.step`,
   `.stp`) or an STL file (`.stl`) into the document, in one step that
   Ctrl+Z undoes. A STEP file's objects keep their names and go on the

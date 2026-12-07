@@ -32,11 +32,13 @@
 #include <variant>
 #include <vector>
 
+#include "lilivy/core/camera.hpp"
 #include "lilivy/core/command_line.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
 #include "lilivy/core/wireframe.hpp"
@@ -55,6 +57,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -70,6 +73,14 @@ using namespace Qt::StringLiterals;
 
 // What an echoed line starts with; a caret is indented past it.
 constexpr QStringView kPrompt = u"> ";
+
+// Whether a click answers `spec`: a point is where the click lands, but a
+// direction or a vector is not a place, so it is typed.
+bool takes_a_click(const ArgumentSpec& spec) {
+    const std::string_view name = spec.name;
+    return spec.kind == ArgumentKind::Point && !name.ends_with("direction") &&
+           !name.ends_with("vector");
+}
 
 ArgumentSpec length(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Length};
@@ -320,16 +331,18 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("curve", {points("point")}, &CommandPanel::run_curve);
     add_command("rectangle", {point("corner"), point("opposite")}, &CommandPanel::run_rectangle);
     add_command("sphere", {point("centre"), length("radius")}, &CommandPanel::run_sphere);
-    add_command("cylinder", {point("base"), point("axis"), length("radius"), length("height")},
+    add_command("cylinder",
+                {point("base"), point("axis direction"), length("radius"), length("height")},
                 &CommandPanel::run_cylinder);
     add_command("cone",
-                {point("base"), point("axis"), length("base radius"), length("top radius"),
-                 length("height")},
+                {point("base"), point("axis direction"), length("base radius"),
+                 length("top radius"), length("height")},
                 &CommandPanel::run_cone);
-    add_command("torus", {point("centre"), point("axis"), length("major"), length("minor")},
+    add_command("torus",
+                {point("centre"), point("axis direction"), length("major"), length("minor")},
                 &CommandPanel::run_torus);
     add_command("extrude", {point("vector")}, &CommandPanel::run_extrude);
-    add_command("revolve", {point("axis point"), point("axis"), count("degrees")},
+    add_command("revolve", {point("axis point"), point("axis direction"), count("degrees")},
                 &CommandPanel::run_revolve);
     add_command("sweep one", {}, &CommandPanel::run_sweep_one);
     add_command("sweep two", {}, &CommandPanel::run_sweep_two);
@@ -360,17 +373,23 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     connect(document_, &DocumentController::rejected, this,
             [this](const QString& reason) { rejection_ = reason; });
     // A command that waits for edges picks them on the shape it began
-    // with: any change under it cancels it.
+    // with, and one that waits for its arguments may take the selection:
+    // any change under either cancels it.
     connect(document_, &DocumentController::changed, this, [this] {
+        // A double-click takes back only what the last click ran, while
+        // that is still the document's last change.
+        ran_by_click_.reset();
         if (prompt_) {
-            cancel_edge_prompt(tr("Cancelled: the document changed"));
+            cancel_prompt(tr("Cancelled: the document changed"));
         }
     });
     connect(document_, &DocumentController::selection_changed, this, [this] {
         if (prompt_) {
-            cancel_edge_prompt(tr("Cancelled: the selection changed"));
+            cancel_prompt(tr("Cancelled: the selection changed"));
         }
     });
+    connect(viewports_, &ViewportGrid::hovered, this, &CommandPanel::hover);
+    connect(viewports_, &ViewportGrid::hover_left, viewports_, &ViewportGrid::clear_marker);
 }
 
 bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
@@ -415,7 +434,7 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
                 input_->clear();
                 draft_.clear();
                 recalled_ = history_.size();
-                cancel_edge_prompt(tr("Cancelled"));
+                cancel_prompt(tr("Cancelled"));
                 return true;
             }
             if (input_->text().isEmpty()) {
@@ -440,9 +459,19 @@ void CommandPanel::add_command(const std::string& name, std::vector<ArgumentSpec
 }
 
 void CommandPanel::entered() {
+    ran_by_click_.reset();
+    if (argument_prompt() != nullptr) {
+        // The line is the answer to what the command asks for.
+        const QString line = input_->text().replace(u'\t', u' ');
+        input_->clear();
+        draft_.clear();
+        recalled_ = history_.size();
+        answer(line);
+        return;
+    }
     if (prompt_) {
-        // A command waits: Enter on an empty line ends it, and nothing
-        // typed runs until it has.
+        // A command waits for edges: Enter on an empty line ends it, and
+        // nothing typed runs until it has.
         const bool typed = !input_->text().trimmed().isEmpty();
         input_->clear();
         draft_.clear();
@@ -468,12 +497,165 @@ void CommandPanel::entered() {
     recalled_ = history_.size();
 
     report(kPrompt.toString() + line);
-    const auto parsed = registry_.parse(line.toStdString());
+    auto parsed = registry_.parse_leading(line.toStdString());
     if (!parsed) {
         report_error(parsed.error().column, QString::fromStdString(parsed.error().message));
         return;
     }
-    std::invoke(handlers_.at(parsed->handler.value()), this, *parsed);
+    run_or_ask(*std::move(parsed));
+}
+
+void CommandPanel::run_or_ask(core::ParsedCommand command) {
+    const auto spec = registry_.spec_of(command.handler);
+    if (!spec) {
+        qFatal("The command '%s' has no spec", command.name.c_str());
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    if (command.arguments.size() >= spec->get().arguments.size()) {
+        std::invoke(handlers_.at(command.handler.value()), this, command);
+        return;
+    }
+    prompt_ = ArgumentPrompt{
+        .command = std::move(command), .arguments = spec->get().arguments, .before_click = {}};
+    ask_next();
+}
+
+std::optional<core::ArgumentSpec> CommandPanel::next_argument() {
+    const ArgumentPrompt* asking = argument_prompt();
+    if (asking == nullptr) {
+        return std::nullopt;
+    }
+    const std::size_t given = asking->command.arguments.size();
+    if (given < asking->arguments.size()) {
+        return asking->arguments.at(given);
+    }
+    if (!asking->arguments.empty() && asking->arguments.back().repeats) {
+        return asking->arguments.back();
+    }
+    return std::nullopt;
+}
+
+void CommandPanel::ask_next() {
+    const ArgumentPrompt* asking = argument_prompt();
+    if (asking == nullptr) {
+        return;
+    }
+    const std::optional<core::ArgumentSpec> next = next_argument();
+    if (!next) {
+        run_prompted();
+        return;
+    }
+    // "centre" asks for the "Centre point"; a name that says what it is
+    // ("axis point", "axis direction", "vector") stands as it is.
+    QString name = QString::fromStdString(next->name);
+    const bool says_what =
+        name.endsWith(u"point"_s) || name.endsWith(u"direction"_s) || name.endsWith(u"vector"_s);
+    if (next->kind == ArgumentKind::Point && !says_what) {
+        name += u" point"_s;
+    }
+    QString asked;
+    if (asking->command.arguments.size() >= asking->arguments.size()) {
+        // One more of a repeating last argument: Enter on nothing ends it.
+        asked = tr("Next %1; Enter to finish, Esc to cancel:").arg(name);
+    } else {
+        name[0] = name[0].toUpper();
+        asked = tr("%1:").arg(name);
+    }
+    report(asked);
+    input_->setPlaceholderText(asked);
+    show_overlay();
+    if (!takes_a_click(*next)) {
+        viewports_->clear_marker();  // No click answers this one.
+    }
+}
+
+void CommandPanel::run_prompted() {
+    ArgumentPrompt* asking = argument_prompt();
+    if (asking == nullptr) {
+        return;
+    }
+    const core::ParsedCommand command = std::move(asking->command);
+    // The wait ends before the command runs: the edit it pushes must not
+    // cancel it, and it may start a wait of its own (a fillet's edges).
+    end_prompt();
+    std::invoke(handlers_.at(command.handler.value()), this, command);
+}
+
+void CommandPanel::answer(const QString& line) {
+    ArgumentPrompt* asking = argument_prompt();
+    const std::optional<core::ArgumentSpec> next = next_argument();
+    if (asking == nullptr || !next) {
+        return;
+    }
+    asking->before_click.reset();
+    if (line.trimmed().isEmpty()) {
+        if (asking->command.arguments.size() >= asking->arguments.size()) {
+            run_prompted();  // The run of a repeating argument ends.
+            return;
+        }
+        // No command has a default for an argument yet: ask again.
+        report(tr("The %1 has no default: type it, or Esc to cancel")
+                   .arg(QString::fromStdString(next->name)));
+        return;
+    }
+    report(kPrompt.toString() + line);
+    auto given = core::parse_argument(line.toStdString(), *next);
+    if (!given) {
+        report_error(given.error().column, QString::fromStdString(given.error().message));
+        return;
+    }
+    asking->command.arguments.push_back(*std::move(given));
+    ask_next();
+}
+
+CommandPanel::EdgePrompt* CommandPanel::edge_prompt() noexcept {
+    return prompt_ ? std::get_if<EdgePrompt>(&*prompt_) : nullptr;
+}
+
+CommandPanel::ArgumentPrompt* CommandPanel::argument_prompt() noexcept {
+    return prompt_ ? std::get_if<ArgumentPrompt>(&*prompt_) : nullptr;
+}
+
+std::optional<CommandPanel::ClickedPoint> CommandPanel::clicked_point(
+    const PickRequest& request) const {
+    const geometry::Document& document = document_->document();
+    std::vector<core::SnapSource> sources;
+    for (const geometry::Object& object : document.model().objects()) {
+        // A locked object is drawn, and snaps; a hidden one does neither.
+        if (document.layers().is_visible(object.layer)) {
+            sources.push_back({.candidates = object.snaps, .lines = object.edges.edges});
+        }
+    }
+    const core::SnapQuery query{.view_projection = request.view_projection,
+                                .width = request.width,
+                                .height = request.height,
+                                .x = request.x,
+                                .y = request.y,
+                                .radius = kSnapRadius,
+                                .enabled = snap_kinds_};
+    if (const auto snap = core::find_snap(sources, query)) {
+        return ClickedPoint{.point = snap->point, .snap = snap->kind};
+    }
+    const auto on_plane = core::intersect(request.ray, core::plane_for(request.view));
+    if (!on_plane) {
+        return std::nullopt;
+    }
+    return ClickedPoint{.point = *on_plane, .snap = std::nullopt};
+}
+
+void CommandPanel::hover(const PickRequest& request) {
+    const std::optional<core::ArgumentSpec> next = next_argument();
+    if (!next || !takes_a_click(*next)) {
+        viewports_->clear_marker();
+        return;
+    }
+    const std::optional<ClickedPoint> clicked = clicked_point(request);
+    if (!clicked) {
+        viewports_->clear_marker();
+        return;
+    }
+    viewports_->set_marker(request.view, clicked->point,
+                           clicked->snap ? snap_kind_name(*clicked->snap) : QString{});
 }
 
 void CommandPanel::recall(bool older) {
@@ -824,36 +1006,104 @@ void CommandPanel::start_edge_prompt(EdgeOperation operation, const ParsedComman
                                   : tr("Select edges to chamfer; Enter to finish, Esc to cancel");
     report(asking);
     input_->setPlaceholderText(asking);
-    show_picked();
+    show_overlay();
 }
 
 bool CommandPanel::take_click(const PickRequest& request) {
-    if (!prompt_) {
+    ran_by_click_.reset();
+    if (ArgumentPrompt* asking = argument_prompt()) {
+        // A refused click gives nothing a double-click could take back.
+        asking->before_click.reset();
+        const std::optional<core::ArgumentSpec> next = next_argument();
+        if (!next || next->kind != ArgumentKind::Point) {
+            report(tr("Type the %1: a click gives only points")
+                       .arg(next ? QString::fromStdString(next->name) : QString{}));
+            return true;
+        }
+        if (!takes_a_click(*next)) {
+            report(tr("Type the %1: a click gives a place, not a direction")
+                       .arg(QString::fromStdString(next->name)));
+            return true;
+        }
+        const std::optional<ClickedPoint> clicked = clicked_point(request);
+        if (!clicked) {
+            report(tr("The click is not on the view's construction plane"));
+            return true;
+        }
+        ArgumentPrompt before = *asking;
+        // Echoed in the form it could be typed in (to six significant
+        // digits), with what it snapped to.
+        QString echo =
+            u"%1,%2,%3"_s.arg(clicked->point.x).arg(clicked->point.y).arg(clicked->point.z);
+        if (clicked->snap) {
+            echo += u" (%1)"_s.arg(snap_kind_name(*clicked->snap));
+        }
+        report(kPrompt.toString() + echo);
+        asking->command.arguments.push_back(core::Argument{.value = clicked->point, .column = 1});
+        asking->before_click = before.command.arguments.size();
+        // The click may give the last argument, and run the command: what
+        // that changes in the document is seen here, to be taken back.
+        bool changed = false;
+        const QMetaObject::Connection watch =
+            connect(document_, &DocumentController::changed, this, [&changed] { changed = true; });
+        ask_next();
+        disconnect(watch);
+        if (!prompt_) {
+            ran_by_click_ = RunByClick{.prompt = std::move(before), .changed_document = changed};
+        }
+        return true;
+    }
+    EdgePrompt* picking = edge_prompt();
+    if (picking == nullptr) {
         return false;
     }
     const std::optional<std::uint32_t> nearest =
-        edge_at(selected_object(prompt_->object), document_->document(), request);
-    prompt_->before_click = prompt_->picked;
+        edge_at(selected_object(picking->object), document_->document(), request);
+    picking->before_click = picking->picked;
     if (!nearest) {
         report(tr("No edge of the solid is there"));
         return true;
     }
     const geometry::EdgeId id{*nearest};
-    if (const auto found = std::ranges::find(prompt_->picked, id); found != prompt_->picked.end()) {
-        prompt_->picked.erase(found);
+    if (const auto found = std::ranges::find(picking->picked, id); found != picking->picked.end()) {
+        picking->picked.erase(found);
     } else {
-        prompt_->picked.push_back(id);
+        picking->picked.push_back(id);
     }
-    show_picked();
+    show_overlay();
     return true;
 }
 
 bool CommandPanel::withdraw_click() {
-    if (!prompt_) {
+    if (ArgumentPrompt* asking = argument_prompt()) {
+        if (asking->before_click) {
+            auto& given = asking->command.arguments;
+            given.erase(given.begin() + static_cast<std::ptrdiff_t>(*asking->before_click),
+                        given.end());
+            asking->before_click.reset();
+            report(tr("Taken back"));
+            ask_next();
+        }
+        return true;
+    }
+    if (EdgePrompt* picking = edge_prompt()) {
+        picking->picked = picking->before_click;
+        show_overlay();
+        return true;
+    }
+    std::optional<RunByClick> ran = std::exchange(ran_by_click_, std::nullopt);
+    if (!ran) {
         return false;
     }
-    prompt_->picked = prompt_->before_click;
-    show_picked();
+    // The click ran its command: its edit is undone and the point asked
+    // for again, so that a double-click, which maximises the view, adds
+    // nothing.
+    if (ran->changed_document) {
+        document_->undo();
+    }
+    prompt_ = std::move(ran->prompt);
+    report(tr("Taken back"));
+    ask_next();
     return true;
 }
 
@@ -861,35 +1111,51 @@ std::span<const geometry::EdgeId> CommandPanel::picked_edges() const noexcept {
     if (!prompt_) {
         return {};
     }
-    return prompt_->picked;
+    const auto* picking = std::get_if<EdgePrompt>(&*prompt_);
+    if (picking == nullptr) {
+        return {};
+    }
+    return picking->picked;
 }
 
-void CommandPanel::show_picked() {
+void CommandPanel::show_overlay() {
     std::vector<core::Polyline> lines;
-    if (prompt_) {
-        const auto& edges = selected_object(prompt_->object).edges.edges;
-        lines.reserve(prompt_->picked.size());
-        std::ranges::transform(prompt_->picked, std::back_inserter(lines),
+    if (const EdgePrompt* picking = edge_prompt()) {
+        const auto& edges = selected_object(picking->object).edges.edges;
+        lines.reserve(picking->picked.size());
+        std::ranges::transform(picking->picked, std::back_inserter(lines),
                                [&edges](geometry::EdgeId id) { return edges.at(id.value()); });
+    } else if (const ArgumentPrompt* asking = argument_prompt(); asking != nullptr &&
+                                                                 !asking->arguments.empty() &&
+                                                                 asking->arguments.back().repeats) {
+        // The run of points given so far, as the command will join them.
+        core::Polyline run;
+        for (const core::Argument& given : asking->command.arguments) {
+            if (const auto* point = std::get_if<core::Point3>(&given.value)) {
+                run.points.push_back(*point);
+            }
+        }
+        lines.push_back(std::move(run));
     }
     viewports_->set_overlay(lines);
 }
 
 void CommandPanel::finish_edge_prompt() {
-    if (!prompt_) {
+    EdgePrompt* picking = edge_prompt();
+    if (picking == nullptr) {
         return;
     }
-    const std::size_t count = prompt_->picked.size();
+    const std::size_t count = picking->picked.size();
     if (count == 0) {
-        end_edge_prompt();
+        end_prompt();
         report(tr("No edge was picked: nothing changed"));
         return;
     }
-    const bool rounds = prompt_->operation == EdgeOperation::Fillet;
-    const geometry::ObjectId object = prompt_->object;
+    const bool rounds = picking->operation == EdgeOperation::Fillet;
+    const geometry::ObjectId object = picking->object;
     const geometry::Shape& solid = selected_object(object).shape;
-    const Made made = rounds ? geometry::fillet(solid, prompt_->picked, prompt_->size)
-                             : geometry::chamfer(solid, prompt_->picked, prompt_->size);
+    const Made made = rounds ? geometry::fillet(solid, picking->picked, picking->size)
+                             : geometry::chamfer(solid, picking->picked, picking->size);
     auto edit = made.and_then([object](const geometry::Shape& shape) {
         return Edit::replace_shape(object, shape, kDisplayDeflection);
     });
@@ -908,19 +1174,20 @@ void CommandPanel::finish_edge_prompt() {
     }
     // The wait ends before the edit is pushed: the change the edit makes
     // must not cancel it.
-    end_edge_prompt();
+    end_prompt();
     push(*std::move(edit), done);
 }
 
-void CommandPanel::cancel_edge_prompt(const QString& why) {
-    end_edge_prompt();
+void CommandPanel::cancel_prompt(const QString& why) {
+    end_prompt();
     report(why);
 }
 
-void CommandPanel::end_edge_prompt() {
+void CommandPanel::end_prompt() {
     prompt_.reset();
     input_->setPlaceholderText(command_placeholder());
-    show_picked();
+    show_overlay();
+    viewports_->clear_marker();
 }
 
 const geometry::Object& CommandPanel::selected_object(geometry::ObjectId id) const {
