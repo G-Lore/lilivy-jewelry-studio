@@ -48,7 +48,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 53% | 101 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 128 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 78% | 67 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 78% | 69 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities

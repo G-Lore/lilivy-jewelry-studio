@@ -2,26 +2,33 @@
 #include "lilivy/ui/viewport.hpp"
 
 #include <QColor>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QImage>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QObject>
 #include <QPoint>
+#include <QPointF>
 #include <QSurfaceFormat>
 #include <QTest>
 #include <QWidget>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 
@@ -394,6 +401,85 @@ private Q_SLOTS:
         const Samples moved = sample(view);
         QVERIFY(view.renders());
         QVERIFY(moved.centre != moved.corner);
+    }
+
+    // A move with no button held reports where the cursor is, in which
+    // view, and leaving the view says so. None of this needs a context.
+    void hover_is_reported() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& right = grid.viewport(StandardView::Right);
+        std::optional<PickRequest> hovered;
+        connect(&grid, &ViewportGrid::hovered, &grid,
+                [&hovered](const PickRequest& request) { hovered = request; });
+        int left = 0;
+        connect(&grid, &ViewportGrid::hover_left, &grid, [&left] { ++left; });
+
+        // Sent to the view, rather than with QTest::mouseMove, which moves
+        // the real cursor: on a scaled screen it lands between pixels.
+        QMouseEvent move(QEvent::MouseMove, QPointF(50.0, 40.0),
+                         right.mapToGlobal(QPointF(50.0, 40.0)), Qt::NoButton, Qt::NoButton,
+                         Qt::NoModifier);
+        QCoreApplication::sendEvent(&right, &move);
+        QTRY_VERIFY(hovered.has_value());
+        QCOMPARE(hovered->view, StandardView::Right);
+        QCOMPARE(hovered->x, 50.0F);
+        QCOMPARE(hovered->y, 40.0F);
+
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(&right, &leave);
+        QCOMPARE(left, 1);
+    }
+
+    // The marker sits on the point it marks, with its text beside it, in
+    // the one view it is set in; no point, or no text, takes it, or the
+    // text, away.
+    void marker_marks_a_point() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        const auto marker_of = [&grid](StandardView view) {
+            auto* marker = grid.viewport(view).findChild<QLabel*>(u"snap_marker"_s);
+            auto* label = grid.viewport(view).findChild<QLabel*>(u"snap_label"_s);
+            if (marker == nullptr || label == nullptr) {
+                qFatal("A view has no snap marker");
+            }
+            return std::pair{marker, label};
+        };
+
+        // The Top view looks at the origin: it is drawn at the view's centre.
+        Viewport& top = grid.viewport(StandardView::Top);
+        grid.set_marker(StandardView::Top, core::Point3{0.0, 0.0, 0.0}, u"End"_s);
+        const auto [marker, label] = marker_of(StandardView::Top);
+        QVERIFY(marker->isVisible());
+        const QPoint centre = marker->geometry().center();
+        QVERIFY2(std::abs(centre.x() - (top.width() / 2)) <= 1 &&
+                     std::abs(centre.y() - (top.height() / 2)) <= 1,
+                 qPrintable(u"%1, %2 in %3 × %4"_s.arg(centre.x())
+                                .arg(centre.y())
+                                .arg(top.width())
+                                .arg(top.height())));
+        QVERIFY(label->isVisible());
+        QCOMPARE(label->text(), u"End"_s);
+        QVERIFY(!marker_of(StandardView::Front).first->isVisible());
+
+        grid.set_marker(StandardView::Top, core::Point3{0.0, 0.0, 0.0}, {});
+        QVERIFY(marker->isVisible());
+        QVERIFY(!label->isVisible());
+        grid.clear_marker();
+        QVERIFY(!marker->isVisible());
+
+        // A fit, or a new size, moves what the marker's pixel shows.
+        grid.set_marker(StandardView::Top, core::Point3{0.0, 0.0, 0.0}, u"End"_s);
+        top.zoom_extents();
+        QVERIFY(!marker->isVisible());
+        QVERIFY(!label->isVisible());
+        grid.set_marker(StandardView::Top, core::Point3{0.0, 0.0, 0.0}, u"End"_s);
+        grid.resize(700, 500);
+        QTRY_VERIFY(!marker->isVisible());
     }
 
     // A view without an OpenGL 4.5 core context draws nothing, says so, and

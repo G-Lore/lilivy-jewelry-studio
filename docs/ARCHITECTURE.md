@@ -129,7 +129,10 @@ them: an object of the document, on a layer, added through the undo stack.
   or with the widget. It draws the objects `set_highlighted` names in the
   highlight colour, without reading or uploading anything again. Over
   everything it draws the lines `set_overlay` gives it, in a colour of
-  their own: what a running command has picked.
+  their own: what a running command has picked. A move with no button held
+  emits `hovered`, in the terms of a click, and `set_marker` puts a small
+  square and a word on a model point: where a click would put a point, and
+  what it would snap to.
 - **Picking and the selection:** a left click in a view emits `clicked` with
   a `PickRequest` (the camera's ray through the cursor, and the cursor on the
   screen); the main window hands it to `ui::pick`, which runs `core`'s
