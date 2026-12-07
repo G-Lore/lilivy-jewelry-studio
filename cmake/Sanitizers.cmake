@@ -41,9 +41,14 @@ function(lilivy_apply_sanitizers)
     endif()
 
     list(JOIN LILIVY_SANITIZERS "," sanitizer_list)
+    # Every check aborts at its first report, except alignment: UBSan reads
+    # its suppressions file (tests/ubsan.supp, ADR015) only for a check that
+    # can recover. The asan test preset sets halt_on_error=1, so an alignment
+    # report the file does not suppress still ends the test.
     add_compile_options(
         -fsanitize=${sanitizer_list}
         -fno-sanitize-recover=all
+        -fsanitize-recover=alignment
         -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${sanitizer_list})
 endfunction()

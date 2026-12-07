@@ -2,12 +2,17 @@
 #include "lilivy/geometry/display.hpp"
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Tool.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <gp_Ax2.hxx>
@@ -22,6 +27,7 @@
 #include <initializer_list>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
@@ -133,9 +139,78 @@ TEST(Display, MeshIsTessellates) {
     EXPECT_EQ(drawn.triangles, mesh.triangles);
 }
 
-// The skips of a seam (a cylinder's) and of a degenerated edge (a cone's
-// apex) wait for a curved shape the asan gate can mesh: OpenCASCADE's mesher
-// trips UBSan on curved faces (#25).
+// The polylines of `shape`'s edges, each beside the kernel edge of the same
+// index, for the tests below that need to know which edge is which.
+struct EdgeAt {
+    TopoDS_Edge edge;
+    const core::Polyline* line;
+};
+
+std::vector<EdgeAt> edges_of(const Shape& shape, const Display& drawn) {
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
+    TopExp::MapShapes(detail::ShapeAccess::occt(shape), TopAbs_EDGE, map);
+    EXPECT_EQ(drawn.edges.edges.size(), static_cast<std::size_t>(map.Extent()));
+    std::vector<EdgeAt> result;
+    for (int index = 1;
+         index <= map.Extent() && static_cast<std::size_t>(index) <= drawn.edges.edges.size();
+         ++index) {
+        result.push_back(
+            EdgeAt{.edge = TopoDS::Edge(map.FindKey(index)),
+                   .line = &drawn.edges.edges.at(static_cast<std::size_t>(index - 1))});
+    }
+    return result;
+}
+
+// Whether `edge` closes one of the faces of `shape` onto itself.
+bool is_seam_of(const TopoDS_Shape& shape, const TopoDS_Edge& edge) {
+    for (TopExp_Explorer faces{shape, TopAbs_FACE}; faces.More(); faces.Next()) {
+        const TopoDS_Face& face = TopoDS::Face(faces.Current());
+        for (TopExp_Explorer edges{face, TopAbs_EDGE}; edges.More(); edges.Next()) {
+            if (edges.Current().IsSame(edge) && BRep_Tool::IsClosed(edge, face)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// A cylinder's side is closed by a seam, which keeps its index with nothing
+// to draw; its two rims are drawn, and lie on the cylinder.
+TEST(Display, SeamIsKeptButNotDrawn) {
+    constexpr double kRadius = 3.0;
+    constexpr double kHeight = 4.0;
+    const Shape cylinder =
+        detail::ShapeAccess::wrap(BRepPrimAPI_MakeCylinder{kRadius, kHeight}.Shape());
+    const Display drawn = display_of(cylinder);
+    int seams = 0;
+    for (const EdgeAt& at : edges_of(cylinder, drawn)) {
+        if (is_seam_of(detail::ShapeAccess::occt(cylinder), at.edge)) {
+            ++seams;
+            EXPECT_TRUE(at.line->points.empty());
+            continue;
+        }
+        ASSERT_GE(at.line->points.size(), 3U);  // A circle, not a chord.
+        for (const Point3& point : at.line->points) {
+            EXPECT_NEAR(std::hypot(point.x, point.y), kRadius, kDeflection.value());
+        }
+    }
+    EXPECT_EQ(seams, 1);
+}
+
+// A cone's apex is a degenerated edge: a point the kernel stores as an
+// edge. It keeps its index with nothing to draw.
+TEST(Display, DegeneratedEdgeIsKeptButNotDrawn) {
+    const Shape cone = detail::ShapeAccess::wrap(BRepPrimAPI_MakeCone{3.0, 0.0, 4.0}.Shape());
+    const Display drawn = display_of(cone);
+    int degenerated = 0;
+    for (const EdgeAt& at : edges_of(cone, drawn)) {
+        if (BRep_Tool::Degenerated(at.edge)) {
+            ++degenerated;
+            EXPECT_TRUE(at.line->points.empty());
+        }
+    }
+    EXPECT_EQ(degenerated, 1);
+}
 
 // An edge on no face, here a lone circle, has no triangles to follow and is
 // sampled from its curve: every point on the circle, closed, and more than
