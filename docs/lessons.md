@@ -6,4 +6,68 @@
 > transfers" companion. One entry per incident: Symptom / Root cause / Fix /
 > Lesson. Newest first.
 
-*No entries yet.*
+## 2026-12-07 — A file reader does more than read the file
+
+**Symptom.** A security review of STEP and STL import (track
+m2-modeling-core, M7), after two correctness reviews and a green gate
+run, found two ways a file could hurt its user. A 4 KB STEP file made
+the kernel open a second file it named, from any path: on Windows a
+network share, which sends the user's credentials to its host. And 500
+identical STL triangles held sewing for more than 15 minutes, on the UI
+thread.
+
+**Root cause.** Both were in the kernel, behind calls that did what
+their names said. `STEPCAFControl_Reader::Transfer` always follows a
+STEP file's external references, with no mode to turn it off; sewing
+compares every free edge with every other within its tolerance. The
+tests fed both well-formed files, which never reach either path.
+
+**Fix.** A file that refers to another is refused before the transfer
+(`STEPConstruct_ExternRefs`, which reads the references without opening
+them). STL corners are snapped to a grid of the tolerance, a repeated
+triangle is dropped and an edge of more than two triangles refuses the
+file. Each with a test shown to fail without it. The STL fix stops
+copies, not a crafted file of near-coincident triangles, which only
+building the topology without sewing closes (#41).
+
+**Lesson.** Before a kernel reads a file a user did not write, list what
+the file can make it do besides return shapes: open other paths, recurse,
+loop or allocate in proportion to something the file claims. Then probe
+each with a hostile file, one that is small and well-formed and asks for
+the worst. Correctness review does not ask these questions; give parsing
+of untrusted input its own security pass.
+
+## 2026-12-07 — A kernel API that passes its tests can still leak under memcheck
+
+**Symptom.** The first gate run of STEP and STL interchange (track
+m2-modeling-core, M7) was green on every unit test and failed memcheck with
+eleven leaks, in both the geometry and the ui tests. Every stack ran
+through OpenCASCADE code; ours appeared only as the caller.
+
+**Root cause.** Four defects of OpenCASCADE 8.0.1, none in the calls'
+documentation:
+- `XCAFDoc_LayerTool` links a layer and its shapes through graph nodes that
+  hold each other by handle. Closing or releasing the document leaves the
+  cycle.
+- The first `XCAFApp_Application::GetApplication()` builds a table of
+  presentation drivers that is never freed.
+- `RWStl` merges nodes through `Poly_MergeNodesTool`, whose map has no
+  destructor to free its buckets. Every STL read leaked, about 8 MB for a
+  12-triangle ASCII file.
+- The STEP parser leaks a page of its error log on a file it cannot parse.
+
+**Fix.** The XCAF document is made without the application, and every
+attribute is forgotten before it is released, which unlinks the nodes. STL
+is read by the project's own reader, since sewing merges the corners
+anyway. A STEP file must start with `ISO-10303-21` before the parser sees
+it, which keeps out a file that is not STEP at all; a damaged file that
+starts as one still leaks (#40). No Valgrind suppression was added: each
+leak also happens in the application, where a suppression hides nothing
+from the user.
+
+**Lesson.** Run a new kernel API under memcheck on its own, one test at a
+time (`valgrind --leak-check=full build/debug/tests/... --gtest_filter=...`),
+before building on it. The full run takes about eleven minutes and mixes
+every test's leaks into one log. Before suppressing a third-party leak, ask
+whether the application pays for it too. If it does, the fix is to avoid
+the leaking path.

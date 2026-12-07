@@ -53,7 +53,12 @@ them: an object of the document, on a layer, added through the undo stack.
   revolve, a sweep along one rail or two, and loft: curves into surfaces, or
   capped into solids), the booleans of `boolean.hpp` (union, difference and
   intersection of solids; they run single-threaded, on the calling thread,
-  which is the UI thread until a worker design lands, #3), tessellation
+  which is the UI thread until a worker design lands, #3), the interchange
+  of `interchange.hpp` (STEP read and written through an XCAF document,
+  with each object's name, layer and colour, assemblies flattened into
+  their parts, each checked valid and within reach; STL written from
+  the faces' triangulation, and read as a polyhedral B-rep, one planar
+  face per triangle, sewn, under a triangle cap: ADR016), tessellation
   into `core::Mesh` (which leaves out the internal faces a boolean can
   leave inside a solid), and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
@@ -165,7 +170,7 @@ want to reach.
 |---|---|---|---|
 | `lilivy_core` | static library | standard library | Domain values and rules, layers and the undo stack |
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
-| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties, their tessellation and their edges for display; the document model and its edits |
+| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, the Layers panel, the viewports, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |

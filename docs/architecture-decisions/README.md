@@ -21,6 +21,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR013](adr013-direct-modeling-without-feature-history.md) | Direct modeling without feature history | Accepted |
 | [ADR014](adr014-modeling-tolerances-and-deflection-floor.md) | Modeling tolerances and the display deflection floor: one micrometre, rejected below | Accepted |
 | [ADR015](adr015-ubsan-alignment-suppressed-in-opencascade-headers.md) | UBSan's alignment check is suppressed in OpenCASCADE's headers, and only there | Accepted |
+| [ADR016](adr016-interchange-representation.md) | Interchange: STEP through XCAF with names, layers and colours; STL imported as a polyhedral B-rep | Accepted |
 
 ## When to write one
 
