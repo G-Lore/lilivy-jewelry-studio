@@ -63,9 +63,13 @@ lilivy_apply_sanitizers()
 # OpenCASCADE, from vcpkg (ADR011). Found here rather than in src/geometry
 # because imported targets are visible only in the directory that finds them
 # and below it, and the geometry tests link the kernel too. These modules hold
-# every toolkit the geometry layer uses, and everything those depend on.
+# every toolkit the geometry layer uses, and everything those depend on: STEP
+# and STL (DataExchange) read and write through an XCAF document
+# (ApplicationFramework), whose toolkit links OpenCASCADE's own viewer
+# (Visualization) although nothing here draws with it (ADR012, ADR016).
 find_package(OpenCASCADE CONFIG REQUIRED
-    COMPONENTS FoundationClasses ModelingData ModelingAlgorithms)
+    COMPONENTS FoundationClasses ModelingData ModelingAlgorithms Visualization
+        ApplicationFramework DataExchange)
 
 # Qt and KDDockWidgets, from vcpkg too, for the ui layer and its tests. Here
 # for the same reason as OpenCASCADE: the tests link them as well.

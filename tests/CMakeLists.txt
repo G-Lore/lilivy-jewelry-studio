@@ -35,18 +35,20 @@ add_executable(lilivy_geometry_tests
     geometry/document_test.cpp
     geometry/fillet_test.cpp
     geometry/guarded_test.cpp
+    geometry/interchange_test.cpp
     geometry/primitives_test.cpp
     geometry/sweep_test.cpp
     geometry/tessellate_test.cpp)
 
 # The tests reach into the layer's internal headers, and through them into
 # OCCT: to throw a kernel exception through the boundary, to move a shape,
-# and to build a shape the layer has no factory for yet (a lone edge).
+# to build a shape the layer has no factory for yet (a lone edge), and to
+# write a STEP file as other systems write it (XCAF, a style on a sub-shape).
 target_include_directories(lilivy_geometry_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/geometry/src)
 target_include_directories(lilivy_geometry_tests SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(lilivy_geometry_tests PRIVATE
-    lilivy::geometry TKBO TKPrim TKTopAlgo TKBRep TKG3d TKMath TKernel GTest::gtest_main)
+    lilivy::geometry TKDESTEP TKXCAF TKLCAF TKBO TKPrim TKTopAlgo TKBRep TKG3d TKMath TKernel GTest::gtest_main)
 lilivy_set_warnings(lilivy_geometry_tests)
 
 add_test(NAME lilivy_geometry_tests COMMAND lilivy_geometry_tests)
