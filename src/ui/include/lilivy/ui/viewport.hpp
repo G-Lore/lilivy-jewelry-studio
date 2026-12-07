@@ -62,7 +62,8 @@ struct SceneItem {
 /// for whoever acted on that click to take it back.
 ///
 /// The objects `set_highlighted` names are drawn highlighted: their faces
-/// mixed with the highlight colour, their edges in it.
+/// mixed with the highlight colour, their edges in it. The lines
+/// `set_overlay` gives are drawn over them in a colour of their own.
 ///
 /// The view keeps each object it draws under its id, in GPU form on the
 /// CPU and, once painted, as OpenGL objects, until the object changes or
@@ -121,6 +122,16 @@ public:
     [[nodiscard]] bool highlighted(geometry::ObjectId id) const noexcept {
         return highlighted_.contains(id);
     }
+
+    /// Draws `lines` over the scene in the pick colour, apart from what it
+    /// highlights: what a running command has picked, such as the edges a
+    /// fillet is to round. The lines are copied; an empty span draws none.
+    /// They do not count as the scene: `zoom_extents` leaves them out. An
+    /// overlay too large to draw in one call draws nothing, with a warning.
+    void set_overlay(std::span<const core::Polyline> lines);
+
+    /// How many lines the overlay draws: those of two points or more.
+    [[nodiscard]] std::size_t overlay_lines() const noexcept { return overlay_lines_; }
 
     /// Fits the camera to the whole scene, at the next paint or click,
     /// when the view's size is known. An empty scene keeps the camera where
@@ -215,6 +226,11 @@ private:
     std::vector<Uploaded> retired_;
     std::optional<core::Aabb> scene_bounds_;
     std::set<geometry::ObjectId> highlighted_;
+    /// The overlay's lines in GPU form (positions and strips only), and
+    /// their OpenGL objects once painted.
+    Prepared overlay_;
+    std::optional<Uploaded> overlay_uploaded_;
+    std::size_t overlay_lines_ = 0;
     std::uint64_t reads_ = 0;
     bool fit_pending_ = false;
 

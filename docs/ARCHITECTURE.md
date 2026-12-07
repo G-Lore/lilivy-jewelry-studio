@@ -114,7 +114,9 @@ them: an object of the document, on a layer, added through the undo stack.
   are deleted at the next paint after the object goes (a view hidden behind
   a maximised one keeps them until it is shown again), when the context goes,
   or with the widget. It draws the objects `set_highlighted` names in the
-  highlight colour, without reading or uploading anything again.
+  highlight colour, without reading or uploading anything again. Over
+  everything it draws the lines `set_overlay` gives it, in a colour of
+  their own: what a running command has picked.
 - **Picking and the selection:** a left click in a view emits `clicked` with
   a `PickRequest` (the camera's ray through the cursor, and the cursor on the
   screen); the main window hands it to `ui::pick`, which runs `core`'s

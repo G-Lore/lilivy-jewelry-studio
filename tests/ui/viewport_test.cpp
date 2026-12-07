@@ -281,6 +281,59 @@ private Q_SLOTS:
         QVERIFY(centre_drawn());
     }
 
+    // The overlay's lines are drawn over the scene in the pick colour, on top
+    // of the face they lie on, and go when the overlay is emptied. A line of
+    // one point draws nothing, and is not counted.
+    void overlay_is_drawn_over_the_scene() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& front = grid.viewport(StandardView::Front);
+
+        // Seen from the front, x runs right and z up: a line across the
+        // middle of the cube, on its front face and on its back one.
+        const std::array lines{core::Polyline{.points = {{0, 0, 0.5}, {1, 0, 0.5}}},
+                               core::Polyline{.points = {{0, 1, 0.5}, {1, 1, 0.5}}},
+                               core::Polyline{.points = {{0.5, 0, 0.5}}}};
+        grid.set_overlay(lines);
+        QCOMPARE(front.overlay_lines(), 2U);
+
+        static_cast<void>(front.grabFramebuffer());
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        const Cube cube;
+        const std::array scene{cube.item(0, 0, QColor(Qt::yellow))};
+        grid.set_scene(scene);
+        grid.zoom_extents();
+        // Whether any pixel within one of the centre is the pick colour's
+        // orange, which neither the yellow faces nor the dark edges are.
+        const auto centre_picked = [&front] {
+            const QImage image = front.grabFramebuffer();
+            const int x = image.width() / 2;
+            const int y = image.height() / 2;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const QColor pixel = image.pixelColor(x + dx, y + dy);
+                    if (pixel.red() > 200 && pixel.green() < 120 && pixel.blue() < 40) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        QVERIFY(centre_picked());
+
+        grid.set_overlay({});
+        QCOMPARE(front.overlay_lines(), 0U);
+        QVERIFY(!centre_picked());
+    }
+
     // Double-clicking a view hides the other three; double-clicking it again
     // shows them all.
     void double_click_maximises_and_restores() {
