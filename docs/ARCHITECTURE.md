@@ -22,7 +22,9 @@ them: an object of the document, on a layer, added through the undo stack.
 
 - **Holds:** domain values and rules that are true independent of any shape:
   strong unit types (`Millimetres`), ring-size scales, the display mesh and
-  the viewport camera (`Camera`, with its vectors and matrices), a
+  the viewport camera (`Camera`, with its vectors and matrices), the
+  arithmetic of picking (`Ray`, `Camera::ray_at`, `pick_mesh`,
+  `screen_distance`), a
   document's layers (`LayerTable`), the undo stack (`UndoStack`) and the
   command-line parser (`CommandRegistry`), and —
   as they land — gem cuts and their proportions, metal alloys and

@@ -8,6 +8,7 @@
 
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/pick.hpp"
 #include "lilivy/core/vec.hpp"
 
 namespace lilivy::core {
@@ -101,10 +102,14 @@ Vec3 Camera::eye() const noexcept { return target_ - (forward() * distance_); }
 
 Mat4 Camera::view() const noexcept { return look_at(eye(), target_, up()); }
 
+float Camera::depth_reach() const noexcept {
+    const float held = length(held_centre_ - target_) + held_radius_;
+    return kDepthReach * std::max(held, distance_);
+}
+
 Mat4 Camera::projection(float aspect) const noexcept {
     const float ratio = valid_aspect(aspect);
-    const float held = length(held_centre_ - target_) + held_radius_;
-    const float reach = kDepthReach * std::max(held, distance_);
+    const float reach = depth_reach();
     if (perspective_) {
         return perspective(kFieldOfView, ratio, distance_ * kNearFraction, distance_ + reach);
     }
@@ -112,6 +117,28 @@ Mat4 Camera::projection(float aspect) const noexcept {
     const float half_width = half_height * ratio;
     return orthographic(-half_width, half_width, -half_height, half_height, distance_ - reach,
                         distance_ + reach);
+}
+
+Ray Camera::ray_at(float ndc_x, float ndc_y, float aspect) const noexcept {
+    const float ratio = valid_aspect(aspect);
+    const float half_tangent = std::tan(kFieldOfView / 2);
+    // The offset across the view, per unit of distance along the sight line.
+    const Vec3 across =
+        (right() * (ndc_x * half_tangent * ratio)) + (up() * (ndc_y * half_tangent));
+    if (perspective_) {
+        // From where the ray crosses the near plane, which projection()
+        // places distance × kNearFraction in front of the eye: nothing
+        // nearer is drawn, so nothing nearer may be picked. `across` is
+        // square to forward(), so the ray's forward component is 1 / |d|.
+        const Vec3 sight = forward() + across;
+        const Vec3 direction = normalized(sight);
+        return {.origin = eye() + (sight * (distance_ * kNearFraction)), .direction = direction};
+    }
+    // The orthographic near plane, where projection() places it: distance −
+    // reach in front of the eye, behind it when that is negative.
+    const Vec3 on_eye_plane = eye() + (across * distance_);
+    return {.origin = on_eye_plane + (forward() * (distance_ - depth_reach())),
+            .direction = forward()};
 }
 
 void Camera::orbit(float dyaw, float dpitch) noexcept {

@@ -7,6 +7,7 @@ add_library(lilivy_core STATIC
     src/layer.cpp
     src/mat.cpp
     src/mesh.cpp
+    src/pick.cpp
     src/ring_size.cpp
     src/wireframe.cpp)
 add_library(lilivy::core ALIAS lilivy_core)
