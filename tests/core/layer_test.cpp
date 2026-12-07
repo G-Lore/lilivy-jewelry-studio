@@ -42,6 +42,26 @@ TEST(LayerTable, AddGivesNewIdsInOrder) {
     EXPECT_EQ(table.position(*metal), 2U);
 }
 
+TEST(LayerTable, NextIdIsTheIdTheNextAddGives) {
+    LayerTable table;
+    const LayerId first = table.next_id();
+    EXPECT_NE(first, LayerTable::kDefaultLayer);
+    const auto stones = table.add("Stones", kRed);
+    ASSERT_TRUE(stones);
+    EXPECT_EQ(*stones, first);
+    const LayerId second = table.next_id();
+    EXPECT_GT(second, first);
+
+    // A rejected add mints nothing, and a removal frees nothing for reuse.
+    EXPECT_FALSE(table.add("Stones", kBlue));
+    EXPECT_EQ(table.next_id(), second);
+    ASSERT_TRUE(table.remove(*stones, kUnused));
+    EXPECT_EQ(table.next_id(), second);
+    const auto metal = table.add("Metal", kBlue);
+    ASSERT_TRUE(metal);
+    EXPECT_EQ(*metal, second);
+}
+
 TEST(LayerTable, NamesAreNonEmptyAndUnique) {
     LayerTable table;
     EXPECT_EQ(table.add("", kRed), std::unexpected(LayerError::EmptyName));
