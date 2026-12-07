@@ -81,6 +81,7 @@ std::expected<void, EditError> apply_record(edits::AddObject& record, DocumentSt
                           .shape = std::move(record.shape),
                           .mesh = std::move(record.mesh),
                           .edges = std::move(record.edges),
+                          .snaps = std::move(record.snaps),
                           .revision = 0});
     return {};
 }
@@ -94,17 +95,19 @@ void revert_record(edits::AddObject& record, DocumentState& state) {
     record.shape = std::move(added.shape);
     record.mesh = std::move(added.mesh);
     record.edges = std::move(added.edges);
+    record.snaps = std::move(added.snaps);
     // The erase is what takes the object, and its mesh, out of the model.
     std::erase_if(ModelAccess::objects(state.model),
                   [&record](const Object& object) { return object.id == *record.id; });
 }
 
-/// Swaps the geometry of `record` and `object`, which an apply and the
-/// revert after it both do.
+/// Swaps the geometry (shape, mesh, edges and snaps) of `record` and
+/// `object`, which an apply and the revert after it both do.
 void swap_geometry(edits::ReplaceShape& record, Object& object) noexcept {
     std::swap(record.shape, object.shape);
     std::swap(record.mesh, object.mesh);
     std::swap(record.edges, object.edges);
+    std::swap(record.snaps, object.snaps);
 }
 
 std::expected<void, EditError> apply_record(edits::ReplaceShape& record, DocumentState& state) {
@@ -310,6 +313,7 @@ std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::Laye
                                  .shape = shape,
                                  .mesh = std::move(drawn->mesh),
                                  .edges = std::move(drawn->edges),
+                                 .snaps = std::move(drawn->snaps),
                                  .id = std::nullopt}};
 }
 
@@ -323,6 +327,7 @@ std::expected<Edit, GeometryError> Edit::replace_shape(ObjectId id, const Shape&
                                     .shape = shape,
                                     .mesh = std::move(drawn->mesh),
                                     .edges = std::move(drawn->edges),
+                                    .snaps = std::move(drawn->snaps),
                                     .revision = std::nullopt,
                                     .previous = 0}};
 }

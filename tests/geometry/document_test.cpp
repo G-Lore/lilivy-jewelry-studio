@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -16,8 +17,10 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/display.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/primitives.hpp"
@@ -249,6 +252,36 @@ double volume_of(const Document& document, ObjectId id) {
     const auto object = document.model().object(id);
     EXPECT_TRUE(object.has_value());
     return object ? volume(object->get().shape).value_or(-1.0) : -1.0;
+}
+
+std::size_t centres_of(const Object& object) {
+    return static_cast<std::size_t>(
+        std::ranges::count(object.snaps, core::SnapKind::Centre, &core::SnapCandidate::kind));
+}
+
+// An object carries the snap candidates of its shape: those `display` finds
+// when it is added, its new shape's when the shape is replaced, and the old
+// ones again on undo.
+TEST(Document, SnapsFollowTheShape) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Ruby", LayerTable::kDefaultLayer)));
+    const ObjectId ruby = document.model().objects().front().id;
+    const auto drawn = display(box(), kDeflection);
+    ASSERT_TRUE(drawn.has_value());
+    EXPECT_EQ(document.model().objects().front().snaps.size(), drawn->snaps.size());
+    EXPECT_EQ(document.model().objects().front().snaps.size(), 20U);
+    EXPECT_EQ(centres_of(document.model().objects().front()), 0U);
+
+    ASSERT_TRUE(document.push(replace_with_cylinder(ruby)));
+    EXPECT_EQ(centres_of(document.model().objects().front()), 2U);
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.model().objects().front().snaps.size(), 20U);
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(centres_of(document.model().objects().front()), 2U);
+    ASSERT_TRUE(document.undo());
+    ASSERT_TRUE(document.undo());
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(document.model().objects().front().snaps.size(), 20U);
 }
 
 // A replaced shape keeps the object: its id, name, layer and place, with the

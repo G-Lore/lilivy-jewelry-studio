@@ -65,9 +65,12 @@ them: an object of the document, on a layer, added through the undo stack.
   leave inside a solid), and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
-  kernel's edge map numbers them; and the document: `Model` (the objects,
-  each a shape on a layer with the mesh and edges `display` made when it was
-  added, and a revision that changes with them: `Edit::replace_shape` gives
+  kernel's edge map numbers them, and the shape's snap candidates (its
+  vertices, edge middles, circle centres and quadrants), found once here so
+  that snapping at the cursor needs no kernel call; and the document:
+  `Model` (the objects, each a shape on a layer with the mesh, edges and
+  snap candidates `display` made when it was added, and a revision that
+  changes with them: `Edit::replace_shape` gives
   an object a new shape in place, under a revision the model has never
   handed out, so one id and revision always name one geometry), `Edit` (the
   edit records, a closed `std::variant`, each applying and reverting itself;

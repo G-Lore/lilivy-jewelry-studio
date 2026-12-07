@@ -12,6 +12,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/shape.hpp"
 
@@ -35,9 +36,10 @@ private:
 };
 
 /// An object of the model: a shape on a layer, with the mesh and the edges
-/// it is drawn from, made when it was added (`display`).
+/// it is drawn from and the points a click snaps to on it, made when it was
+/// added or its shape replaced (`display`).
 ///
-/// `revision` changes with `shape`, `mesh` and `edges`, so that a view can
+/// `revision` changes with `shape`, `mesh`, `edges` and `snaps`, so that a view can
 /// tell an object it already holds from one whose geometry changed: one id
 /// and one revision always name the same geometry. An object starts at
 /// revision 0; an edit of its geometry (`Edit::replace_shape`) gives it a
@@ -52,6 +54,7 @@ struct Object {
     Shape shape;
     core::Mesh mesh;
     core::Wireframe edges;
+    std::vector<core::SnapCandidate> snaps;
     std::uint32_t revision = 0;
 };
 

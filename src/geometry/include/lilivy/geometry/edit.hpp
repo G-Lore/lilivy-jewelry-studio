@@ -12,6 +12,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -39,16 +40,18 @@ struct AddObject {
     Shape shape;
     core::Mesh mesh;
     core::Wireframe edges;
+    std::vector<core::SnapCandidate> snaps;
     std::optional<ObjectId> id;  // Minted at the first apply, kept for a redo.
 };
 
-/// Swaps its shape, mesh and edges with the object's at each apply and
+/// Swaps its shape, mesh, edges and snaps with the object's at each apply and
 /// revert, so it holds whichever the object does not.
 struct ReplaceShape {
     ObjectId id;
     Shape shape;
     core::Mesh mesh;
     core::Wireframe edges;
+    std::vector<core::SnapCandidate> snaps;
     std::optional<std::uint32_t> revision;  // Minted at the first apply, kept for a redo.
     std::uint32_t previous = 0;
 };
