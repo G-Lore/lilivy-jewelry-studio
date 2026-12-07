@@ -29,6 +29,7 @@ add_test(NAME lilivy_core_tests COMMAND lilivy_core_tests)
 
 add_executable(lilivy_geometry_tests
     geometry/box_test.cpp
+    geometry/curves_test.cpp
     geometry/display_test.cpp
     geometry/document_test.cpp
     geometry/guarded_test.cpp

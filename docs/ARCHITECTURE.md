@@ -47,8 +47,10 @@ them: an object of the document, on a layer, added through the undo stack.
 - **Holds:** every call into OpenCASCADE (and Manifold, openNURBS): shape
   construction, booleans, sweeps, fillets, tessellation, file import/export.
   Today: `Shape`, its volume, the solid primitives (a box, and the curved
-  sphere, cylinder, cone and torus of `primitives.hpp`), tessellation into
-  `core::Mesh`, and `display`, which meshes a shape's faces as `tessellate` does and adds its
+  sphere, cylinder, cone and torus of `primitives.hpp`), the curves of
+  `curves.hpp` (wires with no face: a line, a polyline, a circle, an arc, an
+  interpolated curve, a rectangle), tessellation into `core::Mesh`, and
+  `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them; and the document: `Model` (the objects,
   each a shape on a layer with the mesh and edges `display` made when it was

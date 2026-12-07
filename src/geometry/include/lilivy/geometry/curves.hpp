@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <expected>
+#include <span>
+
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/shape.hpp"
+
+namespace lilivy::geometry {
+
+// The curves: each factory makes a wire, one or more edges joined end to
+// end, with no face. Displayed, a curve has no triangles and only its
+// edges (`display`). Each factory checks its inputs before the kernel is
+// called and rejects, as `InvalidArgument`, a point with a coordinate that
+// is not finite or is further from 0 than `kModelingExtent`, and two points
+// it would join, or that must differ, closer than `kModelingTolerance`
+// (tolerance.hpp): the same point.
+
+/// The straight line from `from` to `to`.
+[[nodiscard]] std::expected<Shape, GeometryError> make_line(const core::Point3& from,
+                                                            const core::Point3& to) noexcept;
+
+/// Straight lines through `points` in order, and back from the last to the
+/// first if `closed`. Takes at least 2 points, or 3 if `closed`; the last
+/// point of a closed one is not the first again.
+[[nodiscard]] std::expected<Shape, GeometryError> make_polyline(
+    std::span<const core::Point3> points, bool closed) noexcept;
+
+/// The circle of `radius` about `centre`, in the plane normal to `normal`.
+/// A normal shorter than `kModelingTolerance`, or a radius that is not
+/// finite, shorter than it or longer than `kModelingExtent`, is rejected.
+[[nodiscard]] std::expected<Shape, GeometryError> make_circle(const core::Point3& centre,
+                                                              const core::Vector3& normal,
+                                                              core::Millimetres radius) noexcept;
+
+/// The arc of a circle from `start` through `through` to `end`. Three
+/// points within `kModelingTolerance` of one line make no circle and are
+/// rejected, and so are three whose circle's radius is beyond
+/// `kModelingExtent`.
+[[nodiscard]] std::expected<Shape, GeometryError> make_arc(const core::Point3& start,
+                                                           const core::Point3& through,
+                                                           const core::Point3& end) noexcept;
+
+/// A smooth curve (a B-spline) through every one of `points`, in order;
+/// if `closed`, it runs on from the last back to the first, smooth there
+/// too. Takes at least 2 points, or 3 if `closed`; no point may repeat the
+/// one before it, nor, if `closed`, the last the first.
+[[nodiscard]] std::expected<Shape, GeometryError> make_interpolated_curve(
+    std::span<const core::Point3> points, bool closed) noexcept;
+
+/// The rectangle with opposite corners `corner` and `opposite`, its sides
+/// parallel to the X and Y axes, in the plane z = `corner.z`. `opposite`
+/// must lie in that plane, within `kModelingTolerance`, and each side must
+/// be at least that long and at most `kModelingExtent`.
+[[nodiscard]] std::expected<Shape, GeometryError> make_rectangle(
+    const core::Point3& corner, const core::Point3& opposite) noexcept;
+
+}  // namespace lilivy::geometry
