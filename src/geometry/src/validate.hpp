@@ -62,6 +62,21 @@ namespace lilivy::geometry::detail {
                             kModelingTolerance.value(), kModelingExtent.value(), length.value()));
 }
 
+/// Refuses a deflection that is not positive and finite, or that is below
+/// the floor (ADR014): every operation that meshes a shape takes this one.
+[[nodiscard]] inline std::expected<void, GeometryError> check_deflection(
+    core::Millimetres deflection) {
+    if (!is_positive_length(deflection)) {
+        return not_positive("the deflection", deflection);
+    }
+    if (deflection < kDeflectionFloor) {
+        return fail(GeometryErrorKind::InvalidArgument,
+                    std::format("the deflection must be at least {} mm, not {}",
+                                kDeflectionFloor.value(), deflection.value()));
+    }
+    return {};
+}
+
 /// Refuses two points closer than the modeling tolerance: the same point.
 [[nodiscard]] inline std::expected<void, GeometryError> check_apart(std::string_view what,
                                                                     const core::Point3& from,
