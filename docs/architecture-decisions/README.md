@@ -18,6 +18,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR010](adr010-cmake-build-system.md) | CMake as the build system, not Meson | Accepted |
 | [ADR011](adr011-dependencies-through-vcpkg.md) | Third-party libraries come from vcpkg in manifest mode | Accepted |
 | [ADR012](adr012-viewport-draws-meshes.md) | The viewport draws meshes with its own OpenGL, not OpenCASCADE's AIS | Accepted |
+| [ADR013](adr013-direct-modeling-without-feature-history.md) | Direct modeling without feature history | Accepted |
 
 ## When to write one
 
