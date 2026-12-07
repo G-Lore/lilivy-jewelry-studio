@@ -49,7 +49,9 @@ them: an object of the document, on a layer, added through the undo stack.
   Today: `Shape`, its volume, the solid primitives (a box, and the curved
   sphere, cylinder, cone and torus of `primitives.hpp`), the curves of
   `curves.hpp` (wires with no face: a line, a polyline, a circle, an arc, an
-  interpolated curve, a rectangle), tessellation into `core::Mesh`, and
+  interpolated curve, a rectangle), the sweeps of `sweep.hpp` (extrude,
+  revolve, a sweep along one rail or two, and loft: curves into surfaces, or
+  capped into solids), tessellation into `core::Mesh`, and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them; and the document: `Model` (the objects,

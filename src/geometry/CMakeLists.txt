@@ -11,6 +11,7 @@ add_library(lilivy_geometry STATIC
     src/model.cpp
     src/primitives.cpp
     src/shape.cpp
+    src/sweep.cpp
     src/tessellate.cpp)
 add_library(lilivy::geometry ALIAS lilivy_geometry)
 
@@ -24,7 +25,7 @@ target_include_directories(lilivy_geometry SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_
 
 target_link_libraries(lilivy_geometry
     PUBLIC lilivy::core
-    PRIVATE TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
+    PRIVATE TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
 
 target_compile_features(lilivy_geometry PUBLIC cxx_std_23)
 lilivy_set_warnings(lilivy_geometry)

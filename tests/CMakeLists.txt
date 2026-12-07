@@ -34,6 +34,7 @@ add_executable(lilivy_geometry_tests
     geometry/document_test.cpp
     geometry/guarded_test.cpp
     geometry/primitives_test.cpp
+    geometry/sweep_test.cpp
     geometry/tessellate_test.cpp)
 
 # The tests reach into the layer's internal headers, and through them into
