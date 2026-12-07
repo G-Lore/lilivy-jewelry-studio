@@ -9,6 +9,7 @@ add_library(lilivy_core STATIC
     src/mesh.cpp
     src/pick.cpp
     src/ring_size.cpp
+    src/snap.cpp
     src/wireframe.cpp)
 add_library(lilivy::core ALIAS lilivy_core)
 
