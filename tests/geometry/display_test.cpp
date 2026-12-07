@@ -37,10 +37,13 @@
 #include <vector>
 
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tessellate.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -307,6 +310,91 @@ TEST(Display, InternalFaceIsNotMeshedButItsEdgesAreDrawn) {
         }
     }
     EXPECT_EQ(inside_edges, 4);
+}
+
+std::size_t count_of(const Display& drawn, core::SnapKind kind) {
+    return static_cast<std::size_t>(
+        std::ranges::count(drawn.snaps, kind, &core::SnapCandidate::kind));
+}
+
+double distance(const Point3& from, const Point3& to) {
+    return std::hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+}
+
+// A box offers its 8 corners as End and its 12 edges' middles as Mid, and
+// nothing else.
+TEST(DisplaySnaps, BoxHasEightEndsAndTwelveMids) {
+    const Display drawn = display_of(make_test_box());
+    EXPECT_EQ(count_of(drawn, core::SnapKind::End), 8U);
+    EXPECT_EQ(count_of(drawn, core::SnapKind::Mid), 12U);
+    EXPECT_EQ(drawn.snaps.size(), 20U);
+    for (const core::SnapCandidate& snap : drawn.snaps) {
+        if (snap.kind == core::SnapKind::End) {
+            EXPECT_TRUE(is_corner(snap.point));
+        }
+    }
+}
+
+// A circle offers its centre, and four quadrant points at its radius, one
+// of them along world X from the centre.
+TEST(DisplaySnaps, CircleHasACentreAndFourQuadrants) {
+    constexpr Point3 kCentre{1.0, 2.0, 3.0};
+    constexpr double kRadius = 5.0;
+    const auto circle = make_circle(kCentre, core::Vector3{0.0, 0.0, 1.0}, Millimetres{kRadius});
+    ASSERT_TRUE(circle.has_value());
+    const Display drawn = display_of(*circle);
+    ASSERT_EQ(count_of(drawn, core::SnapKind::Centre), 1U);
+    ASSERT_EQ(count_of(drawn, core::SnapKind::Quad), 4U);
+    bool along_x = false;
+    for (const core::SnapCandidate& snap : drawn.snaps) {
+        if (snap.kind == core::SnapKind::Centre) {
+            EXPECT_LT(distance(snap.point, kCentre), 1e-9);
+        }
+        if (snap.kind == core::SnapKind::Quad) {
+            EXPECT_NEAR(distance(snap.point, kCentre), kRadius, 1e-9);
+            along_x =
+                along_x || distance(snap.point, {kCentre.x + kRadius, kCentre.y, kCentre.z}) < 1e-9;
+        }
+    }
+    EXPECT_TRUE(along_x);
+}
+
+// A line's Mid is halfway along it, and its two ends are End.
+TEST(DisplaySnaps, LineMidIsItsMiddle) {
+    const auto line = make_line(Point3{0.0, 0.0, 0.0}, Point3{10.0, 4.0, 2.0});
+    ASSERT_TRUE(line.has_value());
+    const Display drawn = display_of(*line);
+    EXPECT_EQ(count_of(drawn, core::SnapKind::End), 2U);
+    ASSERT_EQ(count_of(drawn, core::SnapKind::Mid), 1U);
+    const auto mid =
+        std::ranges::find(drawn.snaps, core::SnapKind::Mid, &core::SnapCandidate::kind);
+    EXPECT_LT(distance(mid->point, {5.0, 2.0, 1.0}), 1e-9);
+}
+
+// A half circle reaches three of its quadrant points, the two at its ends
+// and the one between.
+TEST(DisplaySnaps, ArcHasOnlyTheQuadrantsItReaches) {
+    const auto arc = make_arc(Point3{5.0, 0.0, 0.0}, Point3{0.0, 5.0, 0.0}, Point3{-5.0, 0.0, 0.0});
+    ASSERT_TRUE(arc.has_value());
+    const Display drawn = display_of(*arc);
+    EXPECT_EQ(count_of(drawn, core::SnapKind::Centre), 1U);
+    EXPECT_EQ(count_of(drawn, core::SnapKind::Quad), 3U);
+    for (const core::SnapCandidate& snap : drawn.snaps) {
+        if (snap.kind == core::SnapKind::Quad) {
+            EXPECT_GT(snap.point.y, -1e-9);
+        }
+    }
+}
+
+// A cylinder's seam offers no Mid: only its two circles do.
+TEST(DisplaySnaps, SeamOffersNoMid) {
+    const auto cylinder = make_cylinder(Point3{0.0, 0.0, 0.0}, core::Vector3{0.0, 0.0, 1.0},
+                                        Millimetres{1.0}, Millimetres{2.0});
+    ASSERT_TRUE(cylinder.has_value());
+    const Display drawn = display_of(*cylinder);
+    EXPECT_EQ(count_of(drawn, core::SnapKind::Mid), 2U);
+    EXPECT_EQ(count_of(drawn, core::SnapKind::Centre), 2U);
+    EXPECT_EQ(count_of(drawn, core::SnapKind::Quad), 8U);
 }
 
 TEST(Display, RejectsADeflectionThatIsNotPositive) {

@@ -47,7 +47,7 @@ and stable in real use).
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
 | core | In build | 53% | 98 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
-| geometry | In build | 60% | 122 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
+| geometry | In build | 60% | 128 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
 | ui | In build | 78% | 67 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
@@ -86,7 +86,8 @@ and stable in real use).
 - [x] Box, and the volume of a shape
 - [x] Tessellation into `core::Mesh`, with face placement and orientation applied,
       and display (`display`): the mesh with the shape's B-rep edges, one
-      polyline per edge, indexed as the kernel numbers them
+      polyline per edge, indexed as the kernel numbers them, and the points
+      a click snaps to (ends, middles, circle centres and quadrants)
 - [x] Document model: objects with ids, on layers, edited through undo, and
       several edits as one undo step (`Edit::group`), rejected whole, and
       a new shape for an object in place (`Edit::replace_shape`)
