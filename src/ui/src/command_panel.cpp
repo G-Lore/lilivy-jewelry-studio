@@ -30,6 +30,7 @@
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
@@ -111,6 +112,9 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("layer new", {text("name")}, &CommandPanel::run_layer_new);
     add_command("layer current", {text("name")}, &CommandPanel::run_layer_current);
     add_command("zoom extents", {}, &CommandPanel::run_zoom_extents);
+    add_command("delete", {}, &CommandPanel::run_delete);
+    add_command("select all", {}, &CommandPanel::run_select_all);
+    add_command("select none", {}, &CommandPanel::run_select_none);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);
@@ -146,6 +150,12 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
             event->ignore();
             return true;
         }
+        // Esc with something typed clears the line; on an empty line it
+        // goes on to Edit > Select None.
+        if (key->keyCombination() == QKeyCombination(Qt::Key_Escape) && !input_->text().isEmpty()) {
+            event->accept();
+            return true;
+        }
         return false;
     }
     // The keypad modifier is how an arrow arrives on macOS, and from the
@@ -163,6 +173,14 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
             return true;
         case Qt::Key_Tab:
             return complete();
+        case Qt::Key_Escape:
+            if (input_->text().isEmpty()) {
+                return false;
+            }
+            input_->clear();
+            draft_.clear();
+            recalled_ = history_.size();
+            return true;
         default:
             return false;
     }
@@ -306,6 +324,35 @@ void CommandPanel::run_layer_current(const ParsedCommand& command) {
 void CommandPanel::run_zoom_extents(const ParsedCommand& /*command*/) {
     viewports_->zoom_extents();
     report(tr("Zoomed to the extents"));
+}
+
+void CommandPanel::run_delete(const ParsedCommand& /*command*/) {
+    const auto ids = document_->selection().ids();
+    if (ids.empty()) {
+        report(tr("Nothing is selected"));
+        return;
+    }
+    // Counted now: the push lets go of the deleted objects' ids.
+    const QString done =
+        ids.size() == 1 ? tr("Deleted 1 object") : tr("Deleted %1 objects").arg(ids.size());
+    std::vector<Edit> removals;
+    removals.reserve(ids.size());
+    for (const geometry::ObjectId id : ids) {
+        removals.push_back(Edit::remove_object(id));
+    }
+    // One edit, one undo step; an object on a locked layer refuses all of it.
+    push(Edit::group(std::move(removals)), done);
+}
+
+void CommandPanel::run_select_all(const ParsedCommand& /*command*/) {
+    document_->select_all();
+    const std::size_t count = document_->selection().ids().size();
+    report(count == 1 ? tr("1 object selected") : tr("%1 objects selected").arg(count));
+}
+
+void CommandPanel::run_select_none(const ParsedCommand& /*command*/) {
+    document_->select_none();
+    report(tr("Nothing is selected"));
 }
 
 void CommandPanel::push(Edit edit, const QString& done) {

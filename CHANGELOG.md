@@ -45,3 +45,11 @@ Headings within a section, in this order, omitting any that are empty:
   recall earlier commands. A mistake is marked with a caret under the place
   where it was found. Every change a command makes can be undone like any
   other, with `undo` or Ctrl+Z.
+- **Selecting and deleting objects.** Click an object in any viewport to
+  select it, or near one of its edges; Shift-click adds an object to the
+  selection, Ctrl-click takes one out, and a click on empty space or Esc
+  clears it. **Edit > Select All** (Ctrl+A) selects every object you can
+  see on an unlocked layer. Selected objects are drawn highlighted in every
+  view. Objects on hidden or locked layers cannot be selected. The `delete`
+  command removes the selected objects, all in one step that Ctrl+Z undoes;
+  `select all` and `select none` do what the menu does.

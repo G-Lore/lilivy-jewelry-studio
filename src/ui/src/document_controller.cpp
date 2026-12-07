@@ -3,12 +3,16 @@
 
 #include <QString>
 
+#include <algorithm>
+#include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 
 #include "lilivy/core/layer.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -52,13 +56,13 @@ bool DocumentController::push(geometry::Edit edit) {
         Q_EMIT this->rejected(describe(pushed.error()));
         return false;
     }
-    Q_EMIT changed();
+    document_changed();
     return true;
 }
 
 void DocumentController::undo() {
     if (document_.undo()) {
-        Q_EMIT changed();
+        document_changed();
     }
 }
 
@@ -67,8 +71,78 @@ void DocumentController::redo() {
     if (!redone) {
         Q_EMIT this->rejected(describe(redone.error()));
     } else if (*redone) {
-        Q_EMIT changed();
+        document_changed();
     }
+}
+
+void DocumentController::select(std::optional<geometry::ObjectId> picked, SelectMode mode) {
+    if (picked && !can_select(*picked)) {
+        picked.reset();
+    }
+    bool altered = false;
+    switch (mode) {
+        case SelectMode::Replace:
+            if (!picked) {
+                altered = selection_.clear();
+            } else if (selection_.ids().size() != 1 || !selection_.contains(*picked)) {
+                selection_.clear();
+                altered = selection_.add(*picked);
+            }
+            break;
+        case SelectMode::Add:
+            altered = picked && selection_.add(*picked);
+            break;
+        case SelectMode::Remove:
+            altered = picked && selection_.remove(*picked);
+            break;
+    }
+    if (altered) {
+        Q_EMIT selection_changed();
+    }
+}
+
+void DocumentController::select_all() {
+    bool altered = false;
+    for (const geometry::Object& object : document_.model().objects()) {
+        if (ui::selectable(object, document_.layers())) {
+            altered = selection_.add(object.id) || altered;
+        }
+    }
+    if (altered) {
+        Q_EMIT selection_changed();
+    }
+}
+
+void DocumentController::select_none() {
+    if (selection_.clear()) {
+        Q_EMIT selection_changed();
+    }
+}
+
+void DocumentController::set_selection(std::span<const geometry::ObjectId> ids) {
+    Selection wanted;
+    for (const geometry::ObjectId id : ids) {
+        if (can_select(id)) {
+            wanted.add(id);
+        }
+    }
+    if (!std::ranges::equal(wanted.ids(), selection_.ids())) {
+        selection_ = std::move(wanted);
+        Q_EMIT selection_changed();
+    }
+}
+
+void DocumentController::document_changed() {
+    const bool let_go = selection_.retain([this](geometry::ObjectId id) { return can_select(id); });
+    Q_EMIT changed();
+    if (let_go) {
+        Q_EMIT selection_changed();
+    }
+}
+
+bool DocumentController::can_select(geometry::ObjectId id) const noexcept {
+    const auto object = document_.model().object(id);
+    return object && ui::selectable(object->get(), document_.layers());
 }
 
 QString describe(const geometry::EditError& error) {

@@ -9,6 +9,7 @@
 #include <span>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/viewport.hpp"
 
@@ -61,6 +62,14 @@ ViewportGrid::ViewportGrid()
     for (const StandardView view : kViews) {
         connect(&viewport(view), &Viewport::double_clicked, this,
                 [this, view] { toggle_maximised(view); });
+        connect(&viewport(view), &Viewport::clicked, this, &ViewportGrid::clicked);
+        connect(&viewport(view), &Viewport::click_withdrawn, this, &ViewportGrid::click_withdrawn);
+    }
+}
+
+void ViewportGrid::set_highlighted(std::span<const geometry::ObjectId> ids) {
+    for (Viewport* view : viewports_) {
+        view->set_highlighted(ids);
     }
 }
 

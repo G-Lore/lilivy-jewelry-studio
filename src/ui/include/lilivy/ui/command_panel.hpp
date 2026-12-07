@@ -25,14 +25,16 @@ namespace lilivy::ui {
 ///
 /// Enter runs the line. Up and Down step through the lines entered before;
 /// Tab completes a command's name, or lists the names it could become;
-/// with nothing to complete, it moves the focus on as anywhere else. The
+/// with nothing to complete, it moves the focus on as anywhere else. Esc
+/// clears what is typed; on an empty line it is Edit > Select None. The
 /// Edit menu's undo and redo keys act on the document, not on the line.
 /// Every edit a command makes goes through the document's undo stack, like
 /// any other. An error is logged under the line, with a caret at its
 /// column.
 ///
 /// The commands: `box <x> <y> <z>`, `undo`, `redo`, `layer new <name>`,
-/// `layer current <name>` and `zoom extents`. A unique prefix of each word
+/// `layer current <name>`, `zoom extents`, `delete` (the selected objects,
+/// as one undo step), `select all` and `select none`. A unique prefix of each word
 /// will do (`z e`), and lengths are in millimetres, with an optional `mm`.
 class CommandPanel final : public QWidget {
     Q_OBJECT
@@ -63,6 +65,9 @@ private:
     void run_layer_new(const core::ParsedCommand& command);
     void run_layer_current(const core::ParsedCommand& command);
     void run_zoom_extents(const core::ParsedCommand& command);
+    void run_delete(const core::ParsedCommand& command);
+    void run_select_all(const core::ParsedCommand& command);
+    void run_select_none(const core::ParsedCommand& command);
 
     /// Pushes `edit`, then logs `done` or the reason it was refused.
     void push(geometry::Edit edit, const QString& done);
