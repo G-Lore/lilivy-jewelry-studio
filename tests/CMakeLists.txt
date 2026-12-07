@@ -16,6 +16,7 @@ add_executable(lilivy_core_tests
     core/command_line_test.cpp
     core/layer_test.cpp
     core/mesh_test.cpp
+    core/pick_test.cpp
     core/ring_size_test.cpp
     core/undo_stack_test.cpp
     core/wireframe_test.cpp)

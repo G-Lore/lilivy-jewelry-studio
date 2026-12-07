@@ -6,6 +6,7 @@
 
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/pick.hpp"
 #include "lilivy/core/vec.hpp"
 
 namespace lilivy::core {
@@ -49,6 +50,15 @@ public:
     /// wherever the camera has moved since.
     [[nodiscard]] Mat4 projection(float aspect) const noexcept;
 
+    /// The ray through the point at (`ndc_x`, `ndc_y`) in normalised device
+    /// coordinates (+x right, +y up, both in [−1, 1] across the view) of a
+    /// viewport `aspect` wide: what a click there looks along. It starts on
+    /// the near clip plane, so that it meets everything the view draws at
+    /// that point and nothing it clips: in front of the eye in perspective,
+    /// and behind it in an orthographic view whose scene reaches past the
+    /// eye. Its direction has unit length.
+    [[nodiscard]] Ray ray_at(float ndc_x, float ndc_y, float aspect) const noexcept;
+
     /// Turns the camera about the target, `dyaw` about +Z and `dpitch` up,
     /// keeping its distance. The pitch stops at ±`kMaxOrbitPitch`.
     void orbit(float dyaw, float dpitch) noexcept;
@@ -89,6 +99,8 @@ private:
     [[nodiscard]] Vec3 forward() const noexcept;
     [[nodiscard]] Vec3 right() const noexcept;
     [[nodiscard]] Vec3 up() const noexcept;
+    /// How far beyond the target, either way, the clip planes reach.
+    [[nodiscard]] float depth_reach() const noexcept;
 
     bool perspective_;
     Vec3 target_{.x = 0.0F, .y = 0.0F, .z = 0.0F};
