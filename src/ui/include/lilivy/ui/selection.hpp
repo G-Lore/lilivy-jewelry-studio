@@ -11,6 +11,7 @@
 #include <span>
 #include <vector>
 
+#include "lilivy/core/camera.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/pick.hpp"
@@ -68,8 +69,10 @@ enum class SelectMode : std::uint8_t {
 
 /// A click in a view, in the terms picking needs: the ray it looks along,
 /// and where it is on the screen of a view of that size, with the view's
-/// world-to-clip matrix, for measuring the distance to edges.
+/// world-to-clip matrix, for measuring the distance to edges; and which
+/// view it is, whose construction plane a point picked there lies on.
 struct PickRequest {
+    core::StandardView view = core::StandardView::Top;
     core::Ray ray{};
     core::Mat4 view_projection{};
     float width = 0.0F;

@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QByteArray>
+#include <QEvent>
 #include <QFile>
 #include <QLabel>
 #include <QMouseEvent>
@@ -10,6 +11,7 @@
 #include <QOpenGLFunctions>
 #include <QPoint>
 #include <QPointF>
+#include <QResizeEvent>
 #include <QString>
 #include <QSurfaceFormat>
 #include <QWheelEvent>
@@ -30,6 +32,7 @@
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/vec.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
@@ -68,6 +71,10 @@ constexpr float kWheelUnitsPerStep = 120.0F;
 
 /// Where the view's name sits, from the top-left corner, in pixels.
 constexpr int kLabelMargin = 6;
+
+/// The snap marker's side, in pixels, and how far its label sits from it.
+constexpr int kMarkerSide = 9;
+constexpr int kMarkerLabelOffset = 8;
 
 QString view_title(core::StandardView view) {
     switch (view) {
@@ -207,7 +214,9 @@ void merge_into(std::optional<core::Aabb>& into, const std::optional<core::Aabb>
 Viewport::Viewport(core::StandardView view)
     : view_{view},
       camera_{core::Camera::standard(view)},
-      label_{&make_child<QLabel>(*this, view_title(view))} {
+      label_{&make_child<QLabel>(*this, view_title(view))},
+      marker_{&make_child<QLabel>(*this)},
+      marker_label_{&make_child<QLabel>(*this)} {
     QSurfaceFormat format;
     format.setVersion(kGlMajorVersion, kGlMinorVersion);
     format.setProfile(QSurfaceFormat::CoreProfile);
@@ -217,6 +226,19 @@ Viewport::Viewport(core::StandardView view)
     label_->setAttribute(Qt::WA_TransparentForMouseEvents);
     label_->setStyleSheet(u"color: #d8d8d8;"_s);
     label_->move(kLabelMargin, kLabelMargin);
+
+    // Moves with no button held are what `hovered` reports.
+    setMouseTracking(true);
+    marker_->setObjectName(u"snap_marker"_s);
+    marker_->setFixedSize(kMarkerSide, kMarkerSide);
+    marker_->setStyleSheet(u"border: 2px solid #ffd000; background: transparent;"_s);
+    marker_label_->setObjectName(u"snap_label"_s);
+    marker_label_->setStyleSheet(
+        u"color: #ffd000; background: rgba(0, 0, 0, 140); padding: 1px 3px;"_s);
+    for (QLabel* part : {marker_, marker_label_}) {
+        part->setAttribute(Qt::WA_TransparentForMouseEvents);
+        part->hide();
+    }
 }
 
 Viewport::~Viewport() { release_gl(); }
@@ -379,7 +401,49 @@ void Viewport::set_overlay(std::span<const core::Polyline> lines) {
     update();
 }
 
+void Viewport::set_marker(const std::optional<core::Point3>& point, const QString& text) {
+    std::optional<QPoint> pixel;
+    if (point) {
+        // The camera the marker is placed with must be the one painted.
+        apply_pending_fit();
+        const core::Mat4 to_clip = camera_.projection(aspect()) * camera_.view();
+        const core::Vec3 at{.x = static_cast<float>(point->x),
+                            .y = static_cast<float>(point->y),
+                            .z = static_cast<float>(point->z)};
+        // Clip-space w: positive in front of the eye, and only there does
+        // the point land on the screen.
+        constexpr std::size_t kW = 3;
+        const float w = (to_clip.at(kW, 0) * at.x) + (to_clip.at(kW, 1) * at.y) +
+                        (to_clip.at(kW, 2) * at.z) + to_clip.at(kW, kW);
+        if (w > 0.0F) {
+            const core::Vec3 ndc = core::transform_point(to_clip, at);
+            const float half_width = static_cast<float>(width()) / 2;
+            const float half_height = static_cast<float>(height()) / 2;
+            pixel = QPoint(static_cast<int>(std::lround((ndc.x + 1.0F) * half_width)),
+                           static_cast<int>(std::lround((1.0F - ndc.y) * half_height)));
+        }
+    }
+    if (!pixel) {
+        marker_->hide();
+        marker_label_->hide();
+        return;
+    }
+    marker_->move(*pixel - QPoint(kMarkerSide / 2, kMarkerSide / 2));
+    marker_->show();
+    marker_->raise();
+    if (text.isEmpty()) {
+        marker_label_->hide();
+        return;
+    }
+    marker_label_->setText(text);
+    marker_label_->adjustSize();
+    marker_label_->move(*pixel + QPoint(kMarkerLabelOffset, kMarkerLabelOffset));
+    marker_label_->show();
+    marker_label_->raise();
+}
+
 void Viewport::zoom_extents() {
+    set_marker(std::nullopt, {});  // The fit moves what it marks.
     fit_pending_ = true;
     update();
 }
@@ -408,7 +472,8 @@ PickRequest Viewport::pick_request(QPointF position) noexcept {
     // Pixels to normalised device coordinates: +y up, where Qt's y grows down.
     const float ndc_x = (2.0F * x / width_px) - 1.0F;
     const float ndc_y = 1.0F - (2.0F * y / height_px);
-    return {.ray = camera_.ray_at(ndc_x, ndc_y, aspect()),
+    return {.view = view_,
+            .ray = camera_.ray_at(ndc_x, ndc_y, aspect()),
             .view_projection = camera_.projection(aspect()) * camera_.view(),
             .width = width_px,
             .height = height_px,
@@ -641,9 +706,13 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
 
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
     if (drag_ == Drag::None) {
+        if (event->buttons() == Qt::NoButton) {
+            Q_EMIT this->hovered(pick_request(event->position()));
+        }
         QOpenGLWidget::mouseMoveEvent(event);
         return;
     }
+    set_marker(std::nullopt, {});
     const QPoint position = event->position().toPoint();
     const QPoint delta = position - last_position_;
     last_position_ = position;
@@ -715,8 +784,19 @@ void Viewport::wheelEvent(QWheelEvent* event) {
         return;
     }
     camera_.zoom(std::pow(kZoomPerStep, steps));
+    set_marker(std::nullopt, {});
     event->accept();
     update();
+}
+
+void Viewport::leaveEvent(QEvent* event) {
+    Q_EMIT this->hover_left();
+    QOpenGLWidget::leaveEvent(event);
+}
+
+void Viewport::resizeEvent(QResizeEvent* event) {
+    set_marker(std::nullopt, {});  // The new size moves what it marks.
+    QOpenGLWidget::resizeEvent(event);
 }
 
 }  // namespace lilivy::ui

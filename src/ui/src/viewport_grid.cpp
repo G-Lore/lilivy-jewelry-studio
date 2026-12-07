@@ -2,6 +2,7 @@
 #include "lilivy/ui/viewport_grid.hpp"
 
 #include <QSplitter>
+#include <QString>
 
 #include <array>
 #include <cstddef>
@@ -9,6 +10,7 @@
 #include <span>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
@@ -65,6 +67,8 @@ ViewportGrid::ViewportGrid()
                 [this, view] { toggle_maximised(view); });
         connect(&viewport(view), &Viewport::clicked, this, &ViewportGrid::clicked);
         connect(&viewport(view), &Viewport::click_withdrawn, this, &ViewportGrid::click_withdrawn);
+        connect(&viewport(view), &Viewport::hovered, this, &ViewportGrid::hovered);
+        connect(&viewport(view), &Viewport::hover_left, this, &ViewportGrid::hover_left);
     }
 }
 
@@ -77,6 +81,19 @@ void ViewportGrid::set_highlighted(std::span<const geometry::ObjectId> ids) {
 void ViewportGrid::set_overlay(std::span<const core::Polyline> lines) {
     for (Viewport* view : viewports_) {
         view->set_overlay(lines);
+    }
+}
+
+void ViewportGrid::set_marker(StandardView view, const std::optional<core::Point3>& point,
+                              const QString& text) {
+    for (Viewport* each : viewports_) {
+        each->set_marker(each->view() == view ? point : std::nullopt, text);
+    }
+}
+
+void ViewportGrid::clear_marker() {
+    for (Viewport* each : viewports_) {
+        each->set_marker(std::nullopt, {});
     }
 }
 

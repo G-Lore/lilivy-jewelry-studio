@@ -6,6 +6,7 @@
 #include <QOpenGLWidget>
 #include <QPoint>
 #include <QPointF>
+#include <QString>
 
 #include <array>
 #include <cstddef>
@@ -23,6 +24,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/selection.hpp"
 
+class QEvent;
 class QLabel;
 class QMouseEvent;
 class QWheelEvent;
@@ -59,7 +61,9 @@ struct SceneItem {
 /// holds the scene only in GPU form. Qt sends the first click of a
 /// double-click before the double-click itself, so it emits `clicked` too;
 /// a double-click where the last click was then emits `click_withdrawn`,
-/// for whoever acted on that click to take it back.
+/// for whoever acted on that click to take it back. A move with no button
+/// held emits `hovered`, in the same terms as a click, and leaving the view
+/// `hover_left`; `set_marker` shows where a click there would put a point.
 ///
 /// The objects `set_highlighted` names are drawn highlighted: their faces
 /// mixed with the highlight colour, their edges in it. The lines
@@ -133,6 +137,14 @@ public:
     /// How many lines the overlay draws: those of two points or more.
     [[nodiscard]] std::size_t overlay_lines() const noexcept { return overlay_lines_; }
 
+    /// Marks `point` with a small square (object name `snap_marker`) and
+    /// `text` beside it (`snap_label`, left out when `text` is empty): where
+    /// a click would put a point, and what it would snap to. No point, or
+    /// one the view does not show (behind the eye), takes the marker away.
+    /// The marker is placed when it is set; a move of the camera, a fit
+    /// or a new size takes it away, until the next `hovered` sets it again.
+    void set_marker(const std::optional<core::Point3>& point, const QString& text);
+
     /// Fits the camera to the whole scene, at the next paint or click,
     /// when the view's size is known. An empty scene keeps the camera where
     /// it is.
@@ -157,6 +169,14 @@ Q_SIGNALS:
     /// The last `clicked` was the first click of a double-click.
     void click_withdrawn();
 
+    /// The mouse moved over the view with no button held, to where
+    /// `request` describes: for a command that waits for a point to show
+    /// where a click would put it.
+    void hovered(const lilivy::ui::PickRequest& request);
+
+    /// The mouse left the view.
+    void hover_left();
+
 protected:
     void initializeGL() override;
     void paintGL() override;
@@ -166,6 +186,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     /// An object's geometry in the form the GPU takes it: the mesh's
@@ -218,6 +240,9 @@ private:
     core::StandardView view_;
     core::Camera camera_;
     QLabel* label_;  // Owned by this widget, as its child.
+    // The snap marker and its label, children of this widget too.
+    QLabel* marker_;
+    QLabel* marker_label_;
 
     std::map<geometry::ObjectId, Item> items_;
     std::vector<geometry::ObjectId> order_;  // The ids of items_, in scene order.

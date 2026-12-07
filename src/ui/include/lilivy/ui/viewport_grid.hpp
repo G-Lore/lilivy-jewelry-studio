@@ -2,12 +2,14 @@
 #pragma once
 
 #include <QSplitter>
+#include <QString>
 
 #include <array>
 #include <optional>
 #include <span>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/selection.hpp"
@@ -40,6 +42,14 @@ public:
     /// Draws `lines` over the scene in every view (`Viewport::set_overlay`).
     void set_overlay(std::span<const core::Polyline> lines);
 
+    /// Marks `point` with `text` in `view` (`Viewport::set_marker`), and
+    /// takes the marker away from every other view.
+    void set_marker(core::StandardView view, const std::optional<core::Point3>& point,
+                    const QString& text);
+
+    /// Takes the marker away from every view.
+    void clear_marker();
+
     /// Fits every view to the scene (`Viewport::zoom_extents`).
     void zoom_extents();
 
@@ -61,6 +71,12 @@ Q_SIGNALS:
     /// The last click in a view was the first click of a double-click
     /// (`Viewport::click_withdrawn`).
     void click_withdrawn();
+
+    /// The mouse moved over a view with no button held (`Viewport::hovered`).
+    void hovered(const lilivy::ui::PickRequest& request);
+
+    /// The mouse left a view (`Viewport::hover_left`).
+    void hover_left();
 
 private:
     // Children of the grid, which owns them (Qt parent ownership).
