@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
@@ -98,10 +99,14 @@ struct SetCurrentLayer {
 /// One undoable edit of a document: the record `core::UndoStack` keeps.
 ///
 /// A closed set of records, one `std::variant`, rather than an interface:
-/// records are plain values, and `std::visit` makes every kind handled.
+/// records are plain values, and `std::visit` makes every kind handled. An
+/// edit holds one record, or the records of a group in order (`group`).
 ///
-/// `apply` checks before it changes anything, so a rejected edit leaves the
-/// state as it was; `revert` must only follow the `apply` that succeeded
+/// A rejected edit leaves the state as it was: each record checks before it
+/// changes anything, and a group takes back the records it had applied. The
+/// one trace a rejected group leaves is an id minted by an addition it took
+/// back, which stays spent, as after an undo: ids are never reused. `revert`
+/// must only follow the `apply` that succeeded
 /// last, on the state that apply left (the undo stack's order guarantees
 /// both). Rules the records keep, beyond the layer table's own:
 /// - an object cannot be added to, removed from, or moved onto or off a
@@ -125,6 +130,17 @@ public:
     [[nodiscard]] static Edit set_layer_locked(core::LayerId id, bool locked);
     [[nodiscard]] static Edit set_current_layer(core::LayerId id);
 
+    /// `parts` as one edit, one undo step: applied in order, reverted in
+    /// reverse. If one of them is rejected, those before it are reverted,
+    /// last first, and its error is the group's: a rejected group, like any
+    /// rejected edit, leaves the layers and objects as they were (its
+    /// additions' ids stay spent, as the class says). An empty group changes
+    /// nothing, but is an edit like any other: pushed, it takes a step of
+    /// the history and clears redo, so a caller with no parts should push
+    /// nothing. A group may hold groups, and is then the same edit as the
+    /// flat group of all their records.
+    [[nodiscard]] static Edit group(std::vector<Edit> parts);
+
     [[nodiscard]] std::expected<void, EditError> apply(DocumentState& state);
     void revert(DocumentState& state);
 
@@ -134,9 +150,12 @@ private:
                      edits::RenameLayer, edits::RemoveLayer, edits::SetLayerColour,
                      edits::SetLayerVisible, edits::SetLayerLocked, edits::SetCurrentLayer>;
 
-    explicit Edit(Record record) noexcept;
+    Edit() = default;
+    explicit Edit(Record record);
 
-    Record record_;
+    /// Applied in order, reverted in reverse. Flat, so that applying a
+    /// group of groups needs no recursion.
+    std::vector<Record> records_;
 };
 
 }  // namespace lilivy::geometry
