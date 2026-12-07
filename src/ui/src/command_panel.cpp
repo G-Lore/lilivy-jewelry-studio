@@ -71,9 +71,6 @@ using namespace Qt::StringLiterals;
 // What an echoed line starts with; a caret is indented past it.
 constexpr QStringView kPrompt = u"> ";
 
-// How closely an added shape's triangles and edges follow it.
-constexpr Millimetres kDeflection{0.01};
-
 ArgumentSpec length(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Length};
 }
@@ -894,7 +891,7 @@ void CommandPanel::finish_edge_prompt() {
     const Made made = rounds ? geometry::fillet(solid, prompt_->picked, prompt_->size)
                              : geometry::chamfer(solid, prompt_->picked, prompt_->size);
     auto edit = made.and_then([object](const geometry::Shape& shape) {
-        return Edit::replace_shape(object, shape, kDeflection);
+        return Edit::replace_shape(object, shape, kDisplayDeflection);
     });
     if (!edit) {
         // The command still waits, with its picks: one edge let go may be
@@ -961,7 +958,7 @@ void CommandPanel::replace_selection(
     }
     const geometry::Object& first = selected_object(ids.front());
     auto addition = shape.and_then([&first](const geometry::Shape& made) {
-        return Edit::add_object(first.name, first.layer, made, kDeflection);
+        return Edit::add_object(first.name, first.layer, made, kDisplayDeflection);
     });
     if (!addition) {
         report(QString::fromStdString(addition.error().message));
@@ -980,7 +977,8 @@ void CommandPanel::add_shape(const std::string& name,
                              const std::expected<geometry::Shape, geometry::GeometryError>& shape,
                              const QString& done) {
     auto edit = shape.and_then([this, &name](const geometry::Shape& made) {
-        return Edit::add_object(name, document_->document().layers().current(), made, kDeflection);
+        return Edit::add_object(name, document_->document().layers().current(), made,
+                                kDisplayDeflection);
     });
     if (!edit) {
         report(QString::fromStdString(edit.error().message));
@@ -996,7 +994,7 @@ void CommandPanel::add_shapes(const std::string& name, std::span<const Made> sha
     const core::LayerId layer = document_->document().layers().current();
     for (std::size_t index = 0; index < shapes.size(); ++index) {
         auto edit = shapes[index].and_then([&](const geometry::Shape& made) {
-            return Edit::add_object(name, layer, made, kDeflection);
+            return Edit::add_object(name, layer, made, kDisplayDeflection);
         });
         if (!edit) {
             // Of several, say which: the curve's place in the selection.

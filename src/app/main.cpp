@@ -26,11 +26,9 @@ using lilivy::core::Millimetres;
 constexpr int kInitialWidth = 1280;
 constexpr int kInitialHeight = 800;
 
-// The shape shown until the application can make its own: a 20 × 20 × 10 mm
-// box, triangulated to within 0.01 mm.
+// The shape shown until the application can make its own: a 20 × 20 × 10 mm box.
 constexpr Millimetres kBoxSide{20.0};
 constexpr Millimetres kBoxHeight{10.0};
-constexpr Millimetres kDeflection{0.01};
 
 /// The edit that adds the box to the current layer, or the kernel's reason
 /// for having none.
@@ -39,7 +37,7 @@ std::expected<lilivy::geometry::Edit, lilivy::geometry::GeometryError> add_box(
     return lilivy::geometry::make_box(kBoxSide, kBoxSide, kBoxHeight)
         .and_then([&document](const lilivy::geometry::Shape& shape) {
             return lilivy::geometry::Edit::add_object("Box", document.document().layers().current(),
-                                                      shape, kDeflection);
+                                                      shape, lilivy::ui::kDisplayDeflection);
         });
 }
 
