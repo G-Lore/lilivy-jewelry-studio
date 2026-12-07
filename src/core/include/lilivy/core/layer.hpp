@@ -80,6 +80,12 @@ public:
     /// is.
     [[nodiscard]] std::optional<LayerId> id_of(std::string_view name) const noexcept;
 
+    /// The id the next successful `add` gives. Ids are handed out in
+    /// increasing order and never twice, so the `n`th layer added from here
+    /// on gets the `n`th id from this one: what lets an edit that adds layers
+    /// and puts objects on them be built before it is applied.
+    [[nodiscard]] LayerId next_id() const noexcept { return LayerId{next_id_}; }
+
     /// Where `id` is in display order, or nothing if no layer has it.
     [[nodiscard]] std::optional<std::size_t> position(LayerId id) const noexcept;
 
