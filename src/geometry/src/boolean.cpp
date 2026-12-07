@@ -30,6 +30,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
+#include "topology.hpp"
 #include "valid.hpp"
 
 namespace lilivy::geometry {
@@ -38,15 +39,6 @@ namespace {
 
 using ShapeList = NCollection_List<TopoDS_Shape>;
 
-/// Whether `shape` is solids and nothing else: one solid at least, and no
-/// face, edge or vertex outside them.
-bool is_solids(const TopoDS_Shape& shape) {
-    return TopExp_Explorer{shape, TopAbs_SOLID}.More() &&
-           !TopExp_Explorer{shape, TopAbs_FACE, TopAbs_SOLID}.More() &&
-           !TopExp_Explorer{shape, TopAbs_EDGE, TopAbs_FACE}.More() &&
-           !TopExp_Explorer{shape, TopAbs_VERTEX, TopAbs_EDGE}.More();
-}
-
 /// Appends each of `shapes` to `list`, or refuses the first that is not
 /// solids only, naming it by its place among all the inputs of the
 /// operation, counted from 1: `first` is the place of `shapes[0]`.
@@ -54,7 +46,7 @@ std::expected<void, GeometryError> add_solids(std::span<const Shape> shapes, std
                                               ShapeList& list) {
     for (std::size_t index = 0; index < shapes.size(); ++index) {
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(shapes[index]);
-        if (!is_solids(occt)) {
+        if (!detail::is_solids(occt)) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
                                 std::format("input {} must be a solid", first + index));
         }
