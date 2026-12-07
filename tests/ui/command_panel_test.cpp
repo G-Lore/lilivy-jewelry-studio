@@ -2,16 +2,22 @@
 #include "lilivy/ui/command_panel.hpp"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QEvent>
+#include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QObject>
 #include <QPlainTextEdit>
 #include <QPoint>
+#include <QPointF>
 #include <QString>
 #include <QStringList>
 #include <QTest>
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -27,6 +33,7 @@
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
 #include "lilivy/core/wireframe.hpp"
@@ -78,6 +85,16 @@ QPoint pixel_of(const Viewport& view, float x, float y, float z) {
     return {
         static_cast<int>(std::lround((ndc.x + 1.0F) / 2.0F * static_cast<float>(view.width()))),
         static_cast<int>(std::lround((1.0F - ndc.y) / 2.0F * static_cast<float>(view.height())))};
+}
+
+// The centre of a circle object: its one Centre snap.
+core::Point3 centre_of(const geometry::Object& circle) {
+    const auto found =
+        std::ranges::find(circle.snaps, core::SnapKind::Centre, &core::SnapCandidate::kind);
+    if (found == circle.snaps.end()) {
+        qFatal("The object has no centre");
+    }
+    return found->point;
 }
 
 // A main window, shown and active, holding a 10 mm cube from the origin,
@@ -908,6 +925,195 @@ private Q_SLOTS:
         QVERIFY2(std::abs(target.x - 10.0F) < 0.01F && std::abs(target.y - 20.0F) < 0.01F,
                  qPrintable(u"target %1, %2"_s.arg(static_cast<double>(target.x))
                                 .arg(static_cast<double>(target.y))));
+    }
+
+    // `circle` with no arguments asks for its centre; a click three pixels
+    // from the cube's top corner in the Top view snaps to that corner (End),
+    // which the view marks under the cursor first. The radius is typed.
+    void circle_centre_snaps_to_a_corner() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        Viewport& top = scene.top();
+
+        type_line(panel, u"circle"_s);
+        QVERIFY(panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Centre point:"_s);
+        QCOMPARE(input_of(panel).placeholderText(), u"Centre point:"_s);
+
+        const QPoint near_corner = pixel_of(top, 10.0F, 10.0F, 10.0F) + QPoint(3, 2);
+        // Sent to the view, rather than with QTest::mouseMove, which moves
+        // the real cursor: on a scaled screen it lands between pixels.
+        QMouseEvent move(QEvent::MouseMove, QPointF(near_corner),
+                         top.mapToGlobal(QPointF(near_corner)), Qt::NoButton, Qt::NoButton,
+                         Qt::NoModifier);
+        QCoreApplication::sendEvent(&top, &move);
+        const auto* label = top.findChild<QLabel*>(u"snap_label"_s);
+        QVERIFY(label != nullptr);
+        QTRY_VERIFY(label->isVisible());
+        QCOMPARE(label->text(), u"End"_s);
+
+        QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, near_corner);
+        QVERIFY(panel.waiting());
+        QVERIFY2(log_of(panel).at(log_of(panel).size() - 2).endsWith(u"(End)"_s),
+                 qPrintable(log_of(panel).join(u'\n')));
+        QCOMPARE(log_of(panel).last(), u"Radius:"_s);
+        // A click gives only points.
+        scene.click(5, 5);
+        QCOMPARE(log_of(panel).last(), u"Type the radius: a click gives only points"_s);
+
+        type_line(panel, u"2"_s);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Added a circle of radius 2 mm"_s);
+        QVERIFY(!label->isVisible());
+        const core::Point3 centre = centre_of(scene.document.document().model().objects().back());
+        QVERIFY2(std::abs(centre.x - 10.0) < 1e-9 && std::abs(centre.y - 10.0) < 1e-9 &&
+                     std::abs(centre.z - 10.0) < 1e-9,
+                 qPrintable(u"%1, %2, %3"_s.arg(centre.x).arg(centre.y).arg(centre.z)));
+    }
+
+    // With End off, and Near and Mid too (seen from the top, the corner's
+    // upright edge is all one point, its middle included), a click
+    // on the corner puts the centre on the Top view's construction plane,
+    // under the cursor (within a pixel), at z 0.
+    void without_snaps_a_click_is_on_the_plane() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        core::SnapKindSet kinds = core::SnapKindSet::all();
+        kinds.set(core::SnapKind::End, false);
+        kinds.set(core::SnapKind::Near, false);
+        kinds.set(core::SnapKind::Mid, false);
+        panel.set_snap_kinds(kinds);
+
+        type_line(panel, u"circle"_s);
+        scene.click(10, 10);
+        QVERIFY2(!log_of(panel).at(log_of(panel).size() - 2).contains(u'('),
+                 qPrintable(log_of(panel).join(u'\n')));
+        type_line(panel, u"2"_s);
+        const core::Point3 centre = centre_of(scene.document.document().model().objects().back());
+        QVERIFY2(
+            std::abs(centre.x - 10.0) < 0.25 && std::abs(centre.y - 10.0) < 0.25 && centre.z == 0.0,
+            qPrintable(u"%1, %2, %3"_s.arg(centre.x).arg(centre.y).arg(centre.z)));
+    }
+
+    // A point typed while the command asks for it is taken as a click
+    // would be; a bad one is marked at its column and asked for again.
+    void typed_point_answers_the_prompt() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        type_line(panel, u"circle"_s);
+        type_line(panel, u"1,x"_s);
+        QCOMPARE(log_of(panel).at(log_of(panel).size() - 2), u"    ^"_s);
+        QVERIFY(panel.waiting());
+        type_line(panel, u"1,2,3"_s);
+        QCOMPARE(log_of(panel).last(), u"Radius:"_s);
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QCOMPARE(log_of(panel).last(), u"The radius has no default: type it, or Esc to cancel"_s);
+        type_line(panel, u"4"_s);
+        QVERIFY(!panel.waiting());
+        const core::Point3 centre = centre_of(scene.document.document().model().objects().back());
+        QCOMPARE(centre.x, 1.0);
+        QCOMPARE(centre.y, 2.0);
+        QCOMPARE(centre.z, 3.0);
+    }
+
+    // Esc cancels a command that waits for a point and pushes nothing: the
+    // redo the document had is still there.
+    void escape_pushes_nothing() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        type_line(panel, u"box 1 1 1"_s);
+        type_line(panel, u"undo"_s);
+        QVERIFY(scene.document.document().can_redo());
+        scene.document.set_selection(std::array{scene.cube});
+
+        type_line(panel, u"line"_s);
+        scene.click(10, 10);
+        QCOMPARE(log_of(panel).last(), u"To point:"_s);
+        QTest::keyClick(&input_of(panel), Qt::Key_Escape);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Cancelled"_s);
+        QCOMPARE(scene.document.document().model().objects().size(), 1U);
+        QVERIFY(scene.document.document().can_redo());
+        QCOMPARE(input_of(panel).placeholderText(), u"Type a command; Tab completes it"_s);
+    }
+
+    // A polyline asks for points until Enter, drawing the run so far; the
+    // first click of a double-click is taken back, and a click that gives
+    // a command its last argument runs it.
+    void polyline_takes_points_until_enter() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        Viewport& top = scene.top();
+
+        type_line(panel, u"polyline"_s);
+        QCOMPARE(log_of(panel).last(), u"Point:"_s);
+        scene.click(0, 0);
+        QCOMPARE(log_of(panel).last(), u"Next point; Enter to finish, Esc to cancel:"_s);
+        scene.click(10, 0);
+        QCOMPARE(top.overlay_lines(), 1U);
+        scene.click(10, 10);
+        QVERIFY(panel.withdraw_click());
+        QCOMPARE(log_of(panel).last(), u"Next point; Enter to finish, Esc to cancel:"_s);
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(top.overlay_lines(), 0U);
+        QCOMPARE(log_of(panel).last(), u"Added a polyline of 2 points"_s);
+
+        // The second point of a line runs it; a double-click there undoes
+        // the line, asks for the point again, and does not reach the
+        // selection.
+        const std::size_t before_line = scene.document.document().model().objects().size();
+        type_line(panel, u"line 20,0"_s);
+        QCOMPARE(log_of(panel).last(), u"To point:"_s);
+        scene.click(5, 5);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Added a line"_s);
+        QVERIFY(panel.withdraw_click());
+        QVERIFY(panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"To point:"_s);
+        QCOMPARE(scene.document.document().model().objects().size(), before_line);
+        scene.click(5, 5);
+        QCOMPARE(log_of(panel).last(), u"Added a line"_s);
+        QCOMPARE(scene.document.document().model().objects().size(), before_line + 1);
+        // Once the document has changed since, the click is no longer the
+        // last thing done: a late double-click undoes nothing.
+        scene.document.undo();
+        QVERIFY(!panel.withdraw_click());
+        QCOMPARE(scene.document.document().model().objects().size(), before_line);
+        QVERIFY(!panel.waiting());
+    }
+
+    // A click answers only a point that is a place: not a length, nor a
+    // direction. A refused click gives nothing a double-click could take
+    // back: the point an earlier click gave stays.
+    void clicks_answer_only_places() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+
+        type_line(panel, u"circle"_s);
+        scene.click(5, 5);
+        QCOMPARE(log_of(panel).last(), u"Radius:"_s);
+        scene.click(6, 6);
+        QCOMPARE(log_of(panel).last(), u"Type the radius: a click gives only points"_s);
+        QVERIFY(panel.withdraw_click());
+        QCOMPARE(log_of(panel).last(), u"Type the radius: a click gives only points"_s);
+        type_line(panel, u"2"_s);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Added a circle of radius 2 mm"_s);
+
+        type_line(panel, u"cylinder"_s);
+        scene.click(5, 5);
+        QCOMPARE(log_of(panel).last(), u"Axis direction:"_s);
+        scene.click(5, 5);
+        QCOMPARE(log_of(panel).last(),
+                 u"Type the axis direction: a click gives a place, not a direction"_s);
+        QVERIFY(panel.waiting());
     }
 };
 

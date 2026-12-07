@@ -10,9 +10,12 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -72,6 +75,27 @@ namespace lilivy::ui {
 /// which leave the document as it was. While a command waits, a typed
 /// line runs nothing, and the main window hands every click in a view to
 /// the panel (`take_click`) rather than to the selection.
+///
+/// A command typed without all its arguments asks for the rest, one at a
+/// time, by name ("Centre point:", "Radius:"), in the log and as the
+/// line's placeholder; the arguments typed are checked first. The answer
+/// is typed, one argument of its kind, its error marked at its column; or,
+/// for a point that is a place (not a direction or a vector, typed), it
+/// is a click in a view: on the construction plane of that
+/// view (`core::plane_for`), or snapped to the geometry of a shown object
+/// within `kSnapRadius` pixels of the cursor (`core::find_snap`), of the
+/// kinds `set_snap_kinds` turned on. While a point is asked for, the view
+/// under the cursor marks where a click would put it, with the kind's name
+/// when it snaps. A command whose last argument repeats (a polyline's
+/// points) asks for more until Enter on an empty line, and draws the run
+/// so far as the views' overlay; Enter on an empty line otherwise takes a
+/// default where the command has one (none has, yet), and else asks again.
+/// Esc cancels, and so does any change to the document or the selection;
+/// nothing is pushed until every argument is in. The first click of a
+/// double-click is taken back: if it ran the command, its edit is undone
+/// and the point asked for again. The fillet's wait for edges is the same
+/// state: one prompt at a time, and the same rules for clicks, Enter and
+/// Esc.
 class CommandPanel final : public QWidget {
     Q_OBJECT
 
@@ -79,19 +103,23 @@ public:
     /// `document` and `viewports` must outlive the panel.
     CommandPanel(DocumentController& document, ViewportGrid& viewports);
 
-    /// Whether a command waits for picks in the views.
+    /// Whether a command waits: for picks in the views, or for an argument.
     [[nodiscard]] bool waiting() const noexcept { return prompt_.has_value(); }
 
     /// Hands a click in a view to the command that waits, if one does:
     /// returns whether it took the click.
     bool take_click(const PickRequest& request);
 
-    /// The last click taken was the first of a double-click: takes back
-    /// what it did. Returns whether a command waits, and so took it.
+    /// The last click was the first of a double-click: takes back what it
+    /// did. Returns whether the panel took that click, and so this.
     bool withdraw_click();
 
     /// The edges picked so far, in the order they were first picked.
     [[nodiscard]] std::span<const geometry::EdgeId> picked_edges() const noexcept;
+
+    /// The snap kinds a click may snap to.
+    void set_snap_kinds(core::SnapKindSet kinds) noexcept { snap_kinds_ = kinds; }
+    [[nodiscard]] core::SnapKindSet snap_kinds() const noexcept { return snap_kinds_; }
 
 protected:
     /// Takes Up, Down and Tab from the input line, and leaves the undo and
@@ -113,6 +141,31 @@ private:
         std::vector<geometry::EdgeId> picked;
         /// `picked` before the last click, which a double-click puts back.
         std::vector<geometry::EdgeId> before_click;
+    };
+
+    /// A command waiting for its arguments: `command` holds those given so
+    /// far, `arguments` what the command takes.
+    struct ArgumentPrompt {
+        core::ParsedCommand command;
+        std::vector<core::ArgumentSpec> arguments;
+        /// How many arguments there were before the last click gave one,
+        /// which a double-click puts back.
+        std::optional<std::size_t> before_click;
+    };
+
+    using Prompt = std::variant<EdgePrompt, ArgumentPrompt>;
+
+    /// A command a click ran: the prompt before that click, and whether
+    /// the command changed the document (with one edit, to undo).
+    struct RunByClick {
+        ArgumentPrompt prompt;
+        bool changed_document;
+    };
+
+    /// A point a click gives, and what it snapped to, if anything.
+    struct ClickedPoint {
+        core::Point3 point{};
+        std::optional<core::SnapKind> snap;
     };
 
     void add_command(const std::string& name, std::vector<core::ArgumentSpec> arguments,
@@ -160,11 +213,36 @@ private:
     /// geometry refuses them, logs why and keeps waiting.
     void finish_edge_prompt();
     /// Ends the wait, changing nothing, and logs `why`.
-    void cancel_edge_prompt(const QString& why);
-    /// Ends the wait: no command waits, and no edge is drawn picked.
-    void end_edge_prompt();
-    /// Draws the picked edges over the scene.
-    void show_picked();
+    void cancel_prompt(const QString& why);
+    /// Ends the wait: no command waits, nothing is drawn picked, and no
+    /// view marks a point.
+    void end_prompt();
+    /// Draws what the command that waits has picked over the scene: the
+    /// edges picked, or the run of points given so far.
+    void show_overlay();
+
+    [[nodiscard]] EdgePrompt* edge_prompt() noexcept;
+    [[nodiscard]] ArgumentPrompt* argument_prompt() noexcept;
+
+    /// Runs `command` if it has every argument it takes, or starts asking
+    /// for the rest.
+    void run_or_ask(core::ParsedCommand command);
+    /// Asks for the next argument, or runs the command if it has them all
+    /// and its last does not repeat.
+    void ask_next();
+    /// Ends the wait and runs the command with the arguments given.
+    void run_prompted();
+    /// Takes `line`, typed while an argument is asked for, as its answer.
+    void answer(const QString& line);
+    /// The argument asked for next, if any: the next one the command
+    /// takes, or one more of a repeating last.
+    [[nodiscard]] std::optional<core::ArgumentSpec> next_argument();
+    /// Where a click described by `request` puts a point: snapped to a
+    /// shown object, or on its view's construction plane; none if it meets
+    /// neither.
+    [[nodiscard]] std::optional<ClickedPoint> clicked_point(const PickRequest& request) const;
+    /// Marks where a click would put a point, while one is asked for.
+    void hover(const PickRequest& request);
 
     /// The selected object `id`, which the model holds: the selection holds
     /// only objects of the model.
@@ -210,11 +288,15 @@ private:
     // Children of the panel, which owns them.
     QLineEdit* input_;
     QPlainTextEdit* log_;
-    std::vector<QString> history_;      // Lines entered, oldest first.
-    std::size_t recalled_ = 0;          // The history entry shown; its size if none.
-    QString draft_;                     // The line being typed, kept while recalling.
-    QString rejection_;                 // The last reason the document gave.
-    std::optional<EdgePrompt> prompt_;  // The command that waits, if one does.
+    std::vector<QString> history_;  // Lines entered, oldest first.
+    std::size_t recalled_ = 0;      // The history entry shown; its size if none.
+    QString draft_;                 // The line being typed, kept while recalling.
+    QString rejection_;             // The last reason the document gave.
+    std::optional<Prompt> prompt_;  // The command that waits, if one does.
+    /// What a double-click takes back if the last click the panel took gave
+    /// a command its last argument, and so ran it.
+    std::optional<RunByClick> ran_by_click_;
+    core::SnapKindSet snap_kinds_ = core::SnapKindSet::all();
 };
 
 }  // namespace lilivy::ui
