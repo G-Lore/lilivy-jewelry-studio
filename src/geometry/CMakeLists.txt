@@ -8,6 +8,7 @@ add_library(lilivy_geometry STATIC
     src/display.cpp
     src/edit.cpp
     src/model.cpp
+    src/primitives.cpp
     src/shape.cpp
     src/tessellate.cpp)
 add_library(lilivy::geometry ALIAS lilivy_geometry)
