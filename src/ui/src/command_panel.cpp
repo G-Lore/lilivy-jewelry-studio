@@ -18,8 +18,10 @@
 #include <QtLogging>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <string>
 #include <utility>
@@ -27,11 +29,16 @@
 #include <vector>
 
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
@@ -50,7 +57,7 @@ using namespace Qt::StringLiterals;
 // What an echoed line starts with; a caret is indented past it.
 constexpr QStringView kPrompt = u"> ";
 
-// How closely a box's triangles follow it: as for the application's first box.
+// How closely an added shape's triangles and edges follow it.
 constexpr Millimetres kDeflection{0.01};
 
 ArgumentSpec length(std::string name) {
@@ -59,6 +66,15 @@ ArgumentSpec length(std::string name) {
 
 ArgumentSpec text(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Text};
+}
+
+ArgumentSpec point(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Point};
+}
+
+/// One point or more: the last argument of a command.
+ArgumentSpec points(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Point, .repeats = true};
 }
 
 /// The argument at `index`, which the command's spec says is a `T`; one
@@ -79,6 +95,48 @@ Millimetres length_at(const ParsedCommand& command, std::size_t index) {
 std::string text_at(const ParsedCommand& command, std::size_t index) {
     return argument_at<std::string>(command, index);
 }
+
+core::Point3 point_at(const ParsedCommand& command, std::size_t index) {
+    return argument_at<core::Point3>(command, index);
+}
+
+/// A point argument read as a direction: an axis or a normal.
+core::Vector3 vector_at(const ParsedCommand& command, std::size_t index) {
+    const core::Point3 tip = point_at(command, index);
+    return core::Vector3{.x = tip.x, .y = tip.y, .z = tip.z};
+}
+
+/// The points of a polyline or a curve, typed as a run, and whether they
+/// close: a run of four or more points whose last is its first again is
+/// closed, and the repeated point dropped. (Three, the first again last,
+/// go out and back.)
+struct Run {
+    std::vector<core::Point3> points;
+    bool closed;
+};
+
+Run run_from(const ParsedCommand& command) {
+    Run run{.points = {}, .closed = false};
+    run.points.reserve(command.arguments.size());
+    for (std::size_t index = 0; index < command.arguments.size(); ++index) {
+        run.points.push_back(point_at(command, index));
+    }
+    constexpr std::size_t kLeastToClose = 4;
+    if (run.points.size() >= kLeastToClose) {
+        const core::Point3& first = run.points.front();
+        const core::Point3& last = run.points.back();
+        if (std::hypot(last.x - first.x, last.y - first.y, last.z - first.z) <
+            geometry::kModelingTolerance.value()) {
+            run.points.pop_back();
+            run.closed = true;
+        }
+    }
+    return run;
+}
+
+/// The normal of the plane a circle or a rectangle is drawn in: the Top
+/// view's, until construction planes come.
+constexpr core::Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
 
 /// Whether `key` is one of the Edit menu's undo or redo keys
 /// (MainWindow: the platform's, plus Ctrl+Y and Ctrl+Shift+Z).
@@ -115,6 +173,21 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("delete", {}, &CommandPanel::run_delete);
     add_command("select all", {}, &CommandPanel::run_select_all);
     add_command("select none", {}, &CommandPanel::run_select_none);
+    add_command("line", {point("from"), point("to")}, &CommandPanel::run_line);
+    add_command("polyline", {points("point")}, &CommandPanel::run_polyline);
+    add_command("circle", {point("centre"), length("radius")}, &CommandPanel::run_circle);
+    add_command("arc", {point("start"), point("through"), point("end")}, &CommandPanel::run_arc);
+    add_command("curve", {points("point")}, &CommandPanel::run_curve);
+    add_command("rectangle", {point("corner"), point("opposite")}, &CommandPanel::run_rectangle);
+    add_command("sphere", {point("centre"), length("radius")}, &CommandPanel::run_sphere);
+    add_command("cylinder", {point("base"), point("axis"), length("radius"), length("height")},
+                &CommandPanel::run_cylinder);
+    add_command("cone",
+                {point("base"), point("axis"), length("base radius"), length("top radius"),
+                 length("height")},
+                &CommandPanel::run_cone);
+    add_command("torus", {point("centre"), point("axis"), length("major"), length("minor")},
+                &CommandPanel::run_torus);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);
@@ -264,19 +337,11 @@ void CommandPanel::run_box(const ParsedCommand& command) {
     const Millimetres size_x = length_at(command, 0);
     const Millimetres size_y = length_at(command, 1);
     const Millimetres size_z = length_at(command, 2);
-    auto edit =
-        geometry::make_box(size_x, size_y, size_z).and_then([this](const geometry::Shape& shape) {
-            return Edit::add_object("Box", document_->document().layers().current(), shape,
-                                    kDeflection);
-        });
-    if (!edit) {
-        report(QString::fromStdString(edit.error().message));
-        return;
-    }
-    push(*std::move(edit), tr("Added a %1 × %2 × %3 mm box")
-                               .arg(size_x.value())
-                               .arg(size_y.value())
-                               .arg(size_z.value()));
+    add_shape("Box", geometry::make_box(size_x, size_y, size_z),
+              tr("Added a %1 × %2 × %3 mm box")
+                  .arg(size_x.value())
+                  .arg(size_y.value())
+                  .arg(size_z.value()));
 }
 
 void CommandPanel::run_undo(const ParsedCommand& /*command*/) {
@@ -353,6 +418,96 @@ void CommandPanel::run_select_all(const ParsedCommand& /*command*/) {
 void CommandPanel::run_select_none(const ParsedCommand& /*command*/) {
     document_->select_none();
     report(tr("Nothing is selected"));
+}
+
+void CommandPanel::run_line(const ParsedCommand& command) {
+    add_shape("Line", geometry::make_line(point_at(command, 0), point_at(command, 1)),
+              tr("Added a line"));
+}
+
+void CommandPanel::run_polyline(const ParsedCommand& command) {
+    const Run run = run_from(command);
+    add_shape("Polyline", geometry::make_polyline(run.points, run.closed),
+              run.closed ? tr("Added a closed polyline of %1 points").arg(run.points.size())
+                         : tr("Added a polyline of %1 points").arg(run.points.size()));
+}
+
+void CommandPanel::run_circle(const ParsedCommand& command) {
+    const Millimetres radius = length_at(command, 1);
+    add_shape("Circle", geometry::make_circle(point_at(command, 0), kUp, radius),
+              tr("Added a circle of radius %1 mm").arg(radius.value()));
+}
+
+void CommandPanel::run_arc(const ParsedCommand& command) {
+    add_shape("Arc",
+              geometry::make_arc(point_at(command, 0), point_at(command, 1), point_at(command, 2)),
+              tr("Added an arc"));
+}
+
+void CommandPanel::run_curve(const ParsedCommand& command) {
+    const Run run = run_from(command);
+    add_shape("Curve", geometry::make_interpolated_curve(run.points, run.closed),
+              run.closed ? tr("Added a closed curve through %1 points").arg(run.points.size())
+                         : tr("Added a curve through %1 points").arg(run.points.size()));
+}
+
+void CommandPanel::run_rectangle(const ParsedCommand& command) {
+    const core::Point3 corner = point_at(command, 0);
+    const core::Point3 opposite = point_at(command, 1);
+    add_shape("Rectangle", geometry::make_rectangle(corner, opposite),
+              tr("Added a %1 × %2 mm rectangle")
+                  .arg(std::abs(opposite.x - corner.x))
+                  .arg(std::abs(opposite.y - corner.y)));
+}
+
+void CommandPanel::run_sphere(const ParsedCommand& command) {
+    const Millimetres radius = length_at(command, 1);
+    add_shape("Sphere", geometry::make_sphere(point_at(command, 0), radius),
+              tr("Added a sphere of radius %1 mm").arg(radius.value()));
+}
+
+void CommandPanel::run_cylinder(const ParsedCommand& command) {
+    const Millimetres radius = length_at(command, 2);
+    const Millimetres height = length_at(command, 3);
+    add_shape("Cylinder",
+              geometry::make_cylinder(point_at(command, 0), vector_at(command, 1), radius, height),
+              tr("Added a cylinder of radius %1 mm and height %2 mm")
+                  .arg(radius.value())
+                  .arg(height.value()));
+}
+
+void CommandPanel::run_cone(const ParsedCommand& command) {
+    const Millimetres base_radius = length_at(command, 2);
+    const Millimetres top_radius = length_at(command, 3);
+    const Millimetres height = length_at(command, 4);
+    add_shape("Cone",
+              geometry::make_cone(point_at(command, 0), vector_at(command, 1), base_radius,
+                                  top_radius, height),
+              tr("Added a cone of radii %1 and %2 mm and height %3 mm")
+                  .arg(base_radius.value())
+                  .arg(top_radius.value())
+                  .arg(height.value()));
+}
+
+void CommandPanel::run_torus(const ParsedCommand& command) {
+    const Millimetres major = length_at(command, 2);
+    const Millimetres minor = length_at(command, 3);
+    add_shape("Torus",
+              geometry::make_torus(point_at(command, 0), vector_at(command, 1), major, minor),
+              tr("Added a torus of radii %1 and %2 mm").arg(major.value()).arg(minor.value()));
+}
+
+void CommandPanel::add_shape(const std::string& name,
+                             const std::expected<geometry::Shape, geometry::GeometryError>& shape,
+                             const QString& done) {
+    auto edit = shape.and_then([this, &name](const geometry::Shape& made) {
+        return Edit::add_object(name, document_->document().layers().current(), made, kDeflection);
+    });
+    if (!edit) {
+        report(QString::fromStdString(edit.error().message));
+        return;
+    }
+    push(*std::move(edit), done);
 }
 
 void CommandPanel::push(Edit edit, const QString& done) {

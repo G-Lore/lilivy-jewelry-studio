@@ -5,11 +5,14 @@
 #include <QWidget>
 
 #include <cstddef>
+#include <expected>
 #include <string>
 #include <vector>
 
 #include "lilivy/core/command_line.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -68,6 +71,22 @@ private:
     void run_delete(const core::ParsedCommand& command);
     void run_select_all(const core::ParsedCommand& command);
     void run_select_none(const core::ParsedCommand& command);
+    void run_line(const core::ParsedCommand& command);
+    void run_polyline(const core::ParsedCommand& command);
+    void run_circle(const core::ParsedCommand& command);
+    void run_arc(const core::ParsedCommand& command);
+    void run_curve(const core::ParsedCommand& command);
+    void run_rectangle(const core::ParsedCommand& command);
+    void run_sphere(const core::ParsedCommand& command);
+    void run_cylinder(const core::ParsedCommand& command);
+    void run_cone(const core::ParsedCommand& command);
+    void run_torus(const core::ParsedCommand& command);
+
+    /// Adds `shape`, named `name`, to the current layer and logs `done`; or
+    /// logs why the shape, or its addition, was refused.
+    void add_shape(const std::string& name,
+                   const std::expected<geometry::Shape, geometry::GeometryError>& shape,
+                   const QString& done);
 
     /// Pushes `edit`, then logs `done` or the reason it was refused.
     void push(geometry::Edit edit, const QString& done);

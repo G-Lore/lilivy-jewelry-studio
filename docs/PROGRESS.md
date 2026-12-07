@@ -24,7 +24,11 @@
 > and the viewports keep their state per object, reading only the objects
 > new to them or changed. A click in a view selects an object (Shift adds,
 > Ctrl removes, Esc clears), the views highlight the selection, and `delete`
-> removes it as one undo step.
+> removes it as one undo step. Typed commands make curves (`line`,
+> `polyline`, `circle`, `arc`, `curve`, `rectangle`) and the curved solids
+> (`sphere`, `cylinder`, `cone`, `torus`) from points typed as `x,y,z`, with
+> lengths and points checked against a modeling tolerance of one micrometre,
+> which is also the floor under every display deflection.
 
 ## How to read this
 
@@ -42,9 +46,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 50% | 79 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser done; gems, metals, settings rules to come |
-| geometry | In build | 25% | 36 | OpenCASCADE through vcpkg; a box, its volume, its tessellation and its edges for display; the document model and its undoable edits, grouped or one by one; the modeling core to come |
-| ui | In build | 65% | 44 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; the modeling tools to come |
+| core | In build | 50% | 85 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
+| geometry | In build | 35% | 63 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; sweeps, booleans, fillets and interchange to come |
+| ui | In build | 70% | 48 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -65,7 +69,8 @@ and stable in real use).
       nearest hit on a mesh (`pick_mesh`), and the distance on the screen to
       an edge (`screen_distance`)
 - [x] Command-line parser (`CommandRegistry`): tokens with their columns,
-      lengths in mm, commands matched by unique prefix
+      lengths in mm, points (`x,y,z`) and counts, a trailing run of points,
+      commands matched by unique prefix
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
 - [ ] Gem cuts with standard proportions and carat-weight estimate
 - [ ] Metal alloys with density and casting weight
@@ -80,7 +85,11 @@ and stable in real use).
       polyline per edge, indexed as the kernel numbers them
 - [x] Document model: objects with ids, on layers, edited through undo, and
       several edits as one undo step (`Edit::group`), rejected whole
-- [ ] Curves, sweeps and rail sweeps
+- [x] Curves: line, polyline, circle, arc, interpolated curve, rectangle
+- [x] Curved solids: sphere, cylinder, cone, torus; inputs checked against a
+      one-micrometre modeling tolerance, which also floors the display
+      deflection (ADR014)
+- [ ] Sweeps and rail sweeps
 - [ ] Booleans and fillets
 - [ ] STEP and STL import and export
 
@@ -97,6 +106,8 @@ and stable in real use).
 - [x] Layers panel, and Undo and Redo in the Edit menu
 - [x] Command line: `box`, `undo`, `redo`, `layer new`, `layer current` and
       `zoom extents`, with history, Tab completion and errors at their column
+- [x] Curve and solid commands: `line`, `polyline`, `circle`, `arc`, `curve`,
+      `rectangle`, `sphere`, `cylinder`, `cone`, `torus`, from typed points
 - [x] Selection: click to pick (Shift adds, Ctrl removes), Select All and
       Select None (Ctrl+A, Esc), highlighted in the views; `delete`, `select
       all` and `select none` commands
