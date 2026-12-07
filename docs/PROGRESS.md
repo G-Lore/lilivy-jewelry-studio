@@ -48,7 +48,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 50% | 85 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
 | geometry | In build | 45% | 78 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; booleans, fillets and interchange to come |
-| ui | In build | 70% | 48 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands; the other modeling tools to come |
+| ui | In build | 72% | 51 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps of the selected curves; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -112,6 +112,8 @@ and stable in real use).
 - [x] Selection: click to pick (Shift adds, Ctrl removes), Select All and
       Select None (Ctrl+A, Esc), highlighted in the views; `delete`, `select
       all` and `select none` commands
+- [x] Sweep commands on the selected curves, in pick order: `extrude`,
+      `revolve`, `sweep one`, `sweep two` and `loft`
 
 ## Milestones
 

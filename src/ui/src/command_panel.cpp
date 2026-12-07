@@ -23,12 +23,16 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <limits>
+#include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
@@ -38,6 +42,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/sweep.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
@@ -72,6 +77,10 @@ ArgumentSpec point(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Point};
 }
 
+ArgumentSpec count(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Count};
+}
+
 /// One point or more: the last argument of a command.
 ArgumentSpec points(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Point, .repeats = true};
@@ -98,6 +107,10 @@ std::string text_at(const ParsedCommand& command, std::size_t index) {
 
 core::Point3 point_at(const ParsedCommand& command, std::size_t index) {
     return argument_at<core::Point3>(command, index);
+}
+
+std::uint32_t count_at(const ParsedCommand& command, std::size_t index) {
+    return argument_at<std::uint32_t>(command, index);
 }
 
 /// A point argument read as a direction: an axis or a normal.
@@ -137,6 +150,17 @@ Run run_from(const ParsedCommand& command) {
 /// The normal of the plane a circle or a rectangle is drawn in: the Top
 /// view's, until construction planes come.
 constexpr core::Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
+
+/// No upper bound on how many objects a command takes.
+constexpr std::size_t kAny = std::numeric_limits<std::size_t>::max();
+
+/// Whether every one of `shapes` is a flat closed curve: what capping
+/// them into a solid needs.
+bool all_flat_closed(std::span<const geometry::Shape> shapes) {
+    return std::ranges::all_of(shapes, &geometry::is_flat_closed_curve);
+}
+
+using Made = std::expected<geometry::Shape, geometry::GeometryError>;
 
 /// Whether `key` is one of the Edit menu's undo or redo keys
 /// (MainWindow: the platform's, plus Ctrl+Y and Ctrl+Shift+Z).
@@ -188,6 +212,12 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                 &CommandPanel::run_cone);
     add_command("torus", {point("centre"), point("axis"), length("major"), length("minor")},
                 &CommandPanel::run_torus);
+    add_command("extrude", {point("vector")}, &CommandPanel::run_extrude);
+    add_command("revolve", {point("axis point"), point("axis"), count("degrees")},
+                &CommandPanel::run_revolve);
+    add_command("sweep one", {}, &CommandPanel::run_sweep_one);
+    add_command("sweep two", {}, &CommandPanel::run_sweep_two);
+    add_command("loft", {}, &CommandPanel::run_loft);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);
@@ -497,6 +527,99 @@ void CommandPanel::run_torus(const ParsedCommand& command) {
               tr("Added a torus of radii %1 and %2 mm").arg(major.value()).arg(minor.value()));
 }
 
+void CommandPanel::run_extrude(const ParsedCommand& command) {
+    const auto profiles = selected_shapes(1, kAny, tr("Select one curve or more to extrude"));
+    if (!profiles) {
+        return;
+    }
+    const core::Vector3 along = vector_at(command, 0);
+    std::vector<Made> made;
+    made.reserve(profiles->size());
+    for (const geometry::Shape& profile : *profiles) {
+        made.push_back(geometry::extrude(profile, along, geometry::is_flat_closed_curve(profile)));
+    }
+    add_shapes(
+        "Extrusion", made,
+        made.size() == 1 ? tr("Extruded 1 curve") : tr("Extruded %1 curves").arg(made.size()));
+}
+
+void CommandPanel::run_revolve(const ParsedCommand& command) {
+    const auto profiles = selected_shapes(1, kAny, tr("Select one curve or more to revolve"));
+    if (!profiles) {
+        return;
+    }
+    const core::Point3 axis_point = point_at(command, 0);
+    const core::Vector3 axis = vector_at(command, 1);
+    const std::uint32_t degrees = count_at(command, 2);
+    std::vector<Made> made;
+    made.reserve(profiles->size());
+    for (const geometry::Shape& profile : *profiles) {
+        made.push_back(geometry::revolve(profile, axis_point, axis, static_cast<double>(degrees),
+                                         geometry::is_flat_closed_curve(profile)));
+    }
+    add_shapes("Revolution", made,
+               made.size() == 1 ? tr("Revolved 1 curve %1°").arg(degrees)
+                                : tr("Revolved %1 curves %2°").arg(made.size()).arg(degrees));
+}
+
+void CommandPanel::run_sweep_one(const ParsedCommand& /*command*/) {
+    const auto picked =
+        selected_shapes(2, kAny, tr("Select the rail, then one profile or more, in that order"));
+    if (!picked) {
+        return;
+    }
+    const auto profiles = std::span{*picked}.subspan(1);
+    add_shape(
+        "Sweep", geometry::sweep1(picked->front(), profiles, all_flat_closed(profiles)),
+        tr("Swept %1 along the rail")
+            .arg(profiles.size() == 1 ? tr("1 profile") : tr("%1 profiles").arg(profiles.size())));
+}
+
+void CommandPanel::run_sweep_two(const ParsedCommand& /*command*/) {
+    const auto picked =
+        selected_shapes(3, 3, tr("Select the two rails, then one profile, in that order"));
+    if (!picked) {
+        return;
+    }
+    // Always a solid: the profile of a two-rail sweep is closed and flat,
+    // or refused.
+    add_shape("Sweep", geometry::sweep2(picked->at(0), picked->at(1), picked->at(2), true),
+              tr("Swept the profile along the two rails"));
+}
+
+void CommandPanel::run_loft(const ParsedCommand& /*command*/) {
+    const auto sections =
+        selected_shapes(2, kAny, tr("Select two sections or more, in the order to loft them"));
+    if (!sections) {
+        return;
+    }
+    add_shape("Loft", geometry::loft(*sections, all_flat_closed(*sections)),
+              tr("Lofted %1 sections").arg(sections->size()));
+}
+
+std::optional<std::vector<geometry::Shape>> CommandPanel::selected_shapes(std::size_t least,
+                                                                          std::size_t most,
+                                                                          const QString& wanted) {
+    const auto ids = document_->selection().ids();
+    if (ids.size() < least || ids.size() > most) {
+        report(ids.size() == 1 ? tr("%1: 1 object is selected").arg(wanted)
+                               : tr("%1: %2 objects are selected").arg(wanted).arg(ids.size()));
+        return std::nullopt;
+    }
+    std::vector<geometry::Shape> shapes;
+    shapes.reserve(ids.size());
+    for (const geometry::ObjectId id : ids) {
+        // The selection holds only objects of the model (DocumentController).
+        const auto object = document_->document().model().object(id);
+        if (!object) {
+            qFatal("A selected object is not in the model");
+            std::unreachable();  // qFatal does not return, which MSVC cannot see.
+        }
+        shapes.push_back(object->get().shape);
+    }
+    return shapes;
+}
+
 void CommandPanel::add_shape(const std::string& name,
                              const std::expected<geometry::Shape, geometry::GeometryError>& shape,
                              const QString& done) {
@@ -508,6 +631,27 @@ void CommandPanel::add_shape(const std::string& name,
         return;
     }
     push(*std::move(edit), done);
+}
+
+void CommandPanel::add_shapes(const std::string& name, std::span<const Made> shapes,
+                              const QString& done) {
+    std::vector<Edit> additions;
+    additions.reserve(shapes.size());
+    const core::LayerId layer = document_->document().layers().current();
+    for (std::size_t index = 0; index < shapes.size(); ++index) {
+        auto edit = shapes[index].and_then([&](const geometry::Shape& made) {
+            return Edit::add_object(name, layer, made, kDeflection);
+        });
+        if (!edit) {
+            // Of several, say which: the curve's place in the selection.
+            const QString reason = QString::fromStdString(edit.error().message);
+            report(shapes.size() == 1 ? reason : tr("Curve %1: %2").arg(index + 1).arg(reason));
+            return;
+        }
+        additions.push_back(*std::move(edit));
+    }
+    push(additions.size() == 1 ? std::move(additions.front()) : Edit::group(std::move(additions)),
+         done);
 }
 
 void CommandPanel::push(Edit edit, const QString& done) {
