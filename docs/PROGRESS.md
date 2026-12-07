@@ -22,7 +22,9 @@
 > Tab completion and errors marked at their column. M2, the modeling core,
 > has begun: each object carries its B-rep edges, which the viewports draw,
 > and the viewports keep their state per object, reading only the objects
-> new to them or changed.
+> new to them or changed. A click in a view selects an object (Shift adds,
+> Ctrl removes, Esc clears), the views highlight the selection, and `delete`
+> removes it as one undo step.
 
 ## How to read this
 
@@ -40,9 +42,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 45% | 64 | Ring sizes, the mesh and wireframe types, the viewport camera, layers, the undo stack and the command-line parser done; gems, metals, settings rules to come |
-| geometry | In build | 20% | 29 | OpenCASCADE through vcpkg; a box, its volume, its tessellation and its edges for display; the document model and its undoable edits; the modeling core to come |
-| ui | In build | 60% | 32 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo and the command line; the modeling tools to come |
+| core | In build | 50% | 79 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser done; gems, metals, settings rules to come |
+| geometry | In build | 25% | 36 | OpenCASCADE through vcpkg; a box, its volume, its tessellation and its edges for display; the document model and its undoable edits, grouped or one by one; the modeling core to come |
+| ui | In build | 65% | 44 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; the modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -59,6 +61,9 @@ and stable in real use).
 - [x] Layers (`LayerTable`): add, rename, remove, colour, show/hide, lock and
       the current layer, each rejection its own error
 - [x] Undo stack (`UndoStack`), generic over its edit records
+- [x] Picking: the ray through a point of a view (`Camera::ray_at`), its
+      nearest hit on a mesh (`pick_mesh`), and the distance on the screen to
+      an edge (`screen_distance`)
 - [x] Command-line parser (`CommandRegistry`): tokens with their columns,
       lengths in mm, commands matched by unique prefix
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
@@ -73,7 +78,8 @@ and stable in real use).
 - [x] Tessellation into `core::Mesh`, with face placement and orientation applied,
       and display (`display`): the mesh with the shape's B-rep edges, one
       polyline per edge, indexed as the kernel numbers them
-- [x] Document model: objects with ids, on layers, edited through undo
+- [x] Document model: objects with ids, on layers, edited through undo, and
+      several edits as one undo step (`Edit::group`), rejected whole
 - [ ] Curves, sweeps and rail sweeps
 - [ ] Booleans and fillets
 - [ ] STEP and STL import and export
@@ -91,6 +97,9 @@ and stable in real use).
 - [x] Layers panel, and Undo and Redo in the Edit menu
 - [x] Command line: `box`, `undo`, `redo`, `layer new`, `layer current` and
       `zoom extents`, with history, Tab completion and errors at their column
+- [x] Selection: click to pick (Shift adds, Ctrl removes), Select All and
+      Select None (Ctrl+A, Esc), highlighted in the views; `delete`, `select
+      all` and `select none` commands
 
 ## Milestones
 

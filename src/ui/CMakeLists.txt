@@ -10,6 +10,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/layers_panel.hpp
     include/lilivy/ui/main_window.hpp
     include/lilivy/ui/make_child.hpp
+    include/lilivy/ui/selection.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
     src/command_panel.cpp
@@ -17,6 +18,7 @@ add_library(lilivy_ui STATIC
     src/layer_colours.cpp
     src/layers_panel.cpp
     src/main_window.cpp
+    src/selection.cpp
     src/viewport.cpp
     src/viewport_grid.cpp)
 add_library(lilivy::ui ALIAS lilivy_ui)

@@ -5,6 +5,7 @@
 #include <QOpenGLFunctions_4_5_Core>
 #include <QOpenGLWidget>
 #include <QPoint>
+#include <QPointF>
 
 #include <array>
 #include <cstddef>
@@ -12,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <vector>
 
@@ -19,6 +21,7 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/selection.hpp"
 
 class QLabel;
 class QMouseEvent;
@@ -50,7 +53,16 @@ struct SceneItem {
 /// The mouse moves the camera. In the perspective view the middle button
 /// orbits, and Shift with it pans; in the orthographic views the middle
 /// button pans. The wheel zooms in every view. A double-click with the left
-/// button emits `double_clicked`.
+/// button emits `double_clicked`. A click with the left button, one the
+/// mouse moves less than Qt's drag distance before its release, emits
+/// `clicked`, with what picking needs: the view does not pick, since it
+/// holds the scene only in GPU form. Qt sends the first click of a
+/// double-click before the double-click itself, so it emits `clicked` too;
+/// a double-click where the last click was then emits `click_withdrawn`,
+/// for whoever acted on that click to take it back.
+///
+/// The objects `set_highlighted` names are drawn highlighted: their faces
+/// mixed with the highlight colour, their edges in it.
 ///
 /// The view keeps each object it draws under its id, in GPU form on the
 /// CPU and, once painted, as OpenGL objects, until the object changes or
@@ -100,8 +112,19 @@ public:
     /// How many objects the view holds: those of the last scene it drew.
     [[nodiscard]] std::size_t item_count() const noexcept { return order_.size(); }
 
-    /// Fits the camera to the whole scene, at the next paint, when the
-    /// view's size is known. An empty scene keeps the camera where it is.
+    /// Draws the objects `ids` names highlighted, and every other one not;
+    /// an id the scene does not hold is kept, for when it does. Nothing is
+    /// read or uploaded again: only the colours of the next paint change.
+    void set_highlighted(std::span<const geometry::ObjectId> ids);
+
+    /// Whether `id` is drawn highlighted when the scene holds it.
+    [[nodiscard]] bool highlighted(geometry::ObjectId id) const noexcept {
+        return highlighted_.contains(id);
+    }
+
+    /// Fits the camera to the whole scene, at the next paint or click,
+    /// when the view's size is known. An empty scene keeps the camera where
+    /// it is.
     void zoom_extents();
 
     [[nodiscard]] core::StandardView view() const noexcept { return view_; }
@@ -115,6 +138,13 @@ public:
 
 Q_SIGNALS:
     void double_clicked();
+
+    /// A click with the left button, as `request` describes it, with the
+    /// keyboard `modifiers` held at its release.
+    void clicked(const lilivy::ui::PickRequest& request, Qt::KeyboardModifiers modifiers);
+
+    /// The last `clicked` was the first click of a double-click.
+    void click_withdrawn();
 
 protected:
     void initializeGL() override;
@@ -166,6 +196,10 @@ private:
     static void release(QOpenGLFunctions_4_5_Core& gl, const Uploaded& uploaded);
 
     [[nodiscard]] float aspect() const noexcept;
+    /// Fits the camera, if `zoom_extents` asked for it, to the current size.
+    void apply_pending_fit() noexcept;
+    /// What a click at `position`, in the widget's pixels, picks along.
+    [[nodiscard]] PickRequest pick_request(QPointF position) noexcept;
     void upload_missing(QOpenGLFunctions_4_5_Core& gl);
     void release_retired(QOpenGLFunctions_4_5_Core& gl);
     void release_gl();
@@ -180,6 +214,7 @@ private:
     /// the next paint, when the context is current.
     std::vector<Uploaded> retired_;
     std::optional<core::Aabb> scene_bounds_;
+    std::set<geometry::ObjectId> highlighted_;
     std::uint64_t reads_ = 0;
     bool fit_pending_ = false;
 
@@ -193,6 +228,10 @@ private:
 
     Drag drag_ = Drag::None;
     QPoint last_position_;
+    /// Where the left button went down, while it is down.
+    std::optional<QPoint> left_pressed_at_;
+    /// Where the last click emitted was, until a double-click.
+    std::optional<QPoint> last_click_at_;
 };
 
 }  // namespace lilivy::ui

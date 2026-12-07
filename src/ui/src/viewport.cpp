@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/viewport.hpp"
 
+#include <QApplication>
 #include <QByteArray>
 #include <QFile>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
+#include <QPoint>
+#include <QPointF>
 #include <QString>
 #include <QSurfaceFormat>
 #include <QWheelEvent>
@@ -19,6 +22,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <utility>
 #include <vector>
@@ -29,6 +33,7 @@
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -42,6 +47,8 @@ constexpr int kDepthBits = 24;
 
 constexpr std::array<float, 3> kClearColour{0.19F, 0.20F, 0.22F};
 constexpr std::array<float, 3> kEdgeColour{0.06F, 0.06F, 0.07F};
+/// A selected object's edges, and what its faces are mixed with, half and half.
+constexpr std::array<float, 3> kHighlightColour{1.0F, 0.84F, 0.0F};
 
 /// The uniform locations the shaders fix (`layout(location = ...)`).
 constexpr GLint kModelViewLocation = 0;
@@ -180,6 +187,12 @@ core::Aabb merged(const core::Aabb& lhs, const core::Aabb& rhs) noexcept {
                     .z = std::max(lhs.max.z, rhs.max.z)}};
 }
 
+/// `colour` mixed half and half with the highlight colour.
+std::array<float, 3> highlighted_colour(const std::array<float, 3>& colour) noexcept {
+    return {(colour[0] + kHighlightColour[0]) / 2, (colour[1] + kHighlightColour[1]) / 2,
+            (colour[2] + kHighlightColour[2]) / 2};
+}
+
 /// `box` merged into `into`, either of which may be no box.
 void merge_into(std::optional<core::Aabb>& into, const std::optional<core::Aabb>& box) noexcept {
     if (box) {
@@ -312,6 +325,14 @@ void Viewport::set_scene(std::span<const SceneItem> items) {
     update();
 }
 
+void Viewport::set_highlighted(std::span<const geometry::ObjectId> ids) {
+    std::set<geometry::ObjectId> wanted(ids.begin(), ids.end());
+    if (wanted != highlighted_) {
+        highlighted_ = std::move(wanted);
+        update();
+    }
+}
+
 void Viewport::zoom_extents() {
     fit_pending_ = true;
     update();
@@ -319,6 +340,34 @@ void Viewport::zoom_extents() {
 
 float Viewport::aspect() const noexcept {
     return height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0F;
+}
+
+void Viewport::apply_pending_fit() noexcept {
+    if (fit_pending_) {
+        if (scene_bounds_) {
+            camera_.fit(*scene_bounds_, aspect());
+        }
+        fit_pending_ = false;
+    }
+}
+
+PickRequest Viewport::pick_request(QPointF position) noexcept {
+    // A click may come before the paint that would have fitted the camera:
+    // it must pick in the view the user asked for.
+    apply_pending_fit();
+    const auto width_px = static_cast<float>(std::max(width(), 1));
+    const auto height_px = static_cast<float>(std::max(height(), 1));
+    const auto x = static_cast<float>(position.x());
+    const auto y = static_cast<float>(position.y());
+    // Pixels to normalised device coordinates: +y up, where Qt's y grows down.
+    const float ndc_x = (2.0F * x / width_px) - 1.0F;
+    const float ndc_y = 1.0F - (2.0F * y / height_px);
+    return {.ray = camera_.ray_at(ndc_x, ndc_y, aspect()),
+            .view_projection = camera_.projection(aspect()) * camera_.view(),
+            .width = width_px,
+            .height = height_px,
+            .x = x,
+            .y = y};
 }
 
 void Viewport::initializeGL() {
@@ -347,6 +396,8 @@ void Viewport::initializeGL() {
 }
 
 void Viewport::paintGL() {
+    // Fitted here even when nothing is drawn: clicks pick in this camera.
+    apply_pending_fit();
     if (!renders_ || !gl_.has_value()) {
         // Plain background, through OpenGL 1.0 calls that any context has:
         // a framebuffer nobody clears holds whatever the driver left there.
@@ -358,12 +409,6 @@ void Viewport::paintGL() {
     QOpenGLFunctions_4_5_Core& gl = *gl_;
     release_retired(gl);
     upload_missing(gl);
-    if (fit_pending_) {
-        if (scene_bounds_) {
-            camera_.fit(*scene_bounds_, aspect());
-        }
-        fit_pending_ = false;
-    }
 
     gl.glClearColor(kClearColour.at(0), kClearColour.at(1), kClearColour.at(2), 1.0F);
     gl.glClear(GL_COLOR_BUFFER_BIT);
@@ -390,7 +435,9 @@ void Viewport::paintGL() {
         // upload_missing has just made every item's OpenGL objects.
         if (item.uploaded && item.uploaded->triangle_indices > 0) {
             const Uploaded& uploaded = *item.uploaded;
-            gl.glProgramUniform3fv(shaded_program_, kColourLocation, 1, item.colour.data());
+            const std::array<float, 3> colour =
+                highlighted_.contains(id) ? highlighted_colour(item.colour) : item.colour;
+            gl.glProgramUniform3fv(shaded_program_, kColourLocation, 1, colour.data());
             gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.triangle_buffer);
             gl.glBindVertexArray(uploaded.vertex_array);
             gl.glDrawElements(GL_TRIANGLES, uploaded.triangle_indices, GL_UNSIGNED_INT, nullptr);
@@ -398,14 +445,19 @@ void Viewport::paintGL() {
     }
     gl.glDisable(GL_POLYGON_OFFSET_FILL);
 
-    // The edges, as line strips apart by the restart index.
+    // The edges, as line strips apart by the restart index. A selected
+    // object's are drawn in the highlight colour, not wider: a forward-
+    // compatible core context, which Qt asks for, takes no line width
+    // above 1.
     gl.glUseProgram(edge_program_);
-    gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, kEdgeColour.data());
     gl.glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
     for (const geometry::ObjectId id : order_) {
         const Item& item = items_.at(id);
         if (item.uploaded && item.uploaded->edge_indices > 0) {
             const Uploaded& uploaded = *item.uploaded;
+            const std::array<float, 3>& colour =
+                highlighted_.contains(id) ? kHighlightColour : kEdgeColour;
+            gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, colour.data());
             gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
             gl.glBindVertexArray(uploaded.vertex_array);
             gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
@@ -510,6 +562,11 @@ void Viewport::release_gl() {
 }
 
 void Viewport::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton) {
+        left_pressed_at_ = event->position().toPoint();
+        event->accept();
+        return;
+    }
     if (event->button() != Qt::MiddleButton) {
         QOpenGLWidget::mousePressEvent(event);
         return;
@@ -551,6 +608,16 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && left_pressed_at_) {
+        const QPoint moved = event->position().toPoint() - *left_pressed_at_;
+        left_pressed_at_.reset();
+        event->accept();
+        if (moved.manhattanLength() < QApplication::startDragDistance()) {
+            last_click_at_ = event->position().toPoint();
+            Q_EMIT this->clicked(pick_request(event->position()), event->modifiers());
+        }
+        return;
+    }
     if (event->button() == Qt::MiddleButton && drag_ != Drag::None) {
         drag_ = Drag::None;
         event->accept();
@@ -564,7 +631,18 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
         QOpenGLWidget::mouseDoubleClickEvent(event);
         return;
     }
+    // Qt sends the first click of a double-click as a click, at the same
+    // place; the double-click takes it back.
+    const bool withdraws =
+        last_click_at_ && (event->position().toPoint() - *last_click_at_).manhattanLength() <
+                              QApplication::startDragDistance();
+    last_click_at_.reset();
+    // The release that ends the double-click is no click of its own.
+    left_pressed_at_.reset();
     event->accept();
+    if (withdraws) {
+        Q_EMIT click_withdrawn();
+    }
     Q_EMIT double_clicked();
 }
 

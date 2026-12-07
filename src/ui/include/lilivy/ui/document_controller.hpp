@@ -4,13 +4,25 @@
 #include <QObject>
 #include <QString>
 
+#include <optional>
+#include <span>
+
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
 
 /// The open document, for the widgets that show and edit it: every edit,
 /// undo and redo goes through here, which tells them with `changed`.
+///
+/// It also holds the selection, which is not part of the document and is
+/// not undone: it changes only through the calls below, which emit
+/// `selection_changed` when it does. It holds only selectable objects
+/// (`ui::selectable`): after every change to the document, an object that
+/// has left the model, or whose layer is now hidden or locked, is let go,
+/// before `changed` is emitted.
 ///
 /// A plain QObject, with no parent: create it before the widgets that hold
 /// a reference to it, so that it outlives them.
@@ -19,6 +31,22 @@ class DocumentController final : public QObject {
 
 public:
     [[nodiscard]] const geometry::Document& document() const noexcept { return document_; }
+    [[nodiscard]] const Selection& selection() const noexcept { return selection_; }
+
+    /// Changes the selection as a click that picked `picked` does in `mode`
+    /// (`SelectMode`). An object that is not selectable is not selected.
+    void select(std::optional<geometry::ObjectId> picked, SelectMode mode);
+
+    /// Adds every selectable object to the selection, in the model's order,
+    /// after those already selected.
+    void select_all();
+
+    /// Empties the selection.
+    void select_none();
+
+    /// Makes the selection `ids`, in their order, less any that is not
+    /// selectable: to put back a selection a click changed by mistake.
+    void set_selection(std::span<const geometry::ObjectId> ids);
 
     /// Pushes `edit` onto the document's undo stack. Emits `changed` if it
     /// was applied, `rejected` with the reason if not; returns which.
@@ -38,8 +66,17 @@ Q_SIGNALS:
     /// An edit was refused; `reason` is for a person to read.
     void rejected(const QString& reason);
 
+    /// The selection changed.
+    void selection_changed();
+
 private:
+    /// After a change to the document: lets go of what can no longer be
+    /// selected, emits `changed`, then `selection_changed` if it let go.
+    void document_changed();
+    [[nodiscard]] bool can_select(geometry::ObjectId id) const noexcept;
+
     geometry::Document document_;
+    Selection selection_;
 };
 
 /// Why an edit was refused, in words for the user.

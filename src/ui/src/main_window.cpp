@@ -26,6 +26,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -108,6 +109,15 @@ MainWindow::MainWindow(DocumentController& document)
     redo_->setShortcuts(redo_keys());
     connect(undo_, &QAction::triggered, document_, &DocumentController::undo);
     connect(redo_, &QAction::triggered, document_, &DocumentController::redo);
+    edit->addSeparator();
+    QAction* select_all = edit->addAction(tr("Select &All"));
+    select_all->setObjectName(u"select_all"_s);
+    select_all->setShortcuts(QKeySequence::SelectAll);
+    QAction* select_none = edit->addAction(tr("Select &None"));
+    select_none->setObjectName(u"select_none"_s);
+    select_none->setShortcut(QKeySequence(Qt::Key_Escape));
+    connect(select_all, &QAction::triggered, document_, &DocumentController::select_all);
+    connect(select_none, &QAction::triggered, document_, &DocumentController::select_none);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
     view->setObjectName(u"view"_s);
@@ -116,6 +126,20 @@ MainWindow::MainWindow(DocumentController& document)
     add_toggle(*view, *command_);
 
     connect(document_, &DocumentController::changed, this, &MainWindow::document_changed);
+    connect(document_, &DocumentController::selection_changed, this,
+            [this] { grid_->set_highlighted(document_->selection().ids()); });
+    connect(grid_, &ViewportGrid::clicked, this,
+            [this](const PickRequest& request, Qt::KeyboardModifiers modifiers) {
+                const auto ids = document_->selection().ids();
+                before_click_.assign(ids.begin(), ids.end());
+                const geometry::Document& current = document_->document();
+                document_->select(pick(current.model(), current.layers(), request),
+                                  select_mode(modifiers));
+            });
+    // The first click of a double-click has changed the selection by then;
+    // a double-click maximises or restores a view, and selects nothing.
+    connect(grid_, &ViewportGrid::click_withdrawn, this,
+            [this] { document_->set_selection(before_click_); });
     connect(document_, &DocumentController::rejected, this, [this](const QString& reason) {
         statusBar()->showMessage(reason, kMessageMilliseconds);
     });

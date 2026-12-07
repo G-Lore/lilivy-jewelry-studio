@@ -76,9 +76,10 @@ them: an object of the document, on a layer, added through the undo stack.
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
   with the Layers, Properties and Command docks (Properties a placeholder)
-  and an Edit menu with Undo and Redo; `DocumentController`, which holds the
-  `geometry::Document`, takes every edit, undo and redo, and signals each
-  change; `LayersPanel`, the Layers dock's table, whose every edit is a
+  and an Edit menu with Undo, Redo, Select All and Select None;
+  `DocumentController`, which holds the `geometry::Document`, takes every
+  edit, undo and redo, and signals each change, and holds the `Selection`;
+  `LayersPanel`, the Layers dock's table, whose every edit is a
   `geometry::Edit`; `CommandPanel`, the Command dock's line and log, which
   runs each parsed command through the same controller; `ViewportGrid`, the
   central area, with the Top, Front, Right and Perspective views in a
@@ -98,7 +99,24 @@ them: an object of the document, on a layer, added through the undo stack.
   form the GPU takes, and uploaded into each new context. Its OpenGL objects
   are deleted at the next paint after the object goes (a view hidden behind
   a maximised one keeps them until it is shown again), when the context goes,
-  or with the widget.
+  or with the widget. It draws the objects `set_highlighted` names in the
+  highlight colour, without reading or uploading anything again.
+- **Picking and the selection:** a left click in a view emits `clicked` with
+  a `PickRequest` (the camera's ray through the cursor, and the cursor on the
+  screen); the main window hands it to `ui::pick`, which runs `core`'s
+  arithmetic over the model's meshes and edges, and the result changes the
+  controller's `Selection` (plain click replaces, Shift adds, Ctrl removes).
+  It picks only what the view shows: the ray starts on the near clip plane,
+  an edge counts only beyond it, and a locked object, drawn but not
+  selectable, hides what is behind it. A double-click, whose first click Qt
+  sends as a click, takes that click's change to the selection back.
+  Picking lives in `ui` with its maths in `core`: it needs no kernel call,
+  and the view holds the scene only in GPU form. The selection is an ordered
+  list of object ids, kept in pick order, and **a command takes its input
+  objects from the selection, in pick order**. It is not part of the
+  document and is not undone; it holds only objects that can be picked, so
+  after every change to the document it lets go of an object that has left
+  the model or whose layer is hidden or locked.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
@@ -141,7 +159,13 @@ the model, or returns why not → the controller emits `changed` (or
 the model's `visible_items` as `SceneItem`s, which refer to the model's
 meshes and edges rather than copy them, and each viewport reads only the
 objects that are new or changed; the Layers panel re-reads the table. Undo
-and redo take the same path from the stack onward.
+and redo take the same path from the stack onward. A command that changes
+several objects, `delete` among them, pushes them as one `Edit::group`.
+
+The model is edited directly, with no feature history (ADR013): an
+operation makes new shapes from the shapes it is given, a sub-shape id is
+valid only for the shape value it was read from, and undo is the only way
+back.
 
 ## Why it is shaped this way
 

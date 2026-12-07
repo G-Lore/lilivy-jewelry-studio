@@ -8,6 +8,8 @@
 #include <span>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 
 namespace lilivy::ui {
@@ -31,6 +33,9 @@ public:
     /// Gives every view `items` to draw (`Viewport::set_scene`).
     void set_scene(std::span<const SceneItem> items);
 
+    /// Highlights `ids` in every view (`Viewport::set_highlighted`).
+    void set_highlighted(std::span<const geometry::ObjectId> ids);
+
     /// Fits every view to the scene (`Viewport::zoom_extents`).
     void zoom_extents();
 
@@ -44,6 +49,14 @@ public:
 
     /// Maximises `view`, or restores the grid if `view` is the one maximised.
     void toggle_maximised(core::StandardView view);
+
+Q_SIGNALS:
+    /// A click in any of the views (`Viewport::clicked`).
+    void clicked(const lilivy::ui::PickRequest& request, Qt::KeyboardModifiers modifiers);
+
+    /// The last click in a view was the first click of a double-click
+    /// (`Viewport::click_withdrawn`).
+    void click_withdrawn();
 
 private:
     // Children of the grid, which owns them (Qt parent ownership).
