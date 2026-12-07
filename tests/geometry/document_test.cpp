@@ -269,5 +269,139 @@ TEST(Document, EveryEditRoundTrips) {
     EXPECT_EQ(document.redo(), false);
 }
 
+std::vector<Edit> edits_of(Edit first, Edit second, Edit third) {
+    std::vector<Edit> edits;
+    edits.push_back(std::move(first));
+    edits.push_back(std::move(second));
+    edits.push_back(std::move(third));
+    return edits;
+}
+
+// A group applies its edits in order, as one step of the history.
+TEST(DocumentGroup, AppliesEveryEditAsOneStep) {
+    Document document;
+    ASSERT_TRUE(document.push(Edit::group(edits_of(Edit::add_layer("Stones", kRed),
+                                                   add_box("Gold", LayerTable::kDefaultLayer),
+                                                   add_box("Silver", LayerTable::kDefaultLayer)))));
+    EXPECT_EQ(document.layers().layers().size(), 2U);
+    ASSERT_EQ(document.model().objects().size(), 2U);
+    EXPECT_EQ(document.model().objects()[0].name, "Gold");
+    EXPECT_EQ(document.model().objects()[1].name, "Silver");
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_FALSE(document.can_undo());
+}
+
+// A group whose third edit is rejected takes back the two before it: the
+// document is as it was, the history too, and the error is the third's.
+TEST(DocumentGroup, RejectionLeavesTheStateAsItWas) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Gold", LayerTable::kDefaultLayer)));
+    const Snapshot before = snapshot(document);
+
+    EXPECT_EQ(document.push(Edit::group(edits_of(Edit::add_layer("Stones", kRed),
+                                                 add_box("Silver", LayerTable::kDefaultLayer),
+                                                 Edit::remove_object(ObjectId{99})))),
+              std::unexpected(EditError{ModelError::NoSuchObject}));
+    EXPECT_EQ(snapshot(document), before);
+    ASSERT_TRUE(document.undo());
+    EXPECT_TRUE(document.model().objects().empty());
+    EXPECT_FALSE(document.can_undo());
+}
+
+// Undo reverts a whole group, and redo applies it again under the same ids.
+TEST(DocumentGroup, UndoAndRedoTheWholeGroup) {
+    Document document;
+    const Snapshot empty = snapshot(document);
+    ASSERT_TRUE(document.push(Edit::group(
+        edits_of(Edit::add_layer("Stones", kRed), add_box("Gold", LayerTable::kDefaultLayer),
+                 Edit::set_layer_colour(LayerTable::kDefaultLayer, kBlue)))));
+    const Snapshot done = snapshot(document);
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(snapshot(document), empty);
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(snapshot(document), done);
+}
+
+// Removing several objects as one group, in any order, and undoing it puts
+// every object back where it was.
+TEST(DocumentGroup, UndoOfRemovalsRestoresTheOrder) {
+    Document document;
+    for (const char* name : {"A", "B", "C"}) {
+        ASSERT_TRUE(document.push(add_box(name, LayerTable::kDefaultLayer)));
+    }
+    const Snapshot all = snapshot(document);
+    const ObjectId a = document.model().objects()[0].id;
+    const ObjectId c = document.model().objects()[2].id;
+    std::vector<Edit> removals;
+    removals.push_back(Edit::remove_object(c));
+    removals.push_back(Edit::remove_object(a));
+    ASSERT_TRUE(document.push(Edit::group(std::move(removals))));
+    ASSERT_EQ(document.model().objects().size(), 1U);
+    EXPECT_EQ(document.model().objects()[0].name, "B");
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(snapshot(document), all);
+}
+
+// A removal of an object on a locked layer rejects the whole group: the
+// other object stays too.
+TEST(DocumentGroup, LockedObjectRejectsTheWholeRemoval) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Gold", LayerTable::kDefaultLayer)));
+    ASSERT_TRUE(document.push(add_box("Ruby", stones)));
+    ASSERT_TRUE(document.push(Edit::set_layer_locked(stones, true)));
+    const Snapshot before = snapshot(document);
+    std::vector<Edit> removals;
+    removals.push_back(Edit::remove_object(document.model().objects()[0].id));
+    removals.push_back(Edit::remove_object(document.model().objects()[1].id));
+
+    EXPECT_EQ(document.push(Edit::group(std::move(removals))),
+              std::unexpected(EditError{ModelError::LayerLocked}));
+    EXPECT_EQ(snapshot(document), before);
+}
+
+// Groups nest: an inner group is one edit of the outer, applied, rejected
+// and reverted whole.
+TEST(DocumentGroup, GroupsNest) {
+    Document document;
+    const Snapshot empty = snapshot(document);
+    std::vector<Edit> inner;
+    inner.push_back(add_box("Gold", LayerTable::kDefaultLayer));
+    inner.push_back(Edit::add_layer("Stones", kRed));
+    ASSERT_TRUE(document.push(
+        Edit::group(edits_of(Edit::group(std::move(inner)),
+                             add_box("Silver", LayerTable::kDefaultLayer), Edit::group({})))));
+    EXPECT_EQ(document.model().objects().size(), 2U);
+    EXPECT_EQ(document.layers().layers().size(), 2U);
+    const Snapshot done = snapshot(document);
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(snapshot(document), empty);
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(snapshot(document), done);
+
+    // A rejection after a nested group takes the nested group back too.
+    std::vector<Edit> nested;
+    nested.push_back(add_box("Copper", LayerTable::kDefaultLayer));
+    EXPECT_EQ(document.push(Edit::group(edits_of(Edit::group(std::move(nested)),
+                                                 Edit::add_layer("Metals", kBlue),
+                                                 Edit::remove_object(ObjectId{99})))),
+              std::unexpected(EditError{ModelError::NoSuchObject}));
+    EXPECT_EQ(snapshot(document), done);
+}
+
+// An empty group is a valid edit that changes nothing.
+TEST(DocumentGroup, EmptyGroupDoesNothing) {
+    Document document;
+    const Snapshot empty = snapshot(document);
+    ASSERT_TRUE(document.push(Edit::group({})));
+    EXPECT_EQ(snapshot(document), empty);
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(snapshot(document), empty);
+}
+
 }  // namespace
 }  // namespace lilivy::geometry

@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <expected>
 #include <iterator>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -263,7 +264,7 @@ void revert_record(const edits::SetCurrentLayer& record, DocumentState& state) {
 
 }  // namespace
 
-Edit::Edit(Record record) noexcept : record_{std::move(record)} {}
+Edit::Edit(Record record) { records_.push_back(std::move(record)); }
 
 std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::LayerId layer,
                                                     const Shape& shape,
@@ -316,12 +317,37 @@ Edit Edit::set_current_layer(core::LayerId id) {
     return Edit{edits::SetCurrentLayer{.id = id, .previous = std::nullopt}};
 }
 
+Edit Edit::group(std::vector<Edit> parts) {
+    // The records of every part, in order: a group of groups is the same
+    // edit as one flat group, and applying it needs no recursion.
+    Edit grouped;
+    for (Edit& part : parts) {
+        std::ranges::move(part.records_, std::back_inserter(grouped.records_));
+    }
+    return grouped;
+}
+
 std::expected<void, EditError> Edit::apply(DocumentState& state) {
-    return std::visit([&state](auto& record) { return apply_record(record, state); }, record_);
+    for (auto applying = records_.begin(); applying != records_.end(); ++applying) {
+        auto applied =
+            std::visit([&state](auto& record) { return apply_record(record, state); }, *applying);
+        if (!applied) {
+            // Each record before this one was applied: take them back, last
+            // first, so that each revert finds the state its apply left.
+            for (auto reverting = std::make_reverse_iterator(applying);
+                 reverting != records_.rend(); ++reverting) {
+                std::visit([&state](auto& record) { revert_record(record, state); }, *reverting);
+            }
+            return applied;
+        }
+    }
+    return {};
 }
 
 void Edit::revert(DocumentState& state) {
-    std::visit([&state](auto& record) { revert_record(record, state); }, record_);
+    for (auto& reverting : std::ranges::reverse_view(records_)) {
+        std::visit([&state](auto& record) { revert_record(record, state); }, reverting);
+    }
 }
 
 }  // namespace lilivy::geometry

@@ -52,7 +52,8 @@ them: an object of the document, on a layer, added through the undo stack.
   kernel's edge map numbers them; and the document: `Model` (the objects,
   each a shape on a layer with the mesh and edges `display` made when it was
   added, and a revision that counts changes to them), `Edit` (the edit
-  records, a closed `std::variant`, each applying and reverting itself) and
+  records, a closed `std::variant`, each applying and reverting itself;
+  `Edit::group` makes several one, rejected whole and undone whole) and
   `Document` (the layers, the model and their `core::UndoStack`). The model
   and the layers are read-only from outside the document: every change is an
   `Edit` pushed onto the stack, so every change can be undone.
