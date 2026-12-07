@@ -21,9 +21,12 @@ Rules marked **[tool]** are enforced automatically in CI and block merges.
 5. Qt objects that use parent ownership are the only exception to rule 1, and
    only in the UI layer, through one function: `ui::make_child<T>(parent,
    args...)` (`lilivy/ui/make_child.hpp`). It takes the parent by reference,
-   so a child without an owner cannot be written, refuses at compile time a
-   widget under a non-widget parent, and holds the codebase's only
-   `NOLINT(cppcoreguidelines-owning-memory)`: a bare `new` anywhere else under
+   so a child without an owner cannot be written, and refuses at compile time a
+   widget under a non-widget parent. It holds one of the codebase's two
+   `NOLINT(cppcoreguidelines-owning-memory)`; the other is the geometry layer's
+   `detail::make_handle<T>(args...)` (`src/geometry/src/make_handle.hpp`),
+   which hands a new OpenCASCADE object straight to the reference-counted
+   handle that owns it, as `std::make_shared` does. A bare `new` anywhere else under
    `src/` fails clang-tidy (`scripts/lint.sh` lints `src/` only; tests use the
    same function by convention). A widget that a library reparents on its own, such as a
    KDDockWidgets dock (parented to whichever window shows it, and to nothing
