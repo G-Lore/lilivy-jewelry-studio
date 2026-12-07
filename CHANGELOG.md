@@ -103,3 +103,13 @@ Headings within a section, in this order, omitting any that are empty:
   edges stay picked, so you can let one go and try again. Of two edges
   that line up on the screen, a click picks the one nearer you, and never
   one hidden behind a face.
+- **STEP and STL files.** **File > Import** reads a STEP file (`.step`,
+  `.stp`) or an STL file (`.stl`) into the document, in one step that
+  Ctrl+Z undoes. A STEP file's objects keep their names and go on the
+  layers the file names; a layer the document lacks is added, in the colour
+  of its first object. An STL file becomes one object on the current layer,
+  a solid when its triangles close; files of more than 50,000 triangles are
+  refused. **File > Export Selected** and **File > Export All** write STEP,
+  with each object's name, layer and layer colour, or binary STL. Until
+  Lilivy has a file format of its own, save your work as STEP. A file that
+  cannot be read or written says why in the status bar.

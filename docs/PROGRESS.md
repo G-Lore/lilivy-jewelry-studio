@@ -48,7 +48,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 50% | 86 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 122 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 76% | 63 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; the other modeling tools to come |
+| ui | In build | 78% | 67 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -127,6 +127,9 @@ and stable in real use).
 - [x] Fillet and chamfer commands: `fillet` and `chamfer` wait for edges of
       the selected solid, picked in the views, and round or bevel them in
       place in one undo step
+- [x] File menu: Import (STEP or STL), as one undo step that adds the
+      layers a STEP file names and the document lacks, and Export Selected
+      and Export All (STEP, or binary STL at the display deflection)
 
 ## Milestones
 

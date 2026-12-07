@@ -94,8 +94,11 @@ them: an object of the document, on a layer, added through the undo stack.
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
-  with the Layers, Properties and Command docks (Properties a placeholder)
-  and an Edit menu with Undo, Redo, Select All and Select None;
+  with the Layers, Properties and Command docks (Properties a placeholder),
+  a File menu with Import, Export Selected and Export All, and an Edit menu
+  with Undo, Redo, Select All and Select None; `import_file` and
+  `export_file` (`interchange.hpp`), what the File menu runs once its
+  dialog has a file;
   `DocumentController`, which holds the `geometry::Document`, takes every
   edit, undo and redo, and signals each change, and holds the `Selection`;
   `LayersPanel`, the Layers dock's table, whose every edit is a
@@ -172,7 +175,7 @@ want to reach.
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
-| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks, the Layers panel, the viewports, and Qt object ownership |
+| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks and menus, the Layers panel, the viewports, file import and export, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless under `xvfb-run` |
 
@@ -194,6 +197,16 @@ meshes and edges rather than copy them, and each viewport reads only the
 objects that are new or changed; the Layers panel re-reads the table. Undo
 and redo take the same path from the stack onward. A command that changes
 several objects, `delete` among them, pushes them as one `Edit::group`.
+
+An import takes the same path: `ui::import_file` reads the file through
+`geometry::import_step` or `import_stl`, then builds one `Edit::group`
+that adds each layer the file names and the document lacks (in the colour
+of its first object, since objects are drawn in their layer's colour), then
+each object on its layer, meshed for display now; the ids the new layers
+will get are known before the group is applied (`LayerTable::next_id`).
+The main window pushes the group, so one Ctrl+Z takes the objects and
+the layers away. An export reads the model and writes the file; it
+changes nothing.
 
 The model is edited directly, with no feature history (ADR013): an
 operation makes new shapes from the shapes it is given, a sub-shape id is

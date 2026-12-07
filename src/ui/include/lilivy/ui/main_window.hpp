@@ -3,6 +3,8 @@
 
 #include <kddockwidgets/qtwidgets/views/MainWindow.h>
 
+#include <QString>
+
 #include <memory>
 #include <vector>
 
@@ -25,6 +27,10 @@ class CommandPanel;
 /// whose object names are `layers`, `properties` and `command`. The Layers
 /// dock holds a `LayersPanel`, the Command dock a `CommandPanel`.
 ///
+/// The File menu (object name `file`) holds Import (`import`), which reads a
+/// STEP or STL file into the document, and Export Selected and Export All
+/// (`export_selected`, `export_all`), which write objects to one; each asks
+/// for the file with a dialog, then calls `import_from` or `export_to`.
 /// The Edit menu (object name `edit`) holds Undo and Redo (`undo`, `redo`):
 /// Ctrl+Z, and both Ctrl+Y and Ctrl+Shift+Z, beside the platform's own keys.
 /// It also holds Select All (`select_all`, the platform's key, Ctrl+A) and
@@ -64,8 +70,23 @@ public:
     /// The viewport grid in the central area, a child of the window.
     [[nodiscard]] ViewportGrid& viewports() const noexcept { return *grid_; }
 
+    /// Adds the objects of the STEP or STL file at `path` to the document,
+    /// as one undo step (`ui::import_file`), and says what happened in the
+    /// status bar. What File > Import does once its dialog has a file;
+    /// returns whether anything was added.
+    bool import_from(const QString& path);
+
+    /// Writes the selected objects, or all the document's objects, to the
+    /// STEP or STL file at `path` (`ui::export_file`), and says what happened
+    /// in the status bar. What File > Export Selected and File > Export All
+    /// do once their dialog has a file; returns whether it was written.
+    bool export_to(const QString& path, bool selected_only);
+
 private:
     void document_changed();
+    void choose_import();
+    void choose_export(bool selected_only);
+    void report(const QString& message);
 
     DocumentController* document_;  // Not owned; outlives the window.
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> layers_;

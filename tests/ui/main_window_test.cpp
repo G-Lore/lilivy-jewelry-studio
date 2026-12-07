@@ -4,17 +4,22 @@
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 
 #include <QAction>
+#include <QFileInfo>
 #include <QKeySequence>
 #include <QMenu>
 #include <QObject>
 #include <QPointer>
 #include <QStatusBar>
 #include <QString>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QtLogging>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <string>
 #include <utility>
 
 #include "lilivy/core/camera.hpp"
@@ -23,9 +28,13 @@
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layers_panel.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
@@ -35,6 +44,17 @@ namespace {
 
 using KDDockWidgets::QtWidgets::DockWidget;
 using namespace Qt::StringLiterals;
+
+// A cube of `side` millimetres.
+geometry::Shape box(double side) {
+    auto made = geometry::make_box(core::Millimetres{side}, core::Millimetres{side},
+                                   core::Millimetres{side});
+    if (!made) {
+        qFatal("Cannot make a box");
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    return *std::move(made);
+}
 
 // The action whose object name is `name` in the menu named `menu_name`, or null.
 QAction* menu_action(const MainWindow& window, const QString& menu_name, const QString& name) {
@@ -235,14 +255,6 @@ private Q_SLOTS:
                 QCOMPARE(window.viewports().viewport(view).item_count(), 1U);
             }
         };
-        const auto box = [](double side) {
-            auto made = geometry::make_box(core::Millimetres{side}, core::Millimetres{side},
-                                           core::Millimetres{side});
-            if (!made) {
-                qFatal("Cannot make a box");
-            }
-            return *std::move(made);
-        };
         auto add = geometry::Edit::add_object("Box", core::LayerTable::kDefaultLayer, box(2.0),
                                               core::Millimetres{0.1});
         QVERIFY(add.has_value());
@@ -258,6 +270,121 @@ private Q_SLOTS:
         expect(3);
         document.redo();
         expect(4);
+    }
+
+    // File > Import reads a STEP file into the document as one undo step:
+    // its objects, on the layers it names, the one the document lacks added
+    // in its object's colour. One undo takes the objects and the layer away.
+    void import_adds_objects_and_layers_in_one_step() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"ring.step"_s);
+        const core::Rgb gold{.red = 212, .green = 175, .blue = 55};
+        const std::array written{
+            geometry::ExportObject{
+                .name = "Shank", .layer = "Metal", .colour = gold, .shape = box(2.0)},
+            geometry::ExportObject{
+                .name = "Seat", .layer = "Default", .colour = gold, .shape = box(1.0)}};
+        QVERIFY(geometry::export_step(std::filesystem::path{path.toStdU16String()}, written));
+
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(menu_action(window, u"file"_s, u"import"_s) != nullptr);
+        QVERIFY(menu_action(window, u"file"_s, u"export_selected"_s) != nullptr);
+        QVERIFY(menu_action(window, u"file"_s, u"export_all"_s) != nullptr);
+        QVERIFY(window.import_from(path));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Imported 2 objects from ring.step"_s);
+
+        const geometry::Document& current = document.document();
+        QCOMPARE(current.layers().layers().size(), 2U);
+        const auto metal = current.layers().id_of("Metal");
+        QVERIFY(metal.has_value());
+        QCOMPARE(current.layers().layer(*metal)->get().colour, gold);
+        const auto objects = current.model().objects();
+        QCOMPARE(objects.size(), 2U);
+        QCOMPARE(objects[0].name, std::string{"Shank"});
+        QCOMPARE(objects[0].layer, *metal);
+        QCOMPARE(objects[1].name, std::string{"Seat"});
+        QCOMPARE(objects[1].layer, core::LayerTable::kDefaultLayer);
+
+        menu_action(window, u"edit"_s, u"undo"_s)->trigger();
+        QVERIFY(current.model().objects().empty());
+        QCOMPARE(current.layers().layers().size(), 1U);
+        QVERIFY(!current.can_undo());
+    }
+
+    // An import the file refuses changes nothing, and says why, naming it.
+    void refused_import_is_reported() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(!window.import_from(directory.filePath(u"missing.stl"_s)));
+        QVERIFY(window.statusBar()->currentMessage().startsWith(u"missing.stl: "_s));
+        QVERIFY(!window.import_from(directory.filePath(u"ring.obj"_s)));
+        QVERIFY(window.statusBar()->currentMessage().startsWith(u"ring.obj: "_s));
+        QVERIFY(document.document().model().objects().empty());
+        QVERIFY(!document.document().can_undo());
+    }
+
+    // An import onto a locked layer is refused whole, naming the layer: the
+    // one a STEP file names, or the current one an STL file goes to.
+    void import_onto_a_locked_layer_names_it() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString step = directory.filePath(u"ring.step"_s);
+        const QString stl = directory.filePath(u"ring.stl"_s);
+        const std::array written{geometry::ExportObject{
+            .name = "Seat", .layer = "Default", .colour = {}, .shape = box(1.0)}};
+        QVERIFY(geometry::export_step(std::filesystem::path{step.toStdU16String()}, written));
+        const std::array shapes{box(1.0)};
+        QVERIFY(geometry::export_stl(std::filesystem::path{stl.toStdU16String()}, shapes,
+                                     kDisplayDeflection, true));
+
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(
+            document.push(geometry::Edit::set_layer_locked(core::LayerTable::kDefaultLayer, true)));
+        for (const QString& path : {step, stl}) {
+            QVERIFY(!window.import_from(path));
+            QCOMPARE(window.statusBar()->currentMessage(),
+                     u"Layer Default is locked: unlock it to import onto it"_s);
+        }
+        QVERIFY(document.document().model().objects().empty());
+    }
+
+    // Export All writes every object; Export Selected only the selected ones,
+    // and nothing when nothing is.
+    void export_writes_all_or_the_selection() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        const QString all = directory.filePath(u"all.stl"_s);
+        QVERIFY(!window.export_to(all, false));
+        QCOMPARE(window.statusBar()->currentMessage(), u"The document is empty"_s);
+
+        for (const double side : {1.0, 2.0}) {
+            auto add = geometry::Edit::add_object("Box", core::LayerTable::kDefaultLayer, box(side),
+                                                  core::Millimetres{0.1});
+            QVERIFY(add.has_value());
+            QVERIFY(document.push(*std::move(add)));
+        }
+        QVERIFY(window.export_to(all, false));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exported to all.stl"_s);
+        // A binary STL: a header, a count, and 50 bytes for each of the two
+        // boxes' twelve triangles.
+        QCOMPARE(QFileInfo(all).size(), 84 + (50 * 24));
+
+        const QString selected = directory.filePath(u"selected.step"_s);
+        QVERIFY(!window.export_to(selected, true));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Nothing is selected"_s);
+        document.select(document.document().model().objects().back().id, SelectMode::Replace);
+        QVERIFY(window.export_to(selected, true));
+        const auto read = geometry::import_step(std::filesystem::path{selected.toStdU16String()});
+        QVERIFY(read.has_value());
+        QCOMPARE(read->size(), 1U);
+        QCOMPARE(read->front().layer, std::string{"Default"});
     }
 
     // An edit the document refuses is reported in the status bar.
