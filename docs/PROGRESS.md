@@ -47,8 +47,8 @@ and stable in real use).
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
 | core | In build | 50% | 85 | Ring sizes, the mesh and wireframe types, the viewport camera and picking, layers, the undo stack and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
-| geometry | In build | 55% | 100 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; interchange to come |
-| ui | In build | 74% | 53 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps and booleans of the selected objects; the other modeling tools to come |
+| geometry | In build | 55% | 102 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation and edges for display; the document model and its undoable edits, grouped or one by one; interchange to come |
+| ui | In build | 74% | 54 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps and booleans of the selected objects; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -84,7 +84,8 @@ and stable in real use).
       and display (`display`): the mesh with the shape's B-rep edges, one
       polyline per edge, indexed as the kernel numbers them
 - [x] Document model: objects with ids, on layers, edited through undo, and
-      several edits as one undo step (`Edit::group`), rejected whole
+      several edits as one undo step (`Edit::group`), rejected whole, and
+      a new shape for an object in place (`Edit::replace_shape`)
 - [x] Curves: line, polyline, circle, arc, interpolated curve, rectangle
 - [x] Curved solids: sphere, cylinder, cone, torus; inputs checked against a
       one-micrometre modeling tolerance, which also floors the display

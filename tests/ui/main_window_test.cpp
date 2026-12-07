@@ -222,6 +222,44 @@ private Q_SLOTS:
         expect(1, 0);
     }
 
+    // A new shape for an object is new geometry under the same id: every
+    // view reads it again, and again at its undo and its redo, each of which
+    // changes the object's revision.
+    void scene_reads_a_replaced_shape() {
+        DocumentController document;
+        MainWindow window(document);
+        const auto expect = [&window](std::uint64_t reads) {
+            for (const auto view : {core::StandardView::Top, core::StandardView::Front,
+                                    core::StandardView::Right, core::StandardView::Perspective}) {
+                QCOMPARE(window.viewports().viewport(view).reads(), reads);
+                QCOMPARE(window.viewports().viewport(view).item_count(), 1U);
+            }
+        };
+        const auto box = [](double side) {
+            auto made = geometry::make_box(core::Millimetres{side}, core::Millimetres{side},
+                                           core::Millimetres{side});
+            if (!made) {
+                qFatal("Cannot make a box");
+            }
+            return *std::move(made);
+        };
+        auto add = geometry::Edit::add_object("Box", core::LayerTable::kDefaultLayer, box(2.0),
+                                              core::Millimetres{0.1});
+        QVERIFY(add.has_value());
+        QVERIFY(document.push(*std::move(add)));
+        expect(1);
+
+        const geometry::ObjectId id = document.document().model().objects().front().id;
+        auto replace = geometry::Edit::replace_shape(id, box(3.0), core::Millimetres{0.1});
+        QVERIFY(replace.has_value());
+        QVERIFY(document.push(*std::move(replace)));
+        expect(2);
+        document.undo();
+        expect(3);
+        document.redo();
+        expect(4);
+    }
+
     // An edit the document refuses is reported in the status bar.
     void refused_edit_is_reported() {
         DocumentController document;

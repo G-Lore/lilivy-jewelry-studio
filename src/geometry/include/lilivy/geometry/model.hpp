@@ -37,11 +37,14 @@ private:
 /// An object of the model: a shape on a layer, with the mesh and the edges
 /// it is drawn from, made when it was added (`display`).
 ///
-/// `revision` counts the changes to `mesh` and `edges`, so that a view can
+/// `revision` changes with `shape`, `mesh` and `edges`, so that a view can
 /// tell an object it already holds from one whose geometry changed: one id
-/// and one revision always name the same geometry. Its layer, and with it
-/// its colour and whether it shows, is not geometry and leaves `revision`
-/// alone. An object starts at revision 0.
+/// and one revision always name the same geometry. An object starts at
+/// revision 0; an edit of its geometry (`Edit::replace_shape`) gives it a
+/// revision its model has never handed out, and its undo gives back the
+/// one before, so a revision is never reused for other geometry. Its layer,
+/// and with it its colour and whether it shows, is not geometry and leaves
+/// `revision` alone.
 struct Object {
     ObjectId id;
     std::string name;
@@ -94,6 +97,7 @@ public:
 private:
     std::vector<Object> objects_;
     std::uint32_t next_id_ = 0;
+    std::uint32_t next_revision_ = 1;  // 0 is every object's first.
 
     friend struct detail::ModelAccess;
 };

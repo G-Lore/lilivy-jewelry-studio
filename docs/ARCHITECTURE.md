@@ -60,8 +60,10 @@ them: an object of the document, on a layer, added through the undo stack.
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them; and the document: `Model` (the objects,
   each a shape on a layer with the mesh and edges `display` made when it was
-  added, and a revision that counts changes to them), `Edit` (the edit
-  records, a closed `std::variant`, each applying and reverting itself;
+  added, and a revision that changes with them: `Edit::replace_shape` gives
+  an object a new shape in place, under a revision the model has never
+  handed out, so one id and revision always name one geometry), `Edit` (the
+  edit records, a closed `std::variant`, each applying and reverting itself;
   `Edit::group` makes several one, rejected whole and undone whole) and
   `Document` (the layers, the model and their `core::UndoStack`). The model
   and the layers are read-only from outside the document: every change is an
