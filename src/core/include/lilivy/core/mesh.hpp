@@ -15,6 +15,14 @@ struct Point3 {
     double z;
 };
 
+/// A direction or a displacement in model space, in millimetres: what an
+/// axis, a normal or a move is, beside the points it starts from.
+struct Vector3 {
+    double x;
+    double y;
+    double z;
+};
+
 /// A direction in single precision, the form a GPU vertex buffer takes.
 struct Vec3f {
     float x;

@@ -5,11 +5,15 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
@@ -222,6 +226,128 @@ TEST(CommandRegistry, RejectsBadDuplicateAndClashingNames) {
     EXPECT_EQ(registry.add(spec("layer new colour")), std::unexpected(RegistryError::NameClash));
     EXPECT_TRUE(registry.add(spec("layer newer")));
     EXPECT_EQ(registry.commands().size(), 2U);
+}
+
+constexpr HandlerId kCircle{0};
+constexpr HandlerId kPolyline{1};
+constexpr HandlerId kArray{2};
+
+/// Commands that take points and counts: a circle's centre, a polyline's
+/// points (one or more) and an array's count.
+CommandRegistry make_point_registry() {
+    CommandRegistry registry;
+    const std::vector<CommandSpec> specs{
+        {.name = "circle",
+         .arguments = {{.name = "centre", .kind = ArgumentKind::Point},
+                       {.name = "radius", .kind = ArgumentKind::Length}},
+         .handler = kCircle},
+        {.name = "polyline",
+         .arguments = {{.name = "point", .kind = ArgumentKind::Point, .repeats = true}},
+         .handler = kPolyline},
+        {.name = "array",
+         .arguments = {{.name = "count", .kind = ArgumentKind::Count}},
+         .handler = kArray},
+    };
+    for (const CommandSpec& spec : specs) {
+        if (!registry.add(spec)) {
+            ADD_FAILURE() << "Cannot register " << spec.name;
+        }
+    }
+    return registry;
+}
+
+/// The point `line` gives `circle` as its centre; fails the test if it
+/// gives none.
+Point3 centre_of(std::string_view line) {
+    const auto parsed = make_point_registry().parse(line);
+    EXPECT_TRUE(parsed) << line << ": " << parsed.error().message;
+    if (!parsed) {
+        return Point3{.x = std::nan(""), .y = std::nan(""), .z = std::nan("")};
+    }
+    EXPECT_EQ(parsed->arguments.front().column, 8U);
+    return std::get<Point3>(parsed->arguments.front().value);
+}
+
+void expect_point(const Point3& actual, double x, double y, double z) {
+    EXPECT_EQ(actual.x, x);
+    EXPECT_EQ(actual.y, y);
+    EXPECT_EQ(actual.z, z);
+}
+
+/// The column `line` is rejected at; fails the test if it is accepted.
+std::size_t rejected_at(const CommandRegistry& registry, std::string_view line) {
+    const auto parsed = registry.parse(line);
+    EXPECT_FALSE(parsed) << line << " was accepted";
+    return parsed ? 0 : parsed.error().column;
+}
+
+TEST(CommandLine, APointHasTwoOrThreeCoordinatesEachWithAnOptionalMm) {
+    expect_point(centre_of("circle 1,2,3 5"), 1.0, 2.0, 3.0);
+    expect_point(centre_of("circle 1,2 5"), 1.0, 2.0, 0.0);
+    expect_point(centre_of("circle 1mm,2,3MM 5"), 1.0, 2.0, 3.0);
+    expect_point(centre_of("circle -1.5,.5,-0 5"), -1.5, 0.5, -0.0);
+}
+
+// "circle " is seven columns: the point starts at column 8.
+TEST(CommandLine, AMalformedCoordinateIsReportedAtItsOwnColumn) {
+    const CommandRegistry registry = make_point_registry();
+    EXPECT_EQ(rejected_at(registry, "circle 1,,3 5"), 10U);
+    EXPECT_EQ(rejected_at(registry, "circle 1,2,3,4 5"), 14U);
+    EXPECT_EQ(rejected_at(registry, "circle 1,a 5"), 10U);
+    EXPECT_EQ(rejected_at(registry, "circle 1,2cm 5"), 10U);
+    EXPECT_EQ(rejected_at(registry, "circle 1,inf 5"), 10U);
+    EXPECT_EQ(rejected_at(registry, "circle 1,2, 5"), 12U);
+    const auto stray = registry.parse("circle 1,2,3, 5");
+    ASSERT_FALSE(stray);
+    EXPECT_EQ(stray.error().column, 14U);
+    EXPECT_EQ(stray.error().message, "A coordinate is missing in '1,2,3,'");
+}
+
+TEST(CommandLine, APointMustBeANumberWithACoordinateAfterAComma) {
+    const CommandRegistry registry = make_point_registry();
+    EXPECT_EQ(rejected_at(registry, "circle a,2 5"), 8U);
+    EXPECT_EQ(rejected_at(registry, "circle 5 5"), 8U);
+    EXPECT_EQ(rejected_at(registry, "circle \"1,2\" 5"), 8U);
+    const auto parsed = registry.parse("circle 5 5");
+    ASSERT_FALSE(parsed);
+    EXPECT_EQ(parsed.error().message, "<centre> must be a point x,y or x,y,z, not '5'");
+}
+
+TEST(CommandLine, ACountIsAWholeNumberAboveZero) {
+    const CommandRegistry registry = make_point_registry();
+    const auto parsed = registry.parse("array 12");
+    ASSERT_TRUE(parsed) << parsed.error().message;
+    EXPECT_EQ(std::get<std::uint32_t>(parsed->arguments.front().value), 12U);
+    for (const std::string_view line :
+         {"array 0", "array -1", "array 2.5", "array 3mm", "array three", "array 99999999999"}) {
+        EXPECT_EQ(rejected_at(registry, line), 7U) << line;
+    }
+}
+
+TEST(CommandLine, ARepeatingArgumentTakesEveryTokenLeft) {
+    const CommandRegistry registry = make_point_registry();
+    const auto parsed = registry.parse("polyline 0,0 1,0 1,1,2");
+    ASSERT_TRUE(parsed) << parsed.error().message;
+    EXPECT_EQ(parsed->handler, kPolyline);
+    ASSERT_EQ(parsed->arguments.size(), 3U);
+    expect_point(std::get<Point3>(parsed->arguments.at(2).value), 1.0, 1.0, 2.0);
+    EXPECT_EQ(parsed->arguments.at(2).column, 18U);
+
+    EXPECT_EQ(rejected_at(registry, "polyline 0,0 x 1,1"), 14U);
+    const auto none = registry.parse("polyline");
+    ASSERT_FALSE(none);
+    EXPECT_EQ(none.error().message, "Missing <point>; usage: polyline <point>...");
+}
+
+TEST(CommandRegistry, OnlyTheLastArgumentMayRepeat) {
+    CommandRegistry registry;
+    const CommandSpec spec{
+        .name = "curve",
+        .arguments = {{.name = "point", .kind = ArgumentKind::Point, .repeats = true},
+                      {.name = "count", .kind = ArgumentKind::Count}},
+        .handler = HandlerId{0}};
+    EXPECT_EQ(registry.add(spec), std::unexpected(RegistryError::MisplacedRepeat));
+    EXPECT_TRUE(registry.commands().empty());
 }
 
 TEST(CommandRegistry, CompletesTheNamesATypedPrefixBegins) {
