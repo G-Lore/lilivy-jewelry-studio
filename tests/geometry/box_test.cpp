@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <expected>
 #include <limits>
 #include <utility>
@@ -12,6 +13,7 @@
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -54,6 +56,16 @@ TEST(MakeBox, RejectsANegativeSide) {
 TEST(MakeBox, RejectsANonFiniteSide) {
     expect_rejected(make_box(Millimetres{kNaN}, Millimetres{20.0}, Millimetres{5.0}));
     expect_rejected(make_box(Millimetres{10.0}, Millimetres{kInfinity}, Millimetres{5.0}));
+}
+
+TEST(MakeBox, RejectsASideOutsideTheModelingRange) {
+    const Millimetres too_short{std::nextafter(kModelingTolerance.value(), 0.0)};
+    expect_rejected(make_box(too_short, Millimetres{20.0}, Millimetres{5.0}));
+    EXPECT_TRUE(make_box(kModelingTolerance, kModelingTolerance, kModelingTolerance).has_value());
+    expect_rejected(make_box(Millimetres{10.0},
+                             Millimetres{std::nextafter(kModelingExtent.value(), kInfinity)},
+                             Millimetres{5.0}));
+    EXPECT_TRUE(make_box(kModelingExtent, kModelingExtent, kModelingExtent).has_value());
 }
 
 void expect_volume(const Shape& shape, double expected) {

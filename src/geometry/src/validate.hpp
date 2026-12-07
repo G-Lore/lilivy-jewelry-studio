@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Internal to the geometry layer: the checks every factory makes before it
+// calls the kernel, against the project's tolerance (ADR014), and the
+// conversions from core's value types to the kernel's.
+
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <expected>
+#include <format>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+
+#include "errors.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/tolerance.hpp"
+
+namespace lilivy::geometry::detail {
+
+[[nodiscard]] inline gp_Pnt to_gp(const core::Point3& point) noexcept {
+    return gp_Pnt{point.x, point.y, point.z};
+}
+
+/// How far apart two points are.
+[[nodiscard]] inline double distance(const core::Point3& from, const core::Point3& to) noexcept {
+    return std::hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+}
+
+/// Refuses a point with a coordinate that is infinite, NaN, or further from
+/// 0 than the modeling extent.
+[[nodiscard]] inline std::expected<void, GeometryError> check_point(std::string_view what,
+                                                                    const core::Point3& point) {
+    const auto within = [](double coordinate) {
+        return std::isfinite(coordinate) && std::abs(coordinate) <= kModelingExtent.value();
+    };
+    if (within(point.x) && within(point.y) && within(point.z)) {
+        return {};
+    }
+    return fail(GeometryErrorKind::InvalidArgument,
+                std::format("{} must have finite coordinates within {} mm of 0, not ({}, {}, {})",
+                            what, kModelingExtent.value(), point.x, point.y, point.z));
+}
+
+/// Refuses a length that is not finite, is shorter than the modeling
+/// tolerance (no length at all, to the project) or is longer than the
+/// modeling extent.
+[[nodiscard]] inline std::expected<void, GeometryError> check_length(std::string_view what,
+                                                                     core::Millimetres length) {
+    if (std::isfinite(length.value()) && length >= kModelingTolerance &&
+        length <= kModelingExtent) {
+        return {};
+    }
+    return fail(GeometryErrorKind::InvalidArgument,
+                std::format("{} must be from {} mm to {} mm, not {}", what,
+                            kModelingTolerance.value(), kModelingExtent.value(), length.value()));
+}
+
+/// Refuses two points closer than the modeling tolerance: the same point.
+[[nodiscard]] inline std::expected<void, GeometryError> check_apart(std::string_view what,
+                                                                    const core::Point3& from,
+                                                                    const core::Point3& to) {
+    if (distance(from, to) >= kModelingTolerance.value()) {
+        return {};
+    }
+    return fail(GeometryErrorKind::InvalidArgument,
+                std::format("{} are the same point, ({}, {}, {})", what, from.x, from.y, from.z));
+}
+
+/// The first of `checks` that failed, or success if none did.
+[[nodiscard]] inline std::expected<void, GeometryError> first_failure(
+    std::initializer_list<std::expected<void, GeometryError>> checks) {
+    const auto* const failed = std::ranges::find_if(
+        checks, [](const std::expected<void, GeometryError>& check) { return !check; });
+    if (failed == checks.end()) {
+        return {};
+    }
+    return std::unexpected{failed->error()};
+}
+
+/// `vector` as a kernel direction; refused if it is not finite or shorter
+/// than the modeling tolerance, which has no direction to speak of.
+[[nodiscard]] inline std::expected<gp_Dir, GeometryError> to_direction(
+    std::string_view what, const core::Vector3& vector) {
+    const double length = std::hypot(vector.x, vector.y, vector.z);
+    if (!std::isfinite(length) || length < kModelingTolerance.value()) {
+        return fail(GeometryErrorKind::InvalidArgument,
+                    std::format("{} must be a finite direction, not ({}, {}, {})", what, vector.x,
+                                vector.y, vector.z));
+    }
+    return gp_Dir{vector.x / length, vector.y / length, vector.z / length};
+}
+
+}  // namespace lilivy::geometry::detail
