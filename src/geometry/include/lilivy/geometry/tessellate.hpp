@@ -19,6 +19,9 @@ namespace lilivy::geometry {
 /// `core::Mesh` guarantee: positions are in model space, with each face's placement applied, and
 /// each triangle winds outward, with each face's orientation applied. Each
 /// face has positions of its own, so normals do not blend across an edge.
+/// A face oriented internal or external (one a boolean can leave inside a
+/// solid, or on its outside) bounds no outside, has no outward side, and is
+/// left out.
 ///
 /// The kernel keeps the triangulation on the shape (see `Shape`).
 [[nodiscard]] std::expected<core::Mesh, GeometryError> tessellate(

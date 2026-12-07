@@ -136,6 +136,13 @@ std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
 
     core::Mesh mesh;
     for (TopExp_Explorer faces{shape, TopAbs_FACE}; faces.More(); faces.Next()) {
+        // An internal or external face (one a boolean leaves inside a solid,
+        // or on its outside) bounds no outside, so it has no outward side
+        // to wind toward: it is not part of the skin (#4).
+        const TopAbs_Orientation orientation = faces.Current().Orientation();
+        if (orientation == TopAbs_INTERNAL || orientation == TopAbs_EXTERNAL) {
+            continue;
+        }
         auto appended = append_face(TopoDS::Face(faces.Current()), mesh);
         if (!appended) {
             return std::unexpected{std::move(appended.error())};
