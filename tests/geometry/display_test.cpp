@@ -30,6 +30,7 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tessellate.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -172,6 +173,16 @@ TEST(Display, RejectsADeflectionThatIsNotPositive) {
         ASSERT_FALSE(drawn.has_value()) << "deflection " << deflection;
         EXPECT_EQ(drawn.error().kind, GeometryErrorKind::InvalidArgument);
     }
+}
+
+// display meshes through the same check as tessellate (#5).
+TEST(Display, RejectsADeflectionBelowTheFloor) {
+    const Shape box = make_test_box();
+    const auto at_floor = display(box, kDeflectionFloor);
+    EXPECT_TRUE(at_floor.has_value()) << at_floor.error().message;
+    const auto drawn = display(box, Millimetres{std::nextafter(kDeflectionFloor.value(), 0.0)});
+    ASSERT_FALSE(drawn.has_value()) << "a deflection below the floor was taken";
+    EXPECT_EQ(drawn.error().kind, GeometryErrorKind::InvalidArgument);
 }
 
 }  // namespace
