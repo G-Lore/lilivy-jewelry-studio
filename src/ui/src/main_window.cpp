@@ -93,6 +93,7 @@ MainWindow::MainWindow(DocumentController& document)
     hold_place(*properties_);
     auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
     command_->setWidget(&commands);
+    commands_ = &commands;
     addDockWidget(layers_.get(), KDDockWidgets::Location_OnLeft);
     addDockWidget(properties_.get(), KDDockWidgets::Location_OnRight);
     addDockWidget(command_.get(), KDDockWidgets::Location_OnBottom);
@@ -130,6 +131,10 @@ MainWindow::MainWindow(DocumentController& document)
             [this] { grid_->set_highlighted(document_->selection().ids()); });
     connect(grid_, &ViewportGrid::clicked, this,
             [this](const PickRequest& request, Qt::KeyboardModifiers modifiers) {
+                // A command that waits for picks takes the click instead.
+                if (commands_->take_click(request)) {
+                    return;
+                }
                 const auto ids = document_->selection().ids();
                 before_click_.assign(ids.begin(), ids.end());
                 const geometry::Document& current = document_->document();
@@ -138,8 +143,11 @@ MainWindow::MainWindow(DocumentController& document)
             });
     // The first click of a double-click has changed the selection by then;
     // a double-click maximises or restores a view, and selects nothing.
-    connect(grid_, &ViewportGrid::click_withdrawn, this,
-            [this] { document_->set_selection(before_click_); });
+    connect(grid_, &ViewportGrid::click_withdrawn, this, [this] {
+        if (!commands_->withdraw_click()) {
+            document_->set_selection(before_click_);
+        }
+    });
     connect(document_, &DocumentController::rejected, this, [this](const QString& reason) {
         statusBar()->showMessage(reason, kMessageMilliseconds);
     });

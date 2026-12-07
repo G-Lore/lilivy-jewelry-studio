@@ -18,6 +18,8 @@ class DockWidget;
 
 namespace lilivy::ui {
 
+class CommandPanel;
+
 /// The application's main window, showing one document: a KDDockWidgets
 /// main window with the viewport grid in its central area and three docks,
 /// whose object names are `layers`, `properties` and `command`. The Layers
@@ -71,6 +73,9 @@ private:
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> command_;
     // Children of the window, which owns them (Qt parent ownership).
     ViewportGrid* grid_;
+    /// The Command dock's panel, which takes the clicks in the views while a
+    /// command waits for picks.
+    CommandPanel* commands_ = nullptr;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
     /// The selection before the last click in a view, which a double-click
