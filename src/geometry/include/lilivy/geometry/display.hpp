@@ -26,7 +26,9 @@ struct Display {
 /// edge of the shape, in the
 /// order the kernel's edge map numbers them, so an edge's index is its id:
 /// - an edge that bounds a meshed face follows the face's triangles, so the
-///   line lies on the drawn surface;
+///   line lies on the drawn surface; an edge of a face that `tessellate`
+///   leaves out (an internal one) is still drawn, along that face's
+///   triangles;
 /// - an edge on no face (a wire) is sampled to within `deflection`;
 /// - a seam (an edge that closes one face onto itself, such as a cylinder's)
 ///   and a degenerated edge (a cone's apex) are not lines anyone drew, and

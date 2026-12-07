@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/display.hpp"
 
+#include <BRepAlgoAPI_BuilderAlgo.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Tool.hxx>
 #include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopAbs_Orientation.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -22,6 +27,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
@@ -238,6 +245,68 @@ TEST(Display, FreeEdgeIsSampledFromItsCurve) {
         const double mid_y = ((a.y + b.y) / 2.0) - 2.0;
         EXPECT_LE(kRadius - std::hypot(mid_x, mid_y), kDeflection.value() + 1e-9);
     }
+}
+
+// Where the face inside the box below lies: the plane x = 5, from y 5 to
+// 15 and z 1 to 4, clear of the box's own faces.
+constexpr double kInsideX = 5.0;
+
+bool on_inside_plane(const Point3& point) { return std::abs(point.x - kInsideX) < kOnCorner; }
+
+// The test box with a face inside it, kept in the solid as an internal
+// face: what the kernel's general fuse makes of a solid and a face that
+// lies within it, as a boolean can.
+Shape box_with_internal_face() {
+    BRepBuilderAPI_MakePolygon outline{gp_Pnt{kInsideX, 5.0, 1.0}, gp_Pnt{kInsideX, 15.0, 1.0},
+                                       gp_Pnt{kInsideX, 15.0, 4.0}, gp_Pnt{kInsideX, 5.0, 4.0},
+                                       true};
+    const TopoDS_Face face = BRepBuilderAPI_MakeFace{outline.Wire(), true}.Face();
+    NCollection_List<TopoDS_Shape> arguments;
+    arguments.Append(detail::ShapeAccess::occt(make_test_box()));
+    arguments.Append(face);
+    BRepAlgoAPI_BuilderAlgo fuse;
+    fuse.SetArguments(arguments);
+    fuse.SetRunParallel(false);
+    fuse.Build();
+    EXPECT_FALSE(fuse.HasErrors());
+    // The result is a compound; the solid, with the face inside, is in it.
+    const TopExp_Explorer solid{fuse.Shape(), TopAbs_SOLID};
+    EXPECT_TRUE(solid.More());
+    return detail::ShapeAccess::wrap(solid.More() ? solid.Current() : fuse.Shape());
+}
+
+// A face oriented INTERNAL bounds no outside, so it has no outward side to
+// wind toward: it is left out of the mesh, and the box draws as the plain
+// box. Its edges are still drawn (#4).
+TEST(Display, InternalFaceIsNotMeshedButItsEdgesAreDrawn) {
+    const Shape shape = box_with_internal_face();
+    int internal = 0;
+    for (TopExp_Explorer faces{detail::ShapeAccess::occt(shape), TopAbs_FACE}; faces.More();
+         faces.Next()) {
+        internal += faces.Current().Orientation() == TopAbs_INTERNAL ? 1 : 0;
+    }
+    ASSERT_EQ(internal, 1) << "the test shape has no internal face";
+
+    const Display drawn = display_of(shape);
+    auto tessellated = tessellate(shape, kDeflection);
+    ASSERT_TRUE(tessellated.has_value()) << tessellated.error().message;
+    for (const core::Mesh* mesh : std::array<const core::Mesh*, 2>{&drawn.mesh, &*tessellated}) {
+        ASSERT_FALSE(mesh->triangles.empty());
+        for (const auto& [first, second, third] : mesh->triangles) {
+            EXPECT_FALSE(on_inside_plane(mesh->positions.at(first)) &&
+                         on_inside_plane(mesh->positions.at(second)) &&
+                         on_inside_plane(mesh->positions.at(third)))
+                << "a triangle lies on the internal face";
+        }
+    }
+
+    int inside_edges = 0;
+    for (const core::Polyline& edge : drawn.edges.edges) {
+        if (!edge.points.empty() && std::ranges::all_of(edge.points, on_inside_plane)) {
+            ++inside_edges;
+        }
+    }
+    EXPECT_EQ(inside_edges, 4);
 }
 
 TEST(Display, RejectsADeflectionThatIsNotPositive) {
