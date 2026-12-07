@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <numeric>
@@ -231,12 +232,14 @@ std::expected<std::string, CommandError> choose(const Token& token,
 }
 
 /// `spec` with the arguments `given`, each converted to its kind.
-/// `end_column` is where a missing argument is reported.
+/// `end_column` is where a missing argument is reported, unless
+/// `allow_missing`.
 std::expected<ParsedCommand, CommandError> arguments_of(const CommandSpec& spec,
                                                         std::span<const Token> given,
-                                                        std::size_t end_column) {
+                                                        std::size_t end_column,
+                                                        bool allow_missing) {
     const std::span<const ArgumentSpec> specs(spec.arguments);
-    if (given.size() < specs.size()) {
+    if (given.size() < specs.size() && !allow_missing) {
         return error_at(end_column,
                         "Missing <" + specs[given.size()].name + ">; usage: " + usage(spec));
     }
@@ -333,7 +336,41 @@ std::expected<void, RegistryError> CommandRegistry::add(CommandSpec spec) {
     return {};
 }
 
+std::expected<Argument, CommandError> parse_argument(std::string_view line,
+                                                     const ArgumentSpec& argument) {
+    const auto tokens = tokenize(line);
+    if (!tokens) {
+        return std::unexpected(tokens.error());
+    }
+    if (tokens->empty()) {
+        return error_at(end_column(line), "Missing <" + argument.name + ">");
+    }
+    if (tokens->size() > 1) {
+        return error_at(tokens->at(1).column, "Type one <" + argument.name + "> only");
+    }
+    return to_argument(tokens->front(), argument);
+}
+
 std::expected<ParsedCommand, CommandError> CommandRegistry::parse(std::string_view line) const {
+    return parse_with(line, false);
+}
+
+std::expected<ParsedCommand, CommandError> CommandRegistry::parse_leading(
+    std::string_view line) const {
+    return parse_with(line, true);
+}
+
+std::optional<std::reference_wrapper<const CommandSpec>> CommandRegistry::spec_of(
+    HandlerId handler) const noexcept {
+    const auto found = std::ranges::find(commands_, handler, &CommandSpec::handler);
+    if (found == commands_.end()) {
+        return std::nullopt;
+    }
+    return std::cref(*found);
+}
+
+std::expected<ParsedCommand, CommandError> CommandRegistry::parse_with(std::string_view line,
+                                                                       bool allow_missing) const {
     const auto tokens = tokenize(line);
     if (!tokens) {
         return std::unexpected(tokens.error());
@@ -371,7 +408,7 @@ std::expected<ParsedCommand, CommandError> CommandRegistry::parse(std::string_vi
         ++word;
     }
     return arguments_of(commands_.at(candidates.front()), std::span(*tokens).subspan(word),
-                        end_column(line));
+                        end_column(line), allow_missing);
 }
 
 std::vector<std::string> CommandRegistry::completions(std::string_view typed) const {
