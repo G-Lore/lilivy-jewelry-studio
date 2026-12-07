@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <iterator>
@@ -96,6 +97,37 @@ void revert_record(edits::AddObject& record, DocumentState& state) {
     // The erase is what takes the object, and its mesh, out of the model.
     std::erase_if(ModelAccess::objects(state.model),
                   [&record](const Object& object) { return object.id == *record.id; });
+}
+
+/// Swaps the geometry of `record` and `object`, which an apply and the
+/// revert after it both do.
+void swap_geometry(edits::ReplaceShape& record, Object& object) noexcept {
+    std::swap(record.shape, object.shape);
+    std::swap(record.mesh, object.mesh);
+    std::swap(record.edges, object.edges);
+}
+
+std::expected<void, EditError> apply_record(edits::ReplaceShape& record, DocumentState& state) {
+    const auto found = find_object(state.model, record.id);
+    if (found == ModelAccess::objects(state.model).end()) {
+        return reject(ModelError::NoSuchObject);
+    }
+    if (state.layers.is_locked(found->layer)) {
+        return reject(ModelError::LayerLocked);
+    }
+    if (!record.revision) {
+        record.revision = ModelAccess::mint_revision(state.model);
+    }
+    swap_geometry(record, *found);
+    record.previous = found->revision;
+    found->revision = *record.revision;
+    return {};
+}
+
+void revert_record(edits::ReplaceShape& record, DocumentState& state) {
+    Object& replaced = existing_object(state.model, record.id);
+    swap_geometry(record, replaced);
+    replaced.revision = record.previous;
 }
 
 std::expected<void, EditError> apply_record(edits::RemoveObject& record, DocumentState& state) {
@@ -279,6 +311,20 @@ std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::Laye
                                  .mesh = std::move(drawn->mesh),
                                  .edges = std::move(drawn->edges),
                                  .id = std::nullopt}};
+}
+
+std::expected<Edit, GeometryError> Edit::replace_shape(ObjectId id, const Shape& shape,
+                                                       core::Millimetres deflection) {
+    auto drawn = display(shape, deflection);
+    if (!drawn) {
+        return std::unexpected(std::move(drawn).error());
+    }
+    return Edit{edits::ReplaceShape{.id = id,
+                                    .shape = shape,
+                                    .mesh = std::move(drawn->mesh),
+                                    .edges = std::move(drawn->edges),
+                                    .revision = std::nullopt,
+                                    .previous = 0}};
 }
 
 Edit Edit::remove_object(ObjectId id) {

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>
@@ -39,6 +40,17 @@ struct AddObject {
     core::Mesh mesh;
     core::Wireframe edges;
     std::optional<ObjectId> id;  // Minted at the first apply, kept for a redo.
+};
+
+/// Swaps its shape, mesh and edges with the object's at each apply and
+/// revert, so it holds whichever the object does not.
+struct ReplaceShape {
+    ObjectId id;
+    Shape shape;
+    core::Mesh mesh;
+    core::Wireframe edges;
+    std::optional<std::uint32_t> revision;  // Minted at the first apply, kept for a redo.
+    std::uint32_t previous = 0;
 };
 
 struct RemoveObject {
@@ -109,8 +121,8 @@ struct SetCurrentLayer {
 /// must only follow the `apply` that succeeded
 /// last, on the state that apply left (the undo stack's order guarantees
 /// both). Rules the records keep, beyond the layer table's own:
-/// - an object cannot be added to, removed from, or moved onto or off a
-///   locked layer (`ModelError::LayerLocked`);
+/// - an object cannot be added to, removed from, moved onto or off, or
+///   given a new shape on a locked layer (`ModelError::LayerLocked`);
 /// - a layer that holds objects cannot be removed (`LayerError::InUse`).
 class Edit final {
 public:
@@ -119,6 +131,13 @@ public:
     /// reported before the edit exists.
     [[nodiscard]] static std::expected<Edit, GeometryError> add_object(
         std::string name, core::LayerId layer, const Shape& shape, core::Millimetres deflection);
+    /// Gives object `id` `shape` in place of its own, meshed for display now
+    /// as `add_object` meshes it, so that a failure of the kernel is reported
+    /// before the edit exists. The object keeps its id, name, layer and place
+    /// among the objects, and takes a new revision (`Object`); undo gives
+    /// back its shape, mesh, edges and revision. Rejected on a locked layer.
+    [[nodiscard]] static std::expected<Edit, GeometryError> replace_shape(
+        ObjectId id, const Shape& shape, core::Millimetres deflection);
     [[nodiscard]] static Edit remove_object(ObjectId id);
     [[nodiscard]] static Edit move_to_layer(ObjectId id, core::LayerId layer);
 
@@ -146,8 +165,8 @@ public:
 
 private:
     using Record =
-        std::variant<edits::AddObject, edits::RemoveObject, edits::MoveToLayer, edits::AddLayer,
-                     edits::RenameLayer, edits::RemoveLayer, edits::SetLayerColour,
+        std::variant<edits::AddObject, edits::ReplaceShape, edits::RemoveObject, edits::MoveToLayer,
+                     edits::AddLayer, edits::RenameLayer, edits::RemoveLayer, edits::SetLayerColour,
                      edits::SetLayerVisible, edits::SetLayerLocked, edits::SetCurrentLayer>;
 
     Edit() = default;

@@ -3,8 +3,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <numbers>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -13,10 +15,12 @@
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 
 namespace lilivy::geometry {
@@ -230,6 +234,76 @@ TEST(Document, RevisionCountsGeometryOnly) {
     }
 }
 
+/// An edit that gives `id` a cylinder of radius 1 and height 2 for a shape.
+Edit replace_with_cylinder(ObjectId id) {
+    auto edit = make_cylinder(core::Point3{0.0, 0.0, 0.0}, core::Vector3{0.0, 0.0, 1.0},
+                              Millimetres{1.0}, Millimetres{2.0})
+                    .and_then([id](const Shape& shape) {
+                        return Edit::replace_shape(id, shape, kDeflection);
+                    });
+    EXPECT_TRUE(edit.has_value());
+    return *std::move(edit);
+}
+
+double volume_of(const Document& document, ObjectId id) {
+    const auto object = document.model().object(id);
+    EXPECT_TRUE(object.has_value());
+    return object ? volume(object->get().shape).value_or(-1.0) : -1.0;
+}
+
+// A replaced shape keeps the object: its id, name, layer and place, with the
+// new shape's mesh and edges and a new revision. Undo gives back the old
+// shape, mesh, edges and revision; redo the new ones, under the revision
+// they had. A revision is never handed out twice, so a second replacement
+// after an undo takes another.
+TEST(Document, ReplaceShapeKeepsTheObject) {
+    Document document;
+    const LayerId stones = add_layer(document, "Stones", kRed);
+    ASSERT_TRUE(document.push(add_box("Ruby", stones)));
+    ASSERT_TRUE(document.push(add_box("Gold", LayerTable::kDefaultLayer)));
+    const ObjectId ruby = document.model().objects().front().id;
+    const Snapshot before = snapshot(document);
+    const Object& first = document.model().objects().front();
+    const std::size_t box_triangles = first.mesh.triangles.size();
+
+    ASSERT_TRUE(document.push(replace_with_cylinder(ruby)));
+    const Object& replaced = document.model().objects().front();
+    EXPECT_EQ(replaced.id, ruby);
+    EXPECT_EQ(replaced.name, "Ruby");
+    EXPECT_EQ(replaced.layer, stones);
+    EXPECT_NE(replaced.revision, 0U);
+    EXPECT_NE(replaced.mesh.triangles.size(), box_triangles);
+    EXPECT_NEAR(volume_of(document, ruby), 2.0 * std::numbers::pi, 1e-9);
+    const std::uint32_t revision = replaced.revision;
+    const Snapshot after = snapshot(document);
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(snapshot(document), before);
+    EXPECT_NEAR(volume_of(document, ruby), 24.0, 1e-9);
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(snapshot(document), after);
+    EXPECT_EQ(document.model().objects().front().revision, revision);
+
+    ASSERT_TRUE(document.undo());
+    ASSERT_TRUE(document.push(replace_with_cylinder(ruby)));
+    EXPECT_NE(document.model().objects().front().revision, revision);
+    EXPECT_NE(document.model().objects().front().revision, 0U);
+}
+
+TEST(Document, ReplaceShapeIsRejectedOnALockedLayerOrNoObject) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Ruby", LayerTable::kDefaultLayer)));
+    const ObjectId ruby = document.model().objects().front().id;
+    ASSERT_TRUE(document.push(Edit::set_layer_locked(LayerTable::kDefaultLayer, true)));
+    const Snapshot locked = snapshot(document);
+    EXPECT_EQ(document.push(replace_with_cylinder(ruby)),
+              std::unexpected(EditError{ModelError::LayerLocked}));
+    EXPECT_EQ(snapshot(document), locked);
+    EXPECT_NEAR(volume_of(document, ruby), 24.0, 1e-9);
+    EXPECT_EQ(document.push(replace_with_cylinder(ObjectId{99})),
+              std::unexpected(EditError{ModelError::NoSuchObject}));
+}
+
 // Every kind of edit, then undo to the start and redo to the end: each state
 // on the way back matches the one on the way forward, ids included.
 TEST(Document, EveryEditRoundTrips) {
@@ -247,6 +321,7 @@ TEST(Document, EveryEditRoundTrips) {
     push(add_box("Ruby", stones));
     const ObjectId ruby = document.model().objects().back().id;
     push(add_box("Gold", LayerTable::kDefaultLayer));
+    push(replace_with_cylinder(ruby));
     push(Edit::rename_layer(stones, "Gems"));
     push(Edit::set_layer_colour(stones, kBlue));
     push(Edit::set_layer_visible(stones, false));

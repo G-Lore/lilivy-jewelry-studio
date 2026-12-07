@@ -23,6 +23,14 @@ struct ModelAccess {
         ++model.next_id_;
         return id;
     }
+
+    /// A revision never handed out before by `model`, nor held by an
+    /// object it was added with.
+    [[nodiscard]] static std::uint32_t mint_revision(Model& model) noexcept {
+        const std::uint32_t revision = model.next_revision_;
+        ++model.next_revision_;
+        return revision;
+    }
 };
 
 }  // namespace lilivy::geometry::detail
