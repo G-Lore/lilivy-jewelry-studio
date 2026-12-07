@@ -2,8 +2,10 @@
 #include "lilivy/core/command_line.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <iterator>
 #include <memory>
@@ -17,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
@@ -84,12 +87,38 @@ std::string listed(std::span<const std::string> words) {
 std::string usage(const CommandSpec& spec) {
     return std::accumulate(spec.arguments.begin(), spec.arguments.end(), spec.name,
                            [](std::string text, const ArgumentSpec& argument) {
-                               return std::move(text) + " <" + argument.name + ">";
+                               return std::move(text) + " <" + argument.name +
+                                      (argument.repeats ? ">..." : ">");
                            });
 }
 
 std::unexpected<CommandError> error_at(std::size_t column, std::string message) {
     return std::unexpected(CommandError{.column = column, .message = std::move(message)});
+}
+
+/// The column of the byte at `offset` in the text of `token`, a bare token
+/// (a quoted one's text starts a column after it).
+std::size_t column_in(const Token& token, std::size_t offset) {
+    return token.column + column_of(token.text, offset) - 1;
+}
+
+/// `text`, a number with an optional `mm`, as a length. `what` names it in
+/// messages and `column` is where `text` starts.
+std::expected<Millimetres, CommandError> length_of(std::string_view text, std::size_t column,
+                                                   const std::string& what) {
+    // from_chars also reads `inf` and `nan`, which are not lengths.
+    double value = 0.0;
+    const char* const end = std::to_address(text.end());
+    const auto [rest, error] = std::from_chars(std::to_address(text.begin()), end, value);
+    if (!starts_like_number(text) || error != std::errc{}) {
+        return error_at(column, what + " is not a usable length: '" + std::string(text) + "'");
+    }
+    const std::string_view unit(rest, end);
+    if (!unit.empty() && lowered(unit) != "mm") {
+        return error_at(column, "Unknown unit '" + std::string(unit) + "' in '" +
+                                    std::string(text) + "': lengths are in mm");
+    }
+    return Millimetres{value};
 }
 
 /// `token` as a length in millimetres.
@@ -99,19 +128,76 @@ std::expected<Millimetres, CommandError> to_length(const Token& token,
         return error_at(token.column,
                         "<" + argument.name + "> must be a length, not '" + token.text + "'");
     }
+    return length_of(token.text, token.column, "<" + argument.name + ">");
+}
+
+/// `token` as a point: `x,y,z`, or `x,y` with z 0. Each coordinate is
+/// reported at its own column.
+std::expected<Point3, CommandError> to_point(const Token& token, const ArgumentSpec& argument) {
+    const std::string usage_hint = "<" + argument.name + "> must be a point x,y or x,y,z";
+    if (token.kind != TokenKind::Number) {
+        return error_at(token.column, usage_hint + ", not '" + token.text + "'");
+    }
+    constexpr std::size_t kMaxCoordinates = 3;
+    std::array<double, kMaxCoordinates> coordinates{};
+    std::size_t count = 0;
+    std::size_t start = 0;
+    for (const auto part : std::views::split(std::string_view(token.text), ',')) {
+        const std::string_view text(part.begin(), part.end());
+        const std::size_t column = column_in(token, start);
+        start += text.size() + 1;
+        // An empty part first: `1,2,3,` has a stray comma, not a fourth
+        // coordinate.
+        if (text.empty()) {
+            return error_at(column, "A coordinate is missing in '" + token.text + "'");
+        }
+        if (count == kMaxCoordinates) {
+            return error_at(column, "A point has at most three coordinates: '" + token.text + "'");
+        }
+        const auto length = length_of(text, column, "A coordinate of <" + argument.name + ">");
+        if (!length) {
+            return std::unexpected(length.error());
+        }
+        coordinates.at(count) = length->value();
+        ++count;
+    }
+    if (count < 2) {
+        return error_at(token.column, usage_hint + ", not '" + token.text + "'");
+    }
+    return Point3{.x = coordinates[0], .y = coordinates[1], .z = coordinates[2]};
+}
+
+/// `token` as a count: a whole number, 1 or more.
+std::expected<std::uint32_t, CommandError> to_count(const Token& token,
+                                                    const ArgumentSpec& argument) {
+    std::uint32_t value = 0;
     const char* const end = std::to_address(token.text.end());
-    double value = 0.0;
     const auto [rest, error] = std::from_chars(token.text.data(), end, value);
-    if (error != std::errc{}) {
-        return error_at(token.column,
-                        "<" + argument.name + "> is not a usable length: '" + token.text + "'");
+    if (token.kind != TokenKind::Number || error != std::errc{} || rest != end || value == 0) {
+        return error_at(
+            token.column,
+            "<" + argument.name + "> must be a whole number, 1 or more, not '" + token.text + "'");
     }
-    const std::string_view unit(rest, end);
-    if (!unit.empty() && lowered(unit) != "mm") {
-        return error_at(token.column, "Unknown unit '" + std::string(unit) + "' in '" + token.text +
-                                          "': lengths are in mm");
+    return value;
+}
+
+/// `token` converted to the kind `argument` takes.
+std::expected<Argument, CommandError> to_argument(const Token& token,
+                                                  const ArgumentSpec& argument) {
+    const auto at = [&token](auto value) {
+        return Argument{.value = std::move(value), .column = token.column};
+    };
+    switch (argument.kind) {
+        case ArgumentKind::Length:
+            return to_length(token, argument).transform(at);
+        case ArgumentKind::Text:
+            return at(token.text);
+        case ArgumentKind::Point:
+            return to_point(token, argument).transform(at);
+        case ArgumentKind::Count:
+            return to_count(token, argument).transform(at);
     }
-    return Millimetres{value};
+    std::unreachable();
 }
 
 /// The word of `options` that `token` names: the one it spells out, or else
@@ -149,29 +235,25 @@ std::expected<std::string, CommandError> choose(const Token& token,
 std::expected<ParsedCommand, CommandError> arguments_of(const CommandSpec& spec,
                                                         std::span<const Token> given,
                                                         std::size_t end_column) {
-    if (given.size() < spec.arguments.size()) {
-        return error_at(end_column, "Missing <" + spec.arguments.at(given.size()).name +
-                                        ">; usage: " + usage(spec));
+    const std::span<const ArgumentSpec> specs(spec.arguments);
+    if (given.size() < specs.size()) {
+        return error_at(end_column,
+                        "Missing <" + specs[given.size()].name + ">; usage: " + usage(spec));
     }
-    if (given.size() > spec.arguments.size()) {
-        return error_at(given[spec.arguments.size()].column,
-                        "Too many arguments; usage: " + usage(spec));
+    const bool repeats = !specs.empty() && specs.back().repeats;
+    if (given.size() > specs.size() && !repeats) {
+        return error_at(given[specs.size()].column, "Too many arguments; usage: " + usage(spec));
     }
     ParsedCommand parsed{.handler = spec.handler, .name = spec.name, .arguments = {}};
-    for (const auto& [token, argument] : std::views::zip(given, spec.arguments)) {
-        switch (argument.kind) {
-            case ArgumentKind::Length: {
-                const auto length = to_length(token, argument);
-                if (!length) {
-                    return std::unexpected(length.error());
-                }
-                parsed.arguments.push_back(Argument{.value = *length, .column = token.column});
-                break;
-            }
-            case ArgumentKind::Text:
-                parsed.arguments.push_back(Argument{.value = token.text, .column = token.column});
-                break;
+    parsed.arguments.reserve(given.size());
+    for (std::size_t index = 0; index < given.size(); ++index) {
+        // Every token past the last spec is one more of the repeating last.
+        const ArgumentSpec& argument = specs[std::min(index, specs.size() - 1)];
+        auto converted = to_argument(given[index], argument);
+        if (!converted) {
+            return std::unexpected(std::move(converted).error());
         }
+        parsed.arguments.push_back(*std::move(converted));
     }
     return parsed;
 }
@@ -231,6 +313,11 @@ std::expected<void, RegistryError> CommandRegistry::add(CommandSpec spec) {
     auto words = split_name(spec.name);
     if (!words) {
         return std::unexpected(RegistryError::InvalidName);
+    }
+    if (!spec.arguments.empty() &&
+        std::ranges::any_of(std::span(spec.arguments).first(spec.arguments.size() - 1),
+                            &ArgumentSpec::repeats)) {
+        return std::unexpected(RegistryError::MisplacedRepeat);
     }
     for (const std::vector<std::string>& other : words_) {
         if (other == *words) {
