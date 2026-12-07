@@ -99,6 +99,13 @@ private:
     void run_sweep_one(const core::ParsedCommand& command);
     void run_sweep_two(const core::ParsedCommand& command);
     void run_loft(const core::ParsedCommand& command);
+    void run_union(const core::ParsedCommand& command);
+    void run_difference(const core::ParsedCommand& command);
+    void run_intersection(const core::ParsedCommand& command);
+
+    /// The selected object `id`, which the model holds: the selection holds
+    /// only objects of the model.
+    [[nodiscard]] const geometry::Object& selected_object(geometry::ObjectId id) const;
 
     /// The shapes of the selected objects, in pick order, if from `least`
     /// to `most` are selected; else logs `wanted` with the count selected,
@@ -118,6 +125,13 @@ private:
     void add_shapes(const std::string& name,
                     std::span<const std::expected<geometry::Shape, geometry::GeometryError>> shapes,
                     const QString& done);
+
+    /// Replaces the selected objects with `shape`, made from them, as one
+    /// undo step: each of them removed, and `shape` added, named as the
+    /// first of them is and on its layer. Logs `done`, or why the shape,
+    /// or the edit, was refused, which changes nothing.
+    void replace_selection(const std::expected<geometry::Shape, geometry::GeometryError>& shape,
+                           const QString& done);
 
     /// Pushes `edit`, then logs `done` or the reason it was refused.
     void push(geometry::Edit edit, const QString& done);
