@@ -69,3 +69,15 @@ Headings within a section, in this order, omitting any that are empty:
   is refused with the reason. With the new commands, `l`, `re` and `s` no
   longer name `layer`, `redo` and `select` on their own: type `la`, `red`
   and `se`.
+- **Sweeps.** Select curves, in order, and turn them into surfaces, or
+  into solids where they are closed and flat: `extrude <vector>` moves each
+  selected curve along the vector (`extrude 0,0,4`), and `revolve <axis
+  point> <axis> <degrees>` turns each about an axis, by a whole number of
+  degrees up to 360. `sweep one` carries profiles along a rail: select the
+  rail first, then the profiles. `sweep two` carries one profile along two
+  rails, turning and scaling it so that it keeps touching both: select the
+  two rails, then the profile, which must be closed and flat. `loft`
+  stretches a smooth surface through two sections or more, all closed or
+  all open, in the order you picked them. The curves you selected stay,
+  and the result goes on the current layer. A command given the wrong
+  number of curves says what it wants.

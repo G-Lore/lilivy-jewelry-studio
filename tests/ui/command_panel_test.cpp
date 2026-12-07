@@ -11,12 +11,22 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
+#include <span>
+#include <utility>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
+#include "lilivy/geometry/curves.hpp"
+#include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/main_window.hpp"
@@ -290,6 +300,109 @@ private Q_SLOTS:
         for (const auto& object : objects().last(3)) {
             QVERIFY(!object.mesh.triangles.empty());
         }
+    }
+
+    // A rail and then a smaller circle across it, picked in that order,
+    // sweep into one tube round the rail, 2 mm thick, with the inputs kept;
+    // picked the other way round, the big circle would go round the small
+    // one. Too few picked is logged as what the command wants, and adds
+    // nothing.
+    void sweep_one_takes_the_rail_first() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+        const auto add = [&document](const auto& shape) {
+            QVERIFY(shape.has_value());
+            auto edit = geometry::Edit::add_object("Circle", document.document().layers().current(),
+                                                   *shape, core::Millimetres{0.01});
+            QVERIFY(edit.has_value());
+            QVERIFY(document.push(*std::move(edit)));
+        };
+        add(geometry::make_circle(core::Point3{0.0, 0.0, 0.0}, core::Vector3{0.0, 0.0, 1.0},
+                                  core::Millimetres{10.0}));
+        add(geometry::make_circle(core::Point3{10.0, 0.0, 0.0}, core::Vector3{0.0, 1.0, 0.0},
+                                  core::Millimetres{1.0}));
+        QCOMPARE(objects().size(), 2U);
+        const std::array<geometry::ObjectId, 2> picked{objects()[0].id, objects()[1].id};
+
+        document.set_selection(std::span{picked}.first(1));
+        type_line(panel, u"sweep one"_s);
+        QVERIFY2(log_of(panel).last().contains(u"rail"_s), qPrintable(log_of(panel).last()));
+        QCOMPARE(objects().size(), 2U);
+
+        document.set_selection(picked);
+        type_line(panel, u"sw o"_s);
+        QCOMPARE(log_of(panel).last(), u"Swept 1 profile along the rail"_s);
+        QCOMPARE(objects().size(), 3U);
+        const auto box = core::bounds(objects().back().mesh);
+        QVERIFY(box.has_value());
+        QVERIFY2(std::abs(box->max.z - 1.0) < 0.05 && std::abs(box->max.x - 11.0) < 0.05,
+                 qPrintable(u"%1, %2"_s.arg(box->max.x).arg(box->max.z)));
+    }
+
+    // Typed closed curves, selected, extrude, revolve and loft into solids;
+    // several curves extrude in one undo step.
+    void extrude_revolve_and_loft_the_selection() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+
+        type_line(panel, u"extrude 0,0,4"_s);
+        QVERIFY2(log_of(panel).last().contains(u"Select one curve or more"_s),
+                 qPrintable(log_of(panel).last()));
+
+        type_line(panel, u"rectangle 0,0 2,3"_s);
+        type_line(panel, u"rectangle 0,0,4 2,3,4"_s);
+        document.select_all();
+        type_line(panel, u"loft"_s);
+        QCOMPARE(log_of(panel).last(), u"Lofted 2 sections"_s);
+        // Capped: the closed rectangles make the 2 × 3 × 4 prism.
+        QVERIFY(std::abs(geometry::volume(objects().back().shape).value_or(0.0) - 24.0) < 1e-3);
+        QCOMPARE(objects().size(), 3U);
+        QVERIFY(!objects().back().mesh.triangles.empty());
+
+        document.set_selection(std::array{objects()[0].id, objects()[1].id});
+        type_line(panel, u"extrude 0,0,1"_s);
+        QCOMPARE(log_of(panel).last(), u"Extruded 2 curves"_s);
+        QCOMPARE(objects().size(), 5U);
+        type_line(panel, u"undo"_s);
+        QCOMPARE(objects().size(), 3U);
+
+        type_line(panel, u"rectangle 2,0 3,4"_s);
+        document.set_selection(std::array{objects().back().id});
+        type_line(panel, u"revolve 0,0 0,1 90"_s);
+        QCOMPARE(log_of(panel).last(), u"Revolved 1 curve 90°"_s);
+        // A quarter of the tube of radii 2 and 3, 4 tall: 5π.
+        QVERIFY(std::abs(geometry::volume(objects().back().shape).value_or(0.0) -
+                         (5 * std::numbers::pi)) < 1e-3);
+        QCOMPARE(objects().size(), 5U);
+        QVERIFY(!objects().back().mesh.triangles.empty());
+    }
+
+    // A closed curve that does not lie flat bounds no face to cap with: it
+    // extrudes into a surface, not a refusal. Of several curves, the one
+    // refused is named by its place in the selection, and none is added.
+    void bent_closed_curve_extrudes_to_a_surface() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+
+        type_line(panel, u"polyline 0,0 5,0 5,5,2 0,5 0,0"_s);
+        QCOMPARE(log_of(panel).last(), u"Added a closed polyline of 4 points"_s);
+        document.select_all();
+        type_line(panel, u"extrude 0,0,1"_s);
+        QCOMPARE(log_of(panel).last(), u"Extruded 1 curve"_s);
+        QCOMPARE(objects().size(), 2U);
+        QVERIFY(!objects().back().mesh.triangles.empty());
+
+        type_line(panel, u"box 1 1 1"_s);
+        document.set_selection(std::array{objects()[0].id, objects()[2].id});
+        type_line(panel, u"extrude 0,0,1"_s);
+        QVERIFY2(log_of(panel).last().startsWith(u"Curve 2: "_s), qPrintable(log_of(panel).last()));
+        QCOMPARE(objects().size(), 3U);
     }
 
     // What the geometry refuses is logged, and nothing is added.
