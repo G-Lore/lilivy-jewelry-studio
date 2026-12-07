@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 
+#include "clip.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
@@ -79,44 +80,8 @@ std::optional<double> hit(const D3& origin, const D3& direction, const D3& a, co
     return distance;
 }
 
-/// A point in clip space: the result of `matrix` on a point, before the
-/// division by `w`.
-struct Clip {
-    float x;
-    float y;
-    float z;
-    float w;
-};
-
-/// How far in front of the near clip plane `point` lies, in clip units:
-/// OpenGL's near plane is z = −w, so this is negative nearer.
-float beyond_near(const Clip& point) noexcept { return point.z + point.w; }
-
-Clip to_clip(const Mat4& matrix, const Point3& point) noexcept {
-    const auto px = static_cast<float>(point.x);
-    const auto py = static_cast<float>(point.y);
-    const auto pz = static_cast<float>(point.z);
-    const auto row = [&](std::size_t index) {
-        return (matrix.at(index, 0) * px) + (matrix.at(index, 1) * py) +
-               (matrix.at(index, 2) * pz) + matrix.at(index, 3);
-    };
-    return {.x = row(0), .y = row(1), .z = row(2), .w = row(3)};
-}
-
-/// The point `along` of the way from `from` to `to`: clip space is where a
-/// segment stays a segment, so the near plane cuts it there exactly.
-Clip lerp(const Clip& from, const Clip& to, float along) noexcept {
-    return {.x = from.x + ((to.x - from.x) * along),
-            .y = from.y + ((to.y - from.y) * along),
-            .z = from.z + ((to.z - from.z) * along),
-            .w = from.w + ((to.w - from.w) * along)};
-}
-
-/// A point on the screen, in pixels from the top-left corner.
-struct Pixel {
-    float x;
-    float y;
-};
+using detail::Clip;
+using detail::Pixel;
 
 /// The distance from `point` to the segment from `from` to `to`.
 float segment_distance(Pixel point, Pixel from, Pixel to) noexcept {
@@ -160,16 +125,10 @@ std::optional<float> pick_mesh(const Ray& ray, const Mesh& mesh) noexcept {
 
 float screen_distance(const Polyline& line, const Mat4& view_projection, float width, float height,
                       float x, float y) noexcept {
-    // A point with w at or below this cannot be divided by it: on or behind
-    // the eye plane, which a near plane in front of the eye already cuts.
-    constexpr float kMinW = 1e-6F;
-    const auto to_pixel = [&](const Clip& clip) -> std::optional<Pixel> {
-        if (!(clip.w > kMinW)) {
-            return std::nullopt;
-        }
-        return Pixel{.x = ((clip.x / clip.w) + 1.0F) / 2 * width,
-                     .y = (1.0F - (clip.y / clip.w)) / 2 * height};
-    };
+    using detail::beyond_near;
+    using detail::lerp;
+    using detail::to_clip;
+    const auto to_pixel = [&](const Clip& clip) { return detail::to_pixel(clip, width, height); };
     float nearest = std::numeric_limits<float>::infinity();
     const Pixel cursor{.x = x, .y = y};
     for (std::size_t index = 1; index < line.points.size(); ++index) {
