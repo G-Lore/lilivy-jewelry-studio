@@ -47,6 +47,7 @@ int main(int argc, char** argv) {
     using namespace Qt::StringLiterals;
 
     const QApplication application(argc, argv);
+    QApplication::setOrganizationName(u"Lilivy"_s);
     QApplication::setApplicationName(u"Lilivy Jewelry Studio"_s);
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
 

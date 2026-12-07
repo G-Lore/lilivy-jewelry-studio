@@ -13,6 +13,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolButton>
 #include <QtLogging>
 
 #include <array>
@@ -25,6 +26,7 @@
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
@@ -394,6 +396,42 @@ private Q_SLOTS:
         QVERIFY(!document.push(geometry::Edit::remove_layer(core::LayerTable::kDefaultLayer)));
         QCOMPARE(window.statusBar()->currentMessage(),
                  describe(geometry::EditError{core::LayerError::LastLayer}));
+    }
+
+    // The status bar's Osnap bar has every kind on at first; a toggle turns
+    // its kind off for the command panel at once, and for the next window,
+    // which reads it back from the settings.
+    void osnap_bar_turns_kinds_off_and_remembers() {
+        const auto end_button = [](const MainWindow& window) {
+            auto* button = window.statusBar()->findChild<QToolButton*>(u"osnap_end"_s);
+            if (button == nullptr) {
+                qFatal("The status bar has no osnap_end");
+            }
+            return button;
+        };
+        {
+            DocumentController document;
+            MainWindow window(document);
+            auto* panel = window.findChild<CommandPanel*>();
+            QVERIFY(panel != nullptr);
+            QVERIFY(panel->snap_kinds() == core::SnapKindSet::all());
+            QToolButton* end = end_button(window);
+            QVERIFY(end->isChecked());
+            end->click();
+            QVERIFY(!panel->snap_kinds().contains(core::SnapKind::End));
+            QVERIFY(panel->snap_kinds().contains(core::SnapKind::Mid));
+        }
+        {
+            DocumentController document;
+            MainWindow window(document);
+            auto* panel = window.findChild<CommandPanel*>();
+            QVERIFY(panel != nullptr);
+            QVERIFY(!panel->snap_kinds().contains(core::SnapKind::End));
+            QToolButton* end = end_button(window);
+            QVERIFY(!end->isChecked());
+            end->click();  // Back on, for the tests that follow.
+            QVERIFY(panel->snap_kinds() == core::SnapKindSet::all());
+        }
     }
 };
 
