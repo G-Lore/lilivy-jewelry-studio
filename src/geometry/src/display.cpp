@@ -20,7 +20,6 @@
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 
-#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <optional>
@@ -33,6 +32,7 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "shape_access.hpp"
+#include "topology.hpp"
 #include "triangulate.hpp"
 
 namespace lilivy::geometry {
@@ -49,14 +49,6 @@ constexpr double kAngularDeflection = 0.5;
 
 core::Point3 to_point(const gp_Pnt& point) noexcept {
     return core::Point3{.x = point.X(), .y = point.Y(), .z = point.Z()};
-}
-
-/// Whether `edge` closes one of `faces` onto itself: the seam of a periodic
-/// surface, which the kernel stores but nobody drew.
-bool is_seam(const TopoDS_Edge& edge, const ShapeList& faces) {
-    return std::ranges::any_of(faces, [&edge](const TopoDS_Shape& face) {
-        return BRep_Tool::IsClosed(edge, TopoDS::Face(face));
-    });
 }
 
 /// `edge` as the meshing left it on the first of `faces` that has its
@@ -114,7 +106,7 @@ core::Wireframe wireframe(const TopoDS_Shape& shape, core::Millimetres deflectio
         const TopoDS_Edge& edge = TopoDS::Edge(edges.FindKey(index));
         const int found = edge_faces.FindIndex(edge);
         const ShapeList& faces = found > 0 ? edge_faces.FindFromIndex(found) : no_faces;
-        if (BRep_Tool::Degenerated(edge) || is_seam(edge, faces)) {
+        if (BRep_Tool::Degenerated(edge) || detail::is_seam(edge, faces)) {
             result.edges.emplace_back();  // Kept, so the indices stay the map's.
             continue;
         }
