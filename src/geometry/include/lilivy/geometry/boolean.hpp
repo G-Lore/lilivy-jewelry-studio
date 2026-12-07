@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <expected>
+#include <span>
+
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/shape.hpp"
+
+namespace lilivy::geometry {
+
+// The booleans: each combines solids into a new shape and leaves its inputs
+// as they were. An input must be a solid, or several solids together (what
+// a union of solids that do not touch makes); any other shape, such as a
+// curve or a surface, is rejected as `InvalidArgument` before the kernel is
+// called, naming it by its place among the inputs, counted from 1 in the
+// order they are given ("input 2"; a difference's target is input 1).
+//
+// Faces closer than `kModelingTolerance` (tolerance.hpp) count as touching,
+// and faces of the result that lie on one surface are merged where merging
+// keeps the same solids (in OCCT 8.0.1 it does not always), so two boxes
+// side by side unite into one box of six faces. A result with no solid in
+// it is rejected as `InvalidArgument`. The kernel's own failures are a
+// `KernelFailure` naming what it reported, and so is a result it finds
+// invalid.
+//
+// The kernel runs on the calling thread: no operation here starts a thread.
+
+/// The union of `solids`, two or more.
+[[nodiscard]] std::expected<Shape, GeometryError> boolean_union(
+    std::span<const Shape> solids) noexcept;
+
+/// What is left of `target` once every one of `tools`, one or more, is
+/// taken out of it. A tool that misses the target takes nothing; tools that
+/// take all of it leave nothing, which is rejected.
+[[nodiscard]] std::expected<Shape, GeometryError> boolean_difference(
+    const Shape& target, std::span<const Shape> tools) noexcept;
+
+/// The part that `first` and `second` share. Two solids that share no
+/// volume, apart or only touching, are rejected.
+[[nodiscard]] std::expected<Shape, GeometryError> boolean_intersection(
+    const Shape& first, const Shape& second) noexcept;
+
+}  // namespace lilivy::geometry
