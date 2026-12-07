@@ -19,6 +19,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR011](adr011-dependencies-through-vcpkg.md) | Third-party libraries come from vcpkg in manifest mode | Accepted |
 | [ADR012](adr012-viewport-draws-meshes.md) | The viewport draws meshes with its own OpenGL, not OpenCASCADE's AIS | Accepted |
 | [ADR013](adr013-direct-modeling-without-feature-history.md) | Direct modeling without feature history | Accepted |
+| [ADR014](adr014-modeling-tolerances-and-deflection-floor.md) | Modeling tolerances and the display deflection floor: one micrometre, rejected below | Accepted |
 
 ## When to write one
 

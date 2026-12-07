@@ -56,7 +56,10 @@ them: an object of the document, on a layer, added through the undo stack.
   `Edit::group` makes several one, rejected whole and undone whole) and
   `Document` (the layers, the model and their `core::UndoStack`). The model
   and the layers are read-only from outside the document: every change is an
-  `Edit` pushed onto the stack, so every change can be undone.
+  `Edit` pushed onto the stack, so every change can be undone. The project's
+  tolerances live in `tolerance.hpp`: the modeling tolerance, below which
+  two points are one, the floor under every display deflection, and the
+  modeling extent, the largest size a factory takes (ADR014).
 - **Depends on:** `core`, OpenCASCADE and the other geometry libraries, all
   from vcpkg (ADR011).
 - **Must never know about:** Qt, because a geometry operation must be

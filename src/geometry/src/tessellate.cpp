@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
 #include "triangulate.hpp"
 
@@ -121,6 +123,11 @@ std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
                                                      core::Millimetres deflection) {
     if (!is_positive_length(deflection)) {
         return not_positive("the deflection", deflection);
+    }
+    if (deflection < kDeflectionFloor) {
+        return fail(GeometryErrorKind::InvalidArgument,
+                    std::format("the deflection must be at least {} mm, not {}",
+                                kDeflectionFloor.value(), deflection.value()));
     }
     const BRepMesh_IncrementalMesh mesher{shape, deflection.value()};
     if (!mesher.IsDone()) {

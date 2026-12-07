@@ -13,9 +13,10 @@ namespace lilivy::geometry {
 /// Triangulates `shape` for display.
 ///
 /// `deflection` bounds the distance between the triangles and the true
-/// surface; one that is not positive and finite is rejected as
-/// `InvalidArgument`. The result keeps every `core::Mesh` guarantee:
-/// positions are in model space, with each face's placement applied, and
+/// surface; one that is not finite, or is below `kDeflectionFloor`
+/// (tolerance.hpp), is rejected as `InvalidArgument`: a smaller one would
+/// ask the kernel for unboundedly many triangles on a curved face. The result keeps every
+/// `core::Mesh` guarantee: positions are in model space, with each face's placement applied, and
 /// each triangle winds outward, with each face's orientation applied. Each
 /// face has positions of its own, so normals do not blend across an edge.
 ///

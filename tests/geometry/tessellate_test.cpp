@@ -20,6 +20,7 @@
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -134,6 +135,18 @@ TEST(Tessellate, RejectsADeflectionThatIsNotPositive) {
         ASSERT_FALSE(mesh.has_value()) << "deflection " << deflection;
         EXPECT_EQ(mesh.error().kind, GeometryErrorKind::InvalidArgument);
     }
+}
+
+// The floor itself is accepted and the next double below it is not (#5).
+// A box is enough: the check comes before the kernel, whatever the faces.
+TEST(Tessellate, RejectsADeflectionBelowTheFloor) {
+    const Shape box = make_test_box();
+    const auto at_floor = tessellate(box, kDeflectionFloor);
+    EXPECT_TRUE(at_floor.has_value()) << at_floor.error().message;
+    const double below = std::nextafter(kDeflectionFloor.value(), 0.0);
+    const auto mesh = tessellate(box, Millimetres{below});
+    ASSERT_FALSE(mesh.has_value()) << "a deflection below the floor was taken";
+    EXPECT_EQ(mesh.error().kind, GeometryErrorKind::InvalidArgument);
 }
 
 }  // namespace
