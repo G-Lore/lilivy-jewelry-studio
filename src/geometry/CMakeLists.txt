@@ -9,6 +9,7 @@ add_library(lilivy_geometry STATIC
     src/curves.cpp
     src/display.cpp
     src/edit.cpp
+    src/fillet.cpp
     src/model.cpp
     src/primitives.cpp
     src/shape.cpp
@@ -26,7 +27,7 @@ target_include_directories(lilivy_geometry SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_
 
 target_link_libraries(lilivy_geometry
     PUBLIC lilivy::core
-    PRIVATE TKBO TKBool TKShHealing TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
+    PRIVATE TKFillet TKBO TKBool TKShHealing TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
 
 target_compile_features(lilivy_geometry PUBLIC cxx_std_23)
 lilivy_set_warnings(lilivy_geometry)

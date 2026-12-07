@@ -33,6 +33,7 @@ add_executable(lilivy_geometry_tests
     geometry/curves_test.cpp
     geometry/display_test.cpp
     geometry/document_test.cpp
+    geometry/fillet_test.cpp
     geometry/guarded_test.cpp
     geometry/primitives_test.cpp
     geometry/sweep_test.cpp
