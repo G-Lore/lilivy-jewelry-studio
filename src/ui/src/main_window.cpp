@@ -6,6 +6,9 @@
 
 #include <QAction>
 #include <QColor>
+#include <QDialog>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
 #include <QList>
@@ -18,12 +21,14 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/interchange.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/selection.hpp"
@@ -100,6 +105,18 @@ MainWindow::MainWindow(DocumentController& document)
 
     // The menu bar owns the menus, and the menus their actions (Qt parent
     // ownership, inside Qt).
+    QMenu* file = menuBar()->addMenu(tr("&File"));
+    file->setObjectName(u"file"_s);
+    QAction* import_action = file->addAction(tr("&Import..."));
+    import_action->setObjectName(u"import"_s);
+    connect(import_action, &QAction::triggered, this, &MainWindow::choose_import);
+    QAction* export_selected = file->addAction(tr("Export &Selected..."));
+    export_selected->setObjectName(u"export_selected"_s);
+    connect(export_selected, &QAction::triggered, this, [this] { choose_export(true); });
+    QAction* export_all = file->addAction(tr("Export &All..."));
+    export_all->setObjectName(u"export_all"_s);
+    connect(export_all, &QAction::triggered, this, [this] { choose_export(false); });
+
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
     edit->setObjectName(u"edit"_s);
     undo_ = edit->addAction(tr("&Undo"));
@@ -148,9 +165,7 @@ MainWindow::MainWindow(DocumentController& document)
             document_->set_selection(before_click_);
         }
     });
-    connect(document_, &DocumentController::rejected, this, [this](const QString& reason) {
-        statusBar()->showMessage(reason, kMessageMilliseconds);
-    });
+    connect(document_, &DocumentController::rejected, this, &MainWindow::report);
     document_changed();
 }
 
@@ -176,6 +191,76 @@ void MainWindow::document_changed() {
     grid_->set_scene(scene);
     undo_->setEnabled(document.can_undo());
     redo_->setEnabled(document.can_redo());
+}
+
+bool MainWindow::import_from(const QString& path) {
+    auto imported = import_file(document_->document(), path);
+    if (!imported) {
+        report(imported.error());
+        return false;
+    }
+    if (!document_->push(std::move(imported->edit))) {
+        return false;  // The controller has said why (`rejected`).
+    }
+    const QString name = QFileInfo(path).fileName();
+    report(imported->objects == 1
+               ? tr("Imported 1 object from %1").arg(name)
+               : tr("Imported %1 objects from %2").arg(imported->objects).arg(name));
+    return true;
+}
+
+bool MainWindow::export_to(const QString& path, bool selected_only) {
+    const geometry::Document& document = document_->document();
+    std::vector<geometry::ObjectId> ids;
+    if (selected_only) {
+        const auto selected = document_->selection().ids();
+        ids.assign(selected.begin(), selected.end());
+    } else {
+        std::ranges::transform(document.model().objects(), std::back_inserter(ids),
+                               &geometry::Object::id);
+    }
+    if (ids.empty()) {
+        report(selected_only ? tr("Nothing is selected") : tr("The document is empty"));
+        return false;
+    }
+    if (auto written = export_file(document, ids, path); !written) {
+        report(written.error());
+        return false;
+    }
+    report(tr("Exported to %1").arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+void MainWindow::choose_import() {
+    const QString path = QFileDialog::getOpenFileName(
+        this, tr("Import"), {}, tr("STEP or STL (*.step *.stp *.stl);;All files (*)"));
+    if (!path.isEmpty()) {
+        import_from(path);
+    }
+}
+
+void MainWindow::choose_export(bool selected_only) {
+    const QString step = tr("STEP (*.step *.stp)");
+    const QString stl = tr("STL (*.stl)");
+    QFileDialog dialog(this, selected_only ? tr("Export Selected") : tr("Export All"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setNameFilters({step, stl});
+    // The dialog appends the chosen filter's extension to a name typed
+    // without one before it asks about overwriting, so the question is
+    // asked about the file that will really be written.
+    dialog.setDefaultSuffix(u"step"_s);
+    connect(&dialog, &QFileDialog::filterSelected, &dialog, [&dialog, stl](const QString& filter) {
+        dialog.setDefaultSuffix(filter == stl ? u"stl"_s : u"step"_s);
+    });
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) {
+        return;
+    }
+    export_to(dialog.selectedFiles().constFirst(), selected_only);
+}
+
+void MainWindow::report(const QString& message) {
+    statusBar()->showMessage(message, kMessageMilliseconds);
 }
 
 }  // namespace lilivy::ui

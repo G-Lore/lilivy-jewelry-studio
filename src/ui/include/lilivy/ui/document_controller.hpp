@@ -16,7 +16,7 @@
 namespace lilivy::ui {
 
 /// How closely the triangles and edges of every object the application adds
-/// to the document follow its shape.
+/// to the document follow its shape, and of what it writes to an STL file.
 inline constexpr core::Millimetres kDisplayDeflection{0.01};
 
 /// The open document, for the widgets that show and edit it: every edit,

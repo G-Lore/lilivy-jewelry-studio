@@ -6,6 +6,7 @@
 add_library(lilivy_ui STATIC
     include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/document_controller.hpp
+    include/lilivy/ui/interchange.hpp
     include/lilivy/ui/layer_colours.hpp
     include/lilivy/ui/layers_panel.hpp
     include/lilivy/ui/main_window.hpp
@@ -15,6 +16,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/viewport_grid.hpp
     src/command_panel.cpp
     src/document_controller.cpp
+    src/interchange.cpp
     src/layer_colours.cpp
     src/layers_panel.cpp
     src/main_window.cpp
