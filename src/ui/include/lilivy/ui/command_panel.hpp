@@ -5,6 +5,7 @@
 #include <QWidget>
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <span>
@@ -12,10 +13,14 @@
 #include <vector>
 
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/units.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/fillet.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
 class QEvent;
@@ -52,12 +57,41 @@ namespace lilivy::ui {
 /// go on the current layer, several as one undo step, and a refusal among
 /// several names the curve by its place in the selection. Too few objects
 /// selected, or too many, is logged as what the command wanted.
+///
+/// `fillet <radius>` and `chamfer <distance>` take one selected solid, a
+/// size from the modeling tolerance to the modeling extent, and then wait
+/// for its edges: the panel says so, and a click in any view picks the
+/// edge of that solid nearest the click, within `kPickTolerance` pixels,
+/// that no face hides (of two the same distance away, the nearer the
+/// eye), or lets it go if it was picked. The picked edges are drawn over
+/// the scene (`ViewportGrid::set_overlay`). Enter on an empty line rounds
+/// or bevels them, in place, as one undo step (`Edit::replace_shape`: the
+/// solid keeps its id, name and layer); if the geometry refuses them, the
+/// command says why and keeps waiting, its picks kept. Esc
+/// cancels, and so does any change to the document or the selection,
+/// which leave the document as it was. While a command waits, a typed
+/// line runs nothing, and the main window hands every click in a view to
+/// the panel (`take_click`) rather than to the selection.
 class CommandPanel final : public QWidget {
     Q_OBJECT
 
 public:
     /// `document` and `viewports` must outlive the panel.
     CommandPanel(DocumentController& document, ViewportGrid& viewports);
+
+    /// Whether a command waits for picks in the views.
+    [[nodiscard]] bool waiting() const noexcept { return prompt_.has_value(); }
+
+    /// Hands a click in a view to the command that waits, if one does:
+    /// returns whether it took the click.
+    bool take_click(const PickRequest& request);
+
+    /// The last click taken was the first of a double-click: takes back
+    /// what it did. Returns whether a command waits, and so took it.
+    bool withdraw_click();
+
+    /// The edges picked so far, in the order they were first picked.
+    [[nodiscard]] std::span<const geometry::EdgeId> picked_edges() const noexcept;
 
 protected:
     /// Takes Up, Down and Tab from the input line, and leaves the undo and
@@ -66,6 +100,20 @@ protected:
 
 private:
     using Handler = void (CommandPanel::*)(const core::ParsedCommand&);
+
+    /// What a command that waits for edges does with them.
+    enum class EdgeOperation : std::uint8_t { Fillet, Chamfer };
+
+    /// A command waiting for edges of one solid: `size` is the radius or
+    /// the distance.
+    struct EdgePrompt {
+        EdgeOperation operation;
+        core::Millimetres size;
+        geometry::ObjectId object;
+        std::vector<geometry::EdgeId> picked;
+        /// `picked` before the last click, which a double-click puts back.
+        std::vector<geometry::EdgeId> before_click;
+    };
 
     void add_command(const std::string& name, std::vector<core::ArgumentSpec> arguments,
                      Handler handler);
@@ -102,6 +150,21 @@ private:
     void run_union(const core::ParsedCommand& command);
     void run_difference(const core::ParsedCommand& command);
     void run_intersection(const core::ParsedCommand& command);
+    void run_fillet(const core::ParsedCommand& command);
+    void run_chamfer(const core::ParsedCommand& command);
+
+    /// Starts waiting for edges of the one selected solid, the size (the
+    /// command's first argument) checked first, or logs what is wrong.
+    void start_edge_prompt(EdgeOperation operation, const core::ParsedCommand& command);
+    /// Runs the operation on the picked edges and ends the wait; if the
+    /// geometry refuses them, logs why and keeps waiting.
+    void finish_edge_prompt();
+    /// Ends the wait, changing nothing, and logs `why`.
+    void cancel_edge_prompt(const QString& why);
+    /// Ends the wait: no command waits, and no edge is drawn picked.
+    void end_edge_prompt();
+    /// Draws the picked edges over the scene.
+    void show_picked();
 
     /// The selected object `id`, which the model holds: the selection holds
     /// only objects of the model.
@@ -147,10 +210,11 @@ private:
     // Children of the panel, which owns them.
     QLineEdit* input_;
     QPlainTextEdit* log_;
-    std::vector<QString> history_;  // Lines entered, oldest first.
-    std::size_t recalled_ = 0;      // The history entry shown; its size if none.
-    QString draft_;                 // The line being typed, kept while recalling.
-    QString rejection_;             // The last reason the document gave.
+    std::vector<QString> history_;      // Lines entered, oldest first.
+    std::size_t recalled_ = 0;          // The history entry shown; its size if none.
+    QString draft_;                     // The line being typed, kept while recalling.
+    QString rejection_;                 // The last reason the document gave.
+    std::optional<EdgePrompt> prompt_;  // The command that waits, if one does.
 };
 
 }  // namespace lilivy::ui

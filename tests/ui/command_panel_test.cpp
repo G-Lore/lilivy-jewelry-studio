@@ -5,6 +5,7 @@
 #include <QLineEdit>
 #include <QObject>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 #include <QTest>
@@ -14,16 +15,21 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/pick.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
+#include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -63,6 +69,61 @@ void type_line(const CommandPanel& panel, const QString& line) {
     QTest::keyClicks(&input, line);
     QTest::keyClick(&input, Qt::Key_Return);
 }
+
+// Where `view` draws the world point (`x`, `y`, `z`), in its pixels.
+QPoint pixel_of(const Viewport& view, float x, float y, float z) {
+    const float aspect = static_cast<float>(view.width()) / static_cast<float>(view.height());
+    const core::Vec3 ndc = core::transform_point(
+        view.camera().projection(aspect) * view.camera().view(), {.x = x, .y = y, .z = z});
+    return {
+        static_cast<int>(std::lround((ndc.x + 1.0F) / 2.0F * static_cast<float>(view.width()))),
+        static_cast<int>(std::lround((1.0F - ndc.y) / 2.0F * static_cast<float>(view.height())))};
+}
+
+// A main window, shown and active, holding a 10 mm cube from the origin,
+// selected, with a command waiting for its edges once `start` has typed it.
+struct CubeToRound {
+    DocumentController document;
+    MainWindow window{document};
+    CommandPanel* panel = nullptr;
+    geometry::ObjectId cube{0};
+
+    bool open() {
+        window.resize(1000, 800);
+        window.show();
+        if (!QTest::qWaitForWindowExposed(&window)) {
+            return false;
+        }
+        window.activateWindow();
+        if (!QTest::qWaitForWindowActive(&window)) {
+            return false;
+        }
+        panel = window.findChild<CommandPanel*>();
+        if (panel == nullptr) {
+            return false;
+        }
+        type_line(*panel, u"box 10 10 10"_s);
+        cube = document.document().model().objects().front().id;
+        document.set_selection(std::array{cube});
+        return true;
+    }
+
+    [[nodiscard]] Viewport& top() const {
+        return window.viewports().viewport(core::StandardView::Top);
+    }
+
+    // A click in the Top view, `offset` pixels from where it draws
+    // (`x`, `y`) on the cube's top face.
+    void click(float x, float y, QPoint offset = {}) const {
+        Viewport& view = top();
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier,
+                          pixel_of(view, x, y, 10.0F) + offset);
+    }
+
+    [[nodiscard]] double volume() const {
+        return geometry::volume(document.document().model().objects().front().shape).value_or(-1.0);
+    }
+};
 
 class CommandPanelTest final : public QObject {
     Q_OBJECT
@@ -505,6 +566,320 @@ private Q_SLOTS:
         QVERIFY2(log_of(panel).last().contains(u"same point"_s), qPrintable(log_of(panel).last()));
         QVERIFY(document.document().model().objects().empty());
         QVERIFY(!document.document().can_undo());
+    }
+
+    // `fillet 1` waits for edges: a click near the cube's right side in the
+    // Top view picks an edge there, drawn over the scene, without touching
+    // the selection; a second click lets it go, a third picks it again, and
+    // one far from every edge picks nothing. Enter rounds it in place, as
+    // one undo step.
+    void fillet_rounds_the_edges_picked_in_a_view() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        Viewport& top = scene.top();
+
+        type_line(panel, u"fillet 1"_s);
+        QVERIFY(panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Select edges to fillet; Enter to finish, Esc to cancel"_s);
+
+        scene.click(10, 5, QPoint(3, 0));
+        QCOMPARE(panel.picked_edges().size(), 1U);
+        QCOMPARE(top.overlay_lines(), 1U);
+        QCOMPARE(scene.document.selection().ids().size(), 1U);
+        scene.click(10, 5, QPoint(3, 0));
+        QVERIFY(panel.picked_edges().empty());
+        QCOMPARE(top.overlay_lines(), 0U);
+        scene.click(10, 5, QPoint(3, 0));
+        scene.click(5, 5);
+        QCOMPARE(log_of(panel).last(), u"No edge of the solid is there"_s);
+        QCOMPARE(panel.picked_edges().size(), 1U);
+
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(top.overlay_lines(), 0U);
+        QCOMPARE(log_of(panel).last(), u"Filleted 1 edge"_s);
+        QCOMPARE(scene.document.document().model().objects().size(), 1U);
+        QVERIFY(scene.document.document().model().objects().front().id == scene.cube);
+        const double rounded = 1000.0 - ((1.0 - (std::numbers::pi / 4.0)) * 10.0);
+        QVERIFY2(std::abs(scene.volume() - rounded) < 1e-6,
+                 qPrintable(QString::number(scene.volume())));
+        QCOMPARE(scene.document.selection().ids().size(), 1U);
+
+        type_line(panel, u"undo"_s);
+        QVERIFY(std::abs(scene.volume() - 1000.0) < 1e-6);
+        QCOMPARE(scene.document.document().model().objects().size(), 1U);
+    }
+
+    // Esc leaves the document as it was: nothing pushed, so redo is still
+    // there; and so does Enter with no edge picked. A typed line runs
+    // nothing while the command waits, and a change to the selection
+    // cancels it.
+    void chamfer_cancels_and_refuses() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        type_line(panel, u"box 1 1 1"_s);
+        type_line(panel, u"undo"_s);
+        QVERIFY(scene.document.document().can_redo());
+        scene.document.set_selection(std::array{scene.cube});
+
+        type_line(panel, u"chamfer 1"_s);
+        QVERIFY(panel.waiting());
+        scene.click(10, 5, QPoint(3, 0));
+        QCOMPARE(panel.picked_edges().size(), 1U);
+        type_line(panel, u"box 2 2 2"_s);
+        QVERIFY(panel.waiting());
+        QCOMPARE(scene.document.document().model().objects().size(), 1U);
+        QTest::keyClick(&input_of(panel), Qt::Key_Escape);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Cancelled"_s);
+        QCOMPARE(scene.top().overlay_lines(), 0U);
+        QVERIFY(scene.document.document().can_redo());
+        QVERIFY(std::abs(scene.volume() - 1000.0) < 1e-6);
+        QCOMPARE(scene.document.selection().ids().size(), 1U);
+
+        type_line(panel, u"chamfer 1"_s);
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QCOMPARE(log_of(panel).last(), u"No edge was picked: nothing changed"_s);
+        QVERIFY(scene.document.document().can_redo());
+
+        type_line(panel, u"chamfer 1"_s);
+        scene.click(10, 5, QPoint(3, 0));
+        // The first click of a double-click is taken back.
+        QVERIFY(panel.withdraw_click());
+        QVERIFY(panel.picked_edges().empty());
+        scene.document.select_none();
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Cancelled: the selection changed"_s);
+        QVERIFY(!panel.withdraw_click());
+
+        type_line(panel, u"fillet 1"_s);
+        QVERIFY(!panel.waiting());
+        QVERIFY2(log_of(panel).last().contains(u"Select one solid to fillet"_s),
+                 qPrintable(log_of(panel).last()));
+    }
+
+    // Seen from the top, each side of the cube is two edges on one screen
+    // line, its top edge and its bottom one: a click near a side picks the
+    // top edge, the one nearer the eye, whichever the kernel numbers first.
+    void click_picks_the_edge_nearer_the_eye() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        type_line(panel, u"fillet 1"_s);
+        // Each side's middle, and a nudge away from the cube on the screen,
+        // where y grows down.
+        const std::array<std::pair<std::array<float, 2>, QPoint>, 4> sides{{
+            {{10.0F, 5.0F}, QPoint(3, 0)},
+            {{0.0F, 5.0F}, QPoint(-3, 0)},
+            {{5.0F, 10.0F}, QPoint(0, -3)},
+            {{5.0F, 0.0F}, QPoint(0, 3)},
+        }};
+        const auto& edges = scene.document.document().model().objects().front().edges.edges;
+        for (const auto& [at, nudge] : sides) {
+            scene.click(at[0], at[1], nudge);
+            QVERIFY(!panel.picked_edges().empty());
+            const core::Polyline& picked = edges.at(panel.picked_edges().back().value());
+            for (const core::Point3& point : picked.points) {
+                QVERIFY2(std::abs(point.z - 10.0) < 1e-6, qPrintable(QString::number(point.z)));
+            }
+        }
+        QCOMPARE(panel.picked_edges().size(), 4U);
+    }
+
+    // In the Perspective view a back edge of the cube shows through its
+    // front faces on the screen, but a click there does not pick it: a face
+    // hides it.
+    void hidden_edge_is_not_picked() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        Viewport& view = scene.window.viewports().viewport(core::StandardView::Perspective);
+        scene.window.viewports().zoom_extents();
+        static_cast<void>(view.grabFramebuffer());  // The fit waits for a paint.
+        if (!view.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        // An edge whose middle lies behind a face, seen along the ray
+        // through where it is drawn.
+        const geometry::Object& cube = scene.document.document().model().objects().front();
+        const float aspect = static_cast<float>(view.width()) / static_cast<float>(view.height());
+        const core::Mat4 to_clip = view.camera().projection(aspect) * view.camera().view();
+        std::optional<std::pair<std::uint32_t, core::Vec3>> hidden;
+        for (std::size_t index = 0; index < cube.edges.edges.size() && !hidden; ++index) {
+            const auto& points = cube.edges.edges[index].points;
+            if (points.size() < 2) {
+                continue;
+            }
+            // The cube's edges are straight: their middle is halfway.
+            const core::Vec3 at{
+                .x = static_cast<float>((points.front().x + points.back().x) / 2.0),
+                .y = static_cast<float>((points.front().y + points.back().y) / 2.0),
+                .z = static_cast<float>((points.front().z + points.back().z) / 2.0)};
+            const core::Vec3 ndc = core::transform_point(to_clip, at);
+            const core::Ray ray = view.camera().ray_at(ndc.x, ndc.y, aspect);
+            const auto hit = core::pick_mesh(ray, cube.mesh);
+            if (hit && core::dot(at - ray.origin, ray.direction) > *hit + 1.0F) {
+                hidden.emplace(static_cast<std::uint32_t>(index), at);
+            }
+        }
+        QVERIFY(hidden.has_value());
+
+        type_line(panel, u"fillet 1"_s);
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier,
+                          pixel_of(view, hidden->second.x, hidden->second.y, hidden->second.z));
+        for (const geometry::EdgeId id : panel.picked_edges()) {
+            QVERIFY(id.value() != hidden->first);
+        }
+    }
+
+    // A click on a face, two pixels in from a visible edge of it, picks
+    // that edge: a face the click meets hides only what lies behind it.
+    void visible_edge_is_picked_from_a_face() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        Viewport& view = scene.window.viewports().viewport(core::StandardView::Perspective);
+        scene.window.viewports().zoom_extents();
+        static_cast<void>(view.grabFramebuffer());  // The fit waits for a paint.
+        if (!view.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        const geometry::Object& cube = scene.document.document().model().objects().front();
+        const float aspect = static_cast<float>(view.width()) / static_cast<float>(view.height());
+        const core::Mat4 to_clip = view.camera().projection(aspect) * view.camera().view();
+        const auto ray_through = [&](QPoint pixel) {
+            const float ndc_x =
+                (2.0F * static_cast<float>(pixel.x()) / static_cast<float>(view.width())) - 1.0F;
+            const float ndc_y =
+                1.0F - (2.0F * static_cast<float>(pixel.y()) / static_cast<float>(view.height()));
+            return view.camera().ray_at(ndc_x, ndc_y, aspect);
+        };
+        const QPoint centre = pixel_of(view, 5.0F, 5.0F, 5.0F);
+        // A visible edge, and a pixel two in from its middle toward the
+        // cube's centre on the screen, where the ray meets a face.
+        std::optional<std::pair<std::uint32_t, QPoint>> visible;
+        for (std::size_t index = 0; index < cube.edges.edges.size() && !visible; ++index) {
+            const auto& points = cube.edges.edges[index].points;
+            if (points.size() < 2) {
+                continue;
+            }
+            // The cube's edges are straight: their middle is halfway.
+            const core::Vec3 at{
+                .x = static_cast<float>((points.front().x + points.back().x) / 2.0),
+                .y = static_cast<float>((points.front().y + points.back().y) / 2.0),
+                .z = static_cast<float>((points.front().z + points.back().z) / 2.0)};
+            const core::Vec3 ndc = core::transform_point(to_clip, at);
+            const core::Ray ray = view.camera().ray_at(ndc.x, ndc.y, aspect);
+            const auto hit = core::pick_mesh(ray, cube.mesh);
+            if (!hit || std::abs(core::dot(at - ray.origin, ray.direction) - *hit) > 0.01F) {
+                continue;  // Hidden, or on the outline with no face to meet.
+            }
+            const QPoint on_edge = pixel_of(view, at.x, at.y, at.z);
+            const QPoint inward = centre - on_edge;
+            const double length = std::hypot(inward.x(), inward.y());
+            const QPoint click =
+                on_edge + QPoint(static_cast<int>(std::lround(2.0 * inward.x() / length)),
+                                 static_cast<int>(std::lround(2.0 * inward.y() / length)));
+            if (core::pick_mesh(ray_through(click), cube.mesh)) {
+                visible.emplace(static_cast<std::uint32_t>(index), click);
+            }
+        }
+        QVERIFY(visible.has_value());
+
+        type_line(panel, u"fillet 1"_s);
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, visible->second);
+        QCOMPARE(panel.picked_edges().size(), 1U);
+        QCOMPARE(panel.picked_edges().front().value(), visible->first);
+    }
+
+    // A cylinder's top circle, seen edge-on in the Front view, is one screen
+    // line for its near half and its far half. A click just below it, on
+    // the side face, picks it: its near half is in front of that face.
+    void edge_on_circle_is_picked_from_its_face() {
+        DocumentController document;
+        MainWindow window(document);
+        window.resize(1000, 800);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        type_line(*panel, u"cylinder 0,0,0 0,0,1 5 10"_s);
+        const geometry::Object& cylinder = document.document().model().objects().front();
+        document.set_selection(std::array{cylinder.id});
+        Viewport& front = window.viewports().viewport(core::StandardView::Front);
+        window.viewports().zoom_extents();
+        static_cast<void>(front.grabFramebuffer());  // The fit waits for a paint.
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+
+        type_line(*panel, u"fillet 1"_s);
+        // Below the top on the screen is down the side face.
+        QTest::mouseClick(&front, Qt::LeftButton, Qt::NoModifier,
+                          pixel_of(front, -3.3F, 0.0F, 10.0F) + QPoint(0, 2));
+        QCOMPARE(panel->picked_edges().size(), 1U);
+        const auto& points = cylinder.edges.edges.at(panel->picked_edges().front().value()).points;
+        for (const core::Point3& point : points) {
+            QVERIFY2(std::abs(point.z - 10.0) < 1e-6, qPrintable(QString::number(point.z)));
+        }
+    }
+
+    // A size that can never work is refused before any edge is picked, and
+    // so is an object that is not a solid.
+    void size_and_solid_are_checked_before_picking() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        type_line(panel, u"fillet 0"_s);
+        QVERIFY(!panel.waiting());
+        QVERIFY2(log_of(panel).last().contains(u"radius must be from"_s),
+                 qPrintable(log_of(panel).last()));
+        type_line(panel, u"chamfer 2000"_s);
+        QVERIFY(!panel.waiting());
+        QVERIFY2(log_of(panel).last().contains(u"distance must be from"_s),
+                 qPrintable(log_of(panel).last()));
+
+        type_line(panel, u"circle 30,0 5"_s);
+        scene.document.set_selection(
+            std::array{scene.document.document().model().objects().back().id});
+        type_line(panel, u"fillet 1"_s);
+        QVERIFY(!panel.waiting());
+        QVERIFY2(log_of(panel).last().contains(u"not a solid"_s), qPrintable(log_of(panel).last()));
+    }
+
+    // A radius the faces beside an edge cannot take is refused at Enter,
+    // and the command keeps waiting with its picks, so one let go is
+    // enough to try again.
+    void refused_fillet_keeps_the_picks() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        type_line(panel, u"fillet 11"_s);
+        scene.click(10, 5, QPoint(3, 0));
+        QCOMPARE(panel.picked_edges().size(), 1U);
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QVERIFY(panel.waiting());
+        QVERIFY2(log_of(panel).last().contains(u"the edges stay picked"_s),
+                 qPrintable(log_of(panel).last()));
+        QCOMPARE(panel.picked_edges().size(), 1U);
+        QCOMPARE(scene.top().overlay_lines(), 1U);
+        QVERIFY(std::abs(scene.volume() - 1000.0) < 1e-6);
+        QTest::keyClick(&input_of(panel), Qt::Key_Escape);
+        QVERIFY(!panel.waiting());
     }
 
     // Zoom extents covers a curve, which has edges and no faces: the Top

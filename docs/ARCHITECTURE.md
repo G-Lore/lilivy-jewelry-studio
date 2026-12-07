@@ -133,6 +133,18 @@ them: an object of the document, on a layer, added through the undo stack.
   document and is not undone; it holds only objects that can be picked, so
   after every change to the document it lets go of an object that has left
   the model or whose layer is hidden or locked.
+- **Commands that wait for picks:** `fillet` and `chamfer` do not finish
+  when typed. The `CommandPanel` holds the running command, and while it
+  waits the main window hands every click in a view to the panel
+  (`take_click`) instead of the selection; the panel picks the edge of the
+  command's solid nearest the click on the screen, from the object's
+  wireframe, and draws the picked edges as the views' overlay. Enter on an
+  empty line runs the command, Esc cancels it, and any change to the
+  document or the selection cancels it too: an edge id names an edge of
+  one shape value only (ADR013), so picks cannot outlive the shape they
+  were made on. The result replaces the solid's shape in place
+  (`Edit::replace_shape`), so the object keeps its id and stays selected.
+  This is the one waiting state so far; points picked in a view come next.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without

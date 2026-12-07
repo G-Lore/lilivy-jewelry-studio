@@ -34,13 +34,19 @@
 
 #include "lilivy/core/command_line.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/pick.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/core/vec.hpp"
+#include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/curves.hpp"
+#include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/fillet.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -49,6 +55,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
 namespace lilivy::ui {
@@ -173,6 +180,116 @@ bool is_undo_key(const QKeyEvent& key) {
            combination == (Qt::CTRL | Qt::SHIFT | Qt::Key_Z);
 }
 
+/// What the input line shows when nothing is typed and no command waits.
+QString command_placeholder() { return CommandPanel::tr("Type a command; Tab completes it"); }
+
+core::Vec3 to_vec(const core::Point3& point) noexcept {
+    return {.x = static_cast<float>(point.x),
+            .y = static_cast<float>(point.y),
+            .z = static_cast<float>(point.z)};
+}
+
+/// How far along `ray` the segment from `from` to `to` passes nearest to
+/// the ray's line: the depth, in millimetres from the ray's origin, of the
+/// part of the segment a click along the ray aims at.
+float depth_along(const core::Ray& ray, const core::Vec3& from, const core::Vec3& to) noexcept {
+    // The segment's point nearest the ray's line is `fraction` of the way
+    // along it (its start if it is parallel to the ray, or no length).
+    const core::Vec3 along = to - from;
+    const core::Vec3 from_origin = from - ray.origin;
+    const float squared = core::dot(along, along);
+    const float slant = core::dot(ray.direction, along);
+    const float ahead = core::dot(ray.direction, from_origin);
+    const float apart = squared - (slant * slant);
+    const float fraction =
+        apart > 0.0F
+            ? std::clamp(((slant * ahead) - core::dot(along, from_origin)) / apart, 0.0F, 1.0F)
+            : 0.0F;
+    return std::max(core::dot(ray.direction, from + (along * fraction) - ray.origin), 0.0F);
+}
+
+/// How much deeper than the face a click meets at `hit` an edge may lie and
+/// still count as on that face. The click is within the pick tolerance of
+/// the edge on the screen, so the face point it meets lies that many
+/// pixels across from the edge; a face sloped up to about 63° from the
+/// screen turns that into at most twice as much depth.
+float depth_slack(const PickRequest& request, const core::Vec3& hit) noexcept {
+    // One millimetre across the ray at the hit, in pixels.
+    constexpr core::Vec3 kUpAxis{.x = 0.0F, .y = 0.0F, .z = 1.0F};
+    constexpr core::Vec3 kSideAxis{.x = 0.0F, .y = 1.0F, .z = 0.0F};
+    const core::Vec3 up_across = core::cross(request.ray.direction, kUpAxis);
+    const core::Vec3 across = core::normalized(
+        core::length(up_across) > 0.5F ? up_across : core::cross(request.ray.direction, kSideAxis));
+    const core::Vec3 here = core::transform_point(request.view_projection, hit);
+    const core::Vec3 there = core::transform_point(request.view_projection, hit + across);
+    const float pixels = std::hypot((there.x - here.x) / 2.0F * request.width,
+                                    (there.y - here.y) / 2.0F * request.height);
+    const float per_pixel = pixels > 0.0F ? 1.0F / pixels : 0.0F;
+    // A face at 63.4° from the screen is twice as deep as it is across.
+    constexpr float kSlopeFactor = 2.0F;
+    return (kSlopeFactor * kPickTolerance * per_pixel) +
+           static_cast<float>(geometry::kModelingTolerance.value());
+}
+
+/// The edge of `object` a click picks while a command waits for edges.
+///
+/// Each drawn segment of an edge within the pick tolerance of the click on
+/// the screen is a candidate, unless it lies deeper along the click's ray
+/// than the nearest face of an object `document` shows, give or take
+/// `depth_slack`: a face hides it. Segments, not whole edges, because one
+/// edge can be both: a circle seen edge-on has its near half in front and
+/// its far half behind, on the same screen line. The candidate nearest the
+/// click on the screen wins; of those within half a pixel of it, as the near
+/// and far edges of a side seen straight on are, the one nearest the eye.
+std::optional<std::uint32_t> edge_at(const geometry::Object& object,
+                                     const geometry::Document& document,
+                                     const PickRequest& request) {
+    std::optional<float> hit;
+    for (const geometry::DisplayItem& item : document.model().visible_items(document.layers())) {
+        const auto meets = core::pick_mesh(request.ray, item.mesh.get());
+        if (meets && (!hit || *meets < *hit)) {
+            hit = meets;
+        }
+    }
+    const float slack =
+        hit ? depth_slack(request, request.ray.origin + (request.ray.direction * *hit)) : 0.0F;
+    struct Candidate {
+        std::uint32_t index;
+        float distance;
+        float depth;
+    };
+    std::vector<Candidate> candidates;
+    const auto& edges = object.edges.edges;
+    for (std::size_t index = 0; index < edges.size(); ++index) {
+        const auto& line = edges[index].points;
+        for (std::size_t end = 1; end < line.size(); ++end) {
+            const core::Polyline segment{.points = {line[end - 1], line[end]}};
+            const float distance =
+                core::screen_distance(segment, request.view_projection, request.width,
+                                      request.height, request.x, request.y);
+            if (distance > kPickTolerance) {
+                continue;
+            }
+            const float depth = depth_along(request.ray, to_vec(line[end - 1]), to_vec(line[end]));
+            if (hit && depth > *hit + slack) {
+                continue;  // Behind a face.
+            }
+            candidates.push_back(Candidate{
+                .index = static_cast<std::uint32_t>(index), .distance = distance, .depth = depth});
+        }
+    }
+    if (candidates.empty()) {
+        return std::nullopt;
+    }
+    // Screen distances closer than this are the same distance.
+    constexpr float kSameDistance = 0.5F;
+    const float nearest = std::ranges::min(candidates, {}, &Candidate::distance).distance;
+    std::erase_if(candidates, [nearest](const Candidate& candidate) {
+        return candidate.distance > nearest + kSameDistance;
+    });
+    return std::ranges::min(candidates, {}, &Candidate::depth).index;
+}
+
 /// The longest start that every one of `names` shares.
 std::string common_start(const std::vector<std::string>& names) {
     std::string start = names.front();
@@ -223,6 +340,8 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("union", {}, &CommandPanel::run_union);
     add_command("difference", {}, &CommandPanel::run_difference);
     add_command("intersection", {}, &CommandPanel::run_intersection);
+    add_command("fillet", {length("radius")}, &CommandPanel::run_fillet);
+    add_command("chamfer", {length("distance")}, &CommandPanel::run_chamfer);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);
@@ -231,7 +350,7 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     log_->setFocusPolicy(Qt::NoFocus);
     input_->setObjectName(u"command_input"_s);
     input_->setFont(fixed);
-    input_->setPlaceholderText(tr("Type a command; Tab completes it"));
+    input_->setPlaceholderText(command_placeholder());
     input_->installEventFilter(this);
 
     auto& column = make_child<QVBoxLayout>(*this);
@@ -243,6 +362,18 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     connect(input_, &QLineEdit::returnPressed, this, &CommandPanel::entered);
     connect(document_, &DocumentController::rejected, this,
             [this](const QString& reason) { rejection_ = reason; });
+    // A command that waits for edges picks them on the shape it began
+    // with: any change under it cancels it.
+    connect(document_, &DocumentController::changed, this, [this] {
+        if (prompt_) {
+            cancel_edge_prompt(tr("Cancelled: the document changed"));
+        }
+    });
+    connect(document_, &DocumentController::selection_changed, this, [this] {
+        if (prompt_) {
+            cancel_edge_prompt(tr("Cancelled: the selection changed"));
+        }
+    });
 }
 
 bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
@@ -258,9 +389,10 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
             event->ignore();
             return true;
         }
-        // Esc with something typed clears the line; on an empty line it
-        // goes on to Edit > Select None.
-        if (key->keyCombination() == QKeyCombination(Qt::Key_Escape) && !input_->text().isEmpty()) {
+        // Esc cancels a command that waits, and with something typed clears
+        // the line; else it goes on to Edit > Select None.
+        if (key->keyCombination() == QKeyCombination(Qt::Key_Escape) &&
+            (prompt_ || !input_->text().isEmpty())) {
             event->accept();
             return true;
         }
@@ -282,6 +414,13 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
         case Qt::Key_Tab:
             return complete();
         case Qt::Key_Escape:
+            if (prompt_) {
+                input_->clear();
+                draft_.clear();
+                recalled_ = history_.size();
+                cancel_edge_prompt(tr("Cancelled"));
+                return true;
+            }
             if (input_->text().isEmpty()) {
                 return false;
             }
@@ -304,6 +443,20 @@ void CommandPanel::add_command(const std::string& name, std::vector<ArgumentSpec
 }
 
 void CommandPanel::entered() {
+    if (prompt_) {
+        // A command waits: Enter on an empty line ends it, and nothing
+        // typed runs until it has.
+        const bool typed = !input_->text().trimmed().isEmpty();
+        input_->clear();
+        draft_.clear();
+        recalled_ = history_.size();
+        if (typed) {
+            report(tr("Enter on an empty line finishes picking edges; Esc cancels"));
+        } else {
+            finish_edge_prompt();
+        }
+        return;
+    }
     // A tab (pasted in) is a space: one column wide, as the caret counts it.
     const QString line = input_->text().replace(u'\t', u' ');
     input_->clear();
@@ -631,6 +784,146 @@ void CommandPanel::run_intersection(const ParsedCommand& /*command*/) {
     }
     replace_selection(geometry::boolean_intersection(solids->at(0), solids->at(1)),
                       tr("Intersected 2 solids"));
+}
+
+void CommandPanel::run_fillet(const ParsedCommand& command) {
+    start_edge_prompt(EdgeOperation::Fillet, command);
+}
+
+void CommandPanel::run_chamfer(const ParsedCommand& command) {
+    start_edge_prompt(EdgeOperation::Chamfer, command);
+}
+
+void CommandPanel::start_edge_prompt(EdgeOperation operation, const ParsedCommand& command) {
+    const bool rounds = operation == EdgeOperation::Fillet;
+    // The size is checked before any edge is picked, as the geometry would
+    // check it after: a size that can never work would cost every pick.
+    const Millimetres size = length_at(command, 0);
+    if (!(size >= geometry::kModelingTolerance && size <= geometry::kModelingExtent)) {
+        report_error(command.arguments.at(0).column,
+                     tr("The %1 must be from %2 mm to %3 mm")
+                         .arg(rounds ? tr("radius") : tr("distance"))
+                         .arg(geometry::kModelingTolerance.value())
+                         .arg(geometry::kModelingExtent.value()));
+        return;
+    }
+    const QString wanted =
+        rounds ? tr("Select one solid to fillet") : tr("Select one solid to chamfer");
+    const auto selected = selected_shapes(1, 1, wanted);
+    if (!selected) {
+        return;
+    }
+    // As for the size: a curve or a surface could never be rounded.
+    if (!geometry::is_solids(selected->front())) {
+        report(tr("%1: the selected object is not a solid").arg(wanted));
+        return;
+    }
+    prompt_ = EdgePrompt{.operation = operation,
+                         .size = size,
+                         .object = document_->selection().ids().front(),
+                         .picked = {},
+                         .before_click = {}};
+    const QString asking = rounds ? tr("Select edges to fillet; Enter to finish, Esc to cancel")
+                                  : tr("Select edges to chamfer; Enter to finish, Esc to cancel");
+    report(asking);
+    input_->setPlaceholderText(asking);
+    show_picked();
+}
+
+bool CommandPanel::take_click(const PickRequest& request) {
+    if (!prompt_) {
+        return false;
+    }
+    const std::optional<std::uint32_t> nearest =
+        edge_at(selected_object(prompt_->object), document_->document(), request);
+    prompt_->before_click = prompt_->picked;
+    if (!nearest) {
+        report(tr("No edge of the solid is there"));
+        return true;
+    }
+    const geometry::EdgeId id{*nearest};
+    if (const auto found = std::ranges::find(prompt_->picked, id); found != prompt_->picked.end()) {
+        prompt_->picked.erase(found);
+    } else {
+        prompt_->picked.push_back(id);
+    }
+    show_picked();
+    return true;
+}
+
+bool CommandPanel::withdraw_click() {
+    if (!prompt_) {
+        return false;
+    }
+    prompt_->picked = prompt_->before_click;
+    show_picked();
+    return true;
+}
+
+std::span<const geometry::EdgeId> CommandPanel::picked_edges() const noexcept {
+    if (!prompt_) {
+        return {};
+    }
+    return prompt_->picked;
+}
+
+void CommandPanel::show_picked() {
+    std::vector<core::Polyline> lines;
+    if (prompt_) {
+        const auto& edges = selected_object(prompt_->object).edges.edges;
+        lines.reserve(prompt_->picked.size());
+        std::ranges::transform(prompt_->picked, std::back_inserter(lines),
+                               [&edges](geometry::EdgeId id) { return edges.at(id.value()); });
+    }
+    viewports_->set_overlay(lines);
+}
+
+void CommandPanel::finish_edge_prompt() {
+    if (!prompt_) {
+        return;
+    }
+    const std::size_t count = prompt_->picked.size();
+    if (count == 0) {
+        end_edge_prompt();
+        report(tr("No edge was picked: nothing changed"));
+        return;
+    }
+    const bool rounds = prompt_->operation == EdgeOperation::Fillet;
+    const geometry::ObjectId object = prompt_->object;
+    const geometry::Shape& solid = selected_object(object).shape;
+    const Made made = rounds ? geometry::fillet(solid, prompt_->picked, prompt_->size)
+                             : geometry::chamfer(solid, prompt_->picked, prompt_->size);
+    auto edit = made.and_then([object](const geometry::Shape& shape) {
+        return Edit::replace_shape(object, shape, kDeflection);
+    });
+    if (!edit) {
+        // The command still waits, with its picks: one edge let go may be
+        // all it takes.
+        report(tr("%1; the edges stay picked: let one go and press Enter, or Esc to cancel")
+                   .arg(QString::fromStdString(edit.error().message)));
+        return;
+    }
+    QString done;
+    if (rounds) {
+        done = count == 1 ? tr("Filleted 1 edge") : tr("Filleted %1 edges").arg(count);
+    } else {
+        done = count == 1 ? tr("Chamfered 1 edge") : tr("Chamfered %1 edges").arg(count);
+    }
+    // The wait ends before the edit is pushed: the change the edit makes
+    // must not cancel it.
+    end_edge_prompt();
+    push(*std::move(edit), done);
+}
+
+void CommandPanel::cancel_edge_prompt(const QString& why) {
+    end_edge_prompt();
+    report(why);
+}
+
+void CommandPanel::end_edge_prompt() {
+    prompt_.reset();
+    input_->setPlaceholderText(command_placeholder());
+    show_picked();
 }
 
 const geometry::Object& CommandPanel::selected_object(geometry::ObjectId id) const {

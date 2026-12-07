@@ -91,3 +91,15 @@ Headings within a section, in this order, omitting any that are empty:
   refused, and so is a result with nothing in it, such as the intersection
   of solids that do not overlap. With the new commands, `u` and `d` no
   longer name `undo` and `delete` on their own: type `und` and `de`.
+- **Fillets and chamfers.** Select one solid and type `fillet <radius>` to
+  round its edges, or `chamfer <distance>` to bevel them. The command then
+  waits for edges: click near an edge in any viewport to pick it, drawn in
+  orange, and click it again to let it go. Press Enter to round or bevel
+  the picked edges, in one step that Ctrl+Z undoes; the solid keeps its
+  name, its layer and its place in the selection. Esc cancels, and so does
+  changing the selection or the model meanwhile. A size outside one
+  micrometre to a metre is refused before you pick anything; one the faces
+  beside an edge cannot take is refused when you press Enter, and the
+  edges stay picked, so you can let one go and try again. Of two edges
+  that line up on the screen, a click picks the one nearer you, and never
+  one hidden behind a face.
