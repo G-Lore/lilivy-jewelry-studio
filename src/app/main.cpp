@@ -17,6 +17,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/main_window.hpp"
+#include "lilivy/ui/theme.hpp"
 
 namespace {
 
@@ -46,10 +47,12 @@ std::expected<lilivy::geometry::Edit, lilivy::geometry::GeometryError> add_box(
 int main(int argc, char** argv) {
     using namespace Qt::StringLiterals;
 
-    const QApplication application(argc, argv);
+    QApplication application(argc, argv);
     QApplication::setOrganizationName(u"Lilivy"_s);
     QApplication::setApplicationName(u"Lilivy Jewelry Studio"_s);
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
+    // After the front end, before the first widget.
+    lilivy::ui::apply_theme(application);
 
     // Before the window, which holds a reference to it.
     lilivy::ui::DocumentController document;

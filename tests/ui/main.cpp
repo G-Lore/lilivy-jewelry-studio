@@ -15,12 +15,13 @@
 #include <QSettings>
 #include <QTemporaryDir>
 
+#include "lilivy/ui/theme.hpp"
 #include "suites.hpp"
 
 int main(int argc, char** argv) {
     using namespace Qt::StringLiterals;
 
-    const QApplication application(argc, argv);
+    QApplication application(argc, argv);
     QApplication::setOrganizationName(u"Lilivy Tests"_s);
     QApplication::setApplicationName(u"lilivy_ui_tests"_s);
     const QTemporaryDir settings;
@@ -30,6 +31,8 @@ int main(int argc, char** argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
+    // Themed as the application is: the tests see what a user sees.
+    lilivy::ui::apply_theme(application);
 
     int failures = 0;
     failures += lilivy::ui::test::run_make_child_tests(argc, argv);
@@ -39,5 +42,6 @@ int main(int argc, char** argv) {
     failures += lilivy::ui::test::run_command_panel_tests(argc, argv);
     failures += lilivy::ui::test::run_selection_tests(argc, argv);
     failures += lilivy::ui::test::run_gumball_tests(argc, argv);
+    failures += lilivy::ui::test::run_theme_tests(argc, argv);
     return failures == 0 ? 0 : 1;
 }

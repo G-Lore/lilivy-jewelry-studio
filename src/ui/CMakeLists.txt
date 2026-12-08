@@ -15,6 +15,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/osnap.hpp
     include/lilivy/ui/placement.hpp
     include/lilivy/ui/selection.hpp
+    include/lilivy/ui/theme.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
     src/command_panel.cpp
@@ -27,6 +28,7 @@ add_library(lilivy_ui STATIC
     src/placement.cpp
     src/main_window.cpp
     src/selection.cpp
+    src/theme.cpp
     src/viewport.cpp
     src/viewport_grid.cpp)
 add_library(lilivy::ui ALIAS lilivy_ui)
