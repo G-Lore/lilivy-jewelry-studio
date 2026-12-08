@@ -36,15 +36,22 @@ yet be modeled has nothing to render.
 
 ## Current position
 
-**2026-12-06** — M0 and M1 have landed. M1 came in five pull requests:
-dependencies and the first geometry code, the Qt window, the viewports,
-layers with undo, and the command line. The application now opens a window
-with four viewports on a document of layered objects, edited through the
-Layers panel and typed commands, all undoable. Next is M2, the modeling
-core.
+**2026-12-08** — M0, M1 and M2 have landed. M2's work came in nine pull
+requests: the scene kept per object, selection, curves and curved solids,
+sweeps, booleans, fillets, STEP and STL, object snaps with clicked points,
+and the gumball. The application now models: curves drawn from typed or
+snapped points become solids by sweeps, solids are combined by booleans
+and rounded by fillets, the selection moves, turns and scales on a
+gumball, and a design leaves and returns as STEP, with STL for printing.
+Next is M3, the jewelry tools.
 
 ### Path history
 
+- **2026-12-07** — Kept a design as STEP, with names, layers and colours,
+  until a native format exists, and imported STL as a polyhedral B-rep
+  rather than as display-only meshes (ADR016).
+- **2026-12-06** — Chose direct modeling, without a feature history: shapes are
+  edited rather than regenerated, and undo is the only history (ADR013).
 - **2026-12-05** — Took OpenCASCADE, and next Qt and KDDockWidgets, from
   vcpkg rather than from Ubuntu's packages or from source builds in the
   tree (ADR011).
