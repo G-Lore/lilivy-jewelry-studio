@@ -28,7 +28,8 @@
 > scales by command or on a gumball drawn in every view. The File menu
 > imports and exports STEP, with names, layers and colours, and STL.
 > The shell is dark and on-brand, themed from one table of colour tokens,
-> with icons of its own.
+> with icons of its own. Every command is also a button, on a ribbon and
+> a Quick Commands dock, run through the command line (ADR019).
 > Next: M3, the jewelry tools.
 
 ## How to read this
@@ -49,7 +50,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 53% | 124 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 135 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 80% | 94 | The main window with its docks, themed dark from one token table with our own icons, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 80% | 105 | The main window with its docks, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -123,8 +124,8 @@ and stable in real use).
 ### ui
 
 - [x] Qt 6 and KDDockWidgets through vcpkg, and the `lilivy` executable
-- [x] Main window with dockable Layers, Properties and Command panels, and an
-      action per panel in the View menu that closes it and reopens it in place
+- [x] Main window with dockable Quick Commands, Layers, Properties and
+      Command panels, and an action per panel in the View menu that closes it and reopens it in place
 - [x] `make_child`: Qt parent ownership through one checked function
 - [x] Headless ui tests under Valgrind and the sanitizers (`xvfb-run`)
 - [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore;
@@ -164,6 +165,12 @@ and stable in real use).
       their layer's colour; our own SVG icons rendered and tinted through
       Qt Svg (ADR017), on the Layers panel (eye, padlock, current tick, icon
       buttons) and the docks' title bars, and the Osnap toggles as chips
+- [x] Ribbon and Quick Commands: one table of the commands (ADR019) gives
+      each an action, with its own icon and a tooltip naming the typed
+      command, enabled by what it needs; a ribbon of Curve, Surface, Solid,
+      Transform and View tabs and a Quick Commands dock show them, and a
+      button runs its command through the command line, which it reopens;
+      Del on an empty command line is Edit > Delete
 
 ## Milestones
 

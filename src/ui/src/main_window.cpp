@@ -14,8 +14,10 @@
 #include <QList>
 #include <QMenu>
 #include <QMenuBar>
+#include <QSize>
 #include <QStatusBar>
 #include <QString>
+#include <QToolBar>
 #include <QWidget>
 
 #include <algorithm>
@@ -26,6 +28,7 @@
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/command_actions.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/gumball.hpp"
@@ -33,6 +36,8 @@
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/osnap.hpp"
+#include "lilivy/ui/quick_commands_panel.hpp"
+#include "lilivy/ui/ribbon.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -88,6 +93,7 @@ MainWindow::MainWindow(DocumentController& document)
     : KDDockWidgets::QtWidgets::MainWindow(u"lilivy"_s,
                                            KDDockWidgets::MainWindowOption_HasCentralWidget),
       document_{&document},
+      quick_{make_dock(u"quick"_s, tr("Quick Commands"))},
       layers_{make_dock(u"layers"_s, tr("Layers"))},
       properties_{make_dock(u"properties"_s, tr("Properties"))},
       command_{make_dock(u"command"_s, tr("Command"))},
@@ -101,6 +107,19 @@ MainWindow::MainWindow(DocumentController& document)
     auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
     command_->setWidget(&commands);
     commands_ = &commands;
+    auto& actions = make_child<CommandActions>(*this, commands, document, icons_);
+    connect(&actions, &CommandActions::triggered, this, &MainWindow::command_triggered);
+    auto& quick = make_child<QuickCommandsPanel>(*quick_, actions);
+    quick_->setWidget(&quick);
+    // One fixed tool bar holds the ribbon: not movable, not floatable, and
+    // not listed in the tool-bar menu, where it could be closed for good.
+    auto& ribbon_bar = make_child<QToolBar>(*this);
+    ribbon_bar.setObjectName(u"ribbon_bar"_s);
+    ribbon_bar.setMovable(false);
+    ribbon_bar.setFloatable(false);
+    ribbon_bar.toggleViewAction()->setVisible(false);
+    ribbon_bar.addWidget(&make_child<Ribbon>(ribbon_bar, actions));
+    addToolBar(Qt::TopToolBarArea, &ribbon_bar);
     // The window owns the gumball (Qt parent ownership).
     auto& gumball = make_child<Gumball>(*this, document, *grid_, commands);
     connect(&gumball, &Gumball::refused, this, &MainWindow::report);
@@ -109,9 +128,17 @@ MainWindow::MainWindow(DocumentController& document)
     statusBar()->addPermanentWidget(&osnap);
     commands.set_snap_kinds(osnap.kinds());
     connect(&osnap, &OsnapBar::kinds_changed, &commands, &CommandPanel::set_snap_kinds);
-    addDockWidget(layers_.get(), KDDockWidgets::Location_OnLeft);
-    addDockWidget(properties_.get(), KDDockWidgets::Location_OnRight);
+    // The Command dock goes in first, under the views; Quick and Layers,
+    // added after it on either side, then run the window's full height,
+    // and Properties stands under Layers.
     addDockWidget(command_.get(), KDDockWidgets::Location_OnBottom);
+    // KDDockWidgets gives a side dock a share of the window, not its size
+    // hint: Quick Commands asks for its own width, and its title bar sets a
+    // floor under it.
+    addDockWidget(quick_.get(), KDDockWidgets::Location_OnLeft, nullptr,
+                  KDDockWidgets::InitialOption(QSize(quick.sizeHint().width(), 0)));
+    addDockWidget(layers_.get(), KDDockWidgets::Location_OnRight);
+    addDockWidget(properties_.get(), KDDockWidgets::Location_OnBottom, layers_.get());
 
     // The menu bar owns the menus, and the menus their actions (Qt parent
     // ownership, inside Qt).
@@ -146,9 +173,25 @@ MainWindow::MainWindow(DocumentController& document)
     select_none->setShortcut(QKeySequence(Qt::Key_Escape));
     connect(select_all, &QAction::triggered, document_, &DocumentController::select_all);
     connect(select_none, &QAction::triggered, document_, &DocumentController::select_none);
+    edit->addSeparator();
+    // The Delete command's own action, which narrates in the log as a button
+    // does: Del reaches it from the command line only when nothing is typed.
+    // While a command waits, Del is not Edit > Delete anywhere: a Del meant
+    // for the command (an edge to let go) must not cancel it and delete what
+    // it works on. The menu item and the buttons still run it.
+    if (QAction* delete_action = actions.action("delete"); delete_action != nullptr) {
+        delete_action->setShortcut(QKeySequence::Delete);
+        edit->addAction(delete_action);
+        connect(
+            &commands, &CommandPanel::waiting_changed, delete_action, [delete_action, &commands] {
+                delete_action->setShortcut(commands.waiting() ? QKeySequence()
+                                                              : QKeySequence(QKeySequence::Delete));
+            });
+    }
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
     view->setObjectName(u"view"_s);
+    add_toggle(*view, *quick_);
     add_toggle(*view, *layers_);
     add_toggle(*view, *properties_);
     add_toggle(*view, *command_);
@@ -267,6 +310,16 @@ void MainWindow::choose_export(bool selected_only) {
         return;
     }
     export_to(dialog.selectedFiles().constFirst(), selected_only);
+}
+
+void MainWindow::command_triggered() {
+    // The prompt and every error of a command live in the Command dock.
+    if (!command_->isOpen()) {
+        command_->open();
+    }
+    // Open but behind another dock's tab, it is hidden all the same.
+    command_->setAsCurrentTab();
+    commands_->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::report(const QString& message) {

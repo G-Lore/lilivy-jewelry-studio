@@ -24,6 +24,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR016](adr016-interchange-representation.md) | Interchange: STEP through XCAF with names, layers and colours; STL imported as a polyhedral B-rep | Accepted |
 | [ADR017](adr017-own-svg-icons-through-qt-svg.md) | Icons are our own SVG set, rendered and tinted through Qt Svg | Accepted |
 | [ADR018](adr018-themed-shell-from-one-token-table.md) | The shell is themed with Fusion, a palette and a style sheet built from one token table; dark only | Accepted |
+| [ADR019](adr019-one-command-table-buttons-run-by-name.md) | One command table drives the ribbon and Quick Commands; a button runs its command by name through the command line | Accepted |
 
 ## When to write one
 

@@ -446,6 +446,15 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
             event->accept();
             return true;
         }
+        // Del with nothing typed, and nothing waiting, has no text to
+        // delete: it goes on to Edit > Delete, as Esc goes to Select None.
+        // The keypad modifier is how the keypad's Del arrives.
+        if (key->key() == Qt::Key_Delete &&
+            (key->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier && !prompt_ &&
+            input_->text().isEmpty()) {
+            event->ignore();
+            return true;
+        }
         return false;
     }
     // The keypad modifier is how an arrow arrives on macOS, and from the

@@ -146,3 +146,16 @@ Headings within a section, in this order, omitting any that are empty:
   neutral grey so that gold, white metal and gem colours read true. The
   Layers panel and the panels' title bars use Lilivy's own icons, and the
   Osnap buttons are toggles that show when they are on.
+- **A ribbon and Quick Commands.** Every modeling command is also a button,
+  with an icon of its own. The ribbon at the top groups them under Curve,
+  Surface, Solid, Transform and View tabs, and remembers the tab last shown;
+  in a narrow window the buttons that do not fit are listed under a chevron
+  (»). The Quick Commands panel, on the left, holds 25 of the most used,
+  undo, redo and the selection ones included. A button runs its command
+  just as typing its name in the command line does: the command asks for
+  what it needs there, the panel reopens if it was closed, and the tooltip
+  shows the name to type. The panels are laid out anew: Quick Commands on
+  the left, Layers over Properties on the right, and the Command panel
+  under the viewports. **Edit > Delete** (Del) deletes the selection; in
+  the command line Del deletes the selection only when nothing is typed,
+  and while a command waits for its input Del deletes nothing.

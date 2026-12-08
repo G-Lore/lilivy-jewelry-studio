@@ -73,6 +73,7 @@ add_executable(lilivy_ui_tests
     ui/main.cpp
     ui/main_window_test.cpp
     ui/make_child_test.cpp
+    ui/ribbon_test.cpp
     ui/selection_test.cpp
     ui/theme_test.cpp
     ui/viewport_test.cpp)
@@ -84,6 +85,11 @@ lilivy_set_warnings(lilivy_ui_tests)
 lilivy_qt_runtime(lilivy_ui_tests)
 
 add_test(NAME lilivy_ui_tests COMMAND lilivy_ui_tests)
+# Every suite runs in this one process, and under Valgrind each main window a
+# test opens costs tens of seconds, most of it styling widgets and rendering
+# icons: past CTest's default of 1500 s once the ribbon came. An hour, well
+# inside the CI job's limit; a test that hangs still fails.
+set_tests_properties(lilivy_ui_tests PROPERTIES TIMEOUT 3600)
 # On Linux the test needs an X display: CI and CONTRIBUTING run ctest under
 # `xvfb-run -a`. The X11 platform is named, so that a Wayland session (WSLg
 # sets WAYLAND_DISPLAY) does not send Qt looking for a plugin it lacks.

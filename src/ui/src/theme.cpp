@@ -123,7 +123,21 @@ QToolButton[icon_button="true"]:hover { background: @bg.hover@; }
 QToolButton[icon_button="true"]:pressed { background: @bg.pressed@; }
 QToolButton[icon_button="true"]:focus { border-color: @accent.strong@; }
 
+#ribbon_bar {
+    background: @bg.panel@; border: none; border-bottom: 1px solid @border.subtle@;
+    padding: 0; spacing: 0;
+}
 #ribbon { background: @bg.panel@; }
+#ribbon QToolBar { background: transparent; border: none; padding: 2px 4px; spacing: 2px; }
+#ribbon QToolButton {
+    color: @text.primary@; font-size: 11px; background: transparent;
+    border: 1px solid transparent; border-radius: 4px; padding: 2px 6px;
+}
+#ribbon QToolButton:hover { background: @bg.hover@; }
+#ribbon QToolButton:pressed { background: @bg.pressed@; }
+#ribbon QToolButton:focus { border-color: @accent.strong@; }
+#ribbon QToolButton:disabled { color: @text.disabled@; }
+#quick_divider { background: @border.subtle@; border: none; }
 #ribbon_tabs::tab, #view_tabs::tab {
     color: @text.secondary@; background: @bg.raised@; padding: 4px 12px;
     border: none; border-bottom: 2px solid transparent;

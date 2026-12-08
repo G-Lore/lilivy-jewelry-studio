@@ -41,7 +41,8 @@ namespace lilivy::ui {
 /// Enter runs the line. Up and Down step through the lines entered before;
 /// Tab completes a command's name, or lists the names it could become;
 /// with nothing to complete, it moves the focus on as anywhere else. Esc
-/// clears what is typed; on an empty line it is Edit > Select None. The
+/// clears what is typed; on an empty line it is Edit > Select None. Del on
+/// an empty line, while no command waits, is Edit > Delete. The
 /// Edit menu's undo and redo keys act on the document, not on the line.
 /// Every edit a command makes goes through the document's undo stack, like
 /// any other. An error is logged under the line, with a caret at its
@@ -151,7 +152,8 @@ Q_SIGNALS:
 
 protected:
     /// Takes Up, Down and Tab from the input line, and leaves the undo and
-    /// redo keys to the Edit menu.
+    /// redo keys to the Edit menu, and Del on an empty line, with no command
+    /// waiting, to Edit > Delete.
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:

@@ -24,9 +24,17 @@ namespace lilivy::ui {
 class CommandPanel;
 
 /// The application's main window, showing one document: a KDDockWidgets
-/// main window with the viewport grid in its central area and three docks,
-/// whose object names are `layers`, `properties` and `command`. The Layers
-/// dock holds a `LayersPanel`, the Command dock a `CommandPanel`.
+/// main window with the viewport grid in its central area and four docks,
+/// whose object names are `quick`, `layers`, `properties` and `command`.
+/// Quick Commands (`QuickCommandsPanel`) runs the full height on the left,
+/// Layers (`LayersPanel`) over Properties on the right, and the Command dock
+/// (`CommandPanel`) stands under the views only. The ribbon (`Ribbon`) is
+/// in one fixed tool bar at the top (`ribbon_bar`).
+///
+/// The ribbon's and Quick Commands' buttons show the actions of
+/// `CommandActions`, one per command, which run it through the command line;
+/// after one has, the Command dock is opened if it was closed, and its line
+/// has the focus, where the command's prompt and errors are.
 ///
 /// The File menu (object name `file`) holds Import (`import`), which reads a
 /// STEP or STL file into the document, and Export Selected and Export All
@@ -35,7 +43,9 @@ class CommandPanel;
 /// The Edit menu (object name `edit`) holds Undo and Redo (`undo`, `redo`):
 /// Ctrl+Z, and both Ctrl+Y and Ctrl+Shift+Z, beside the platform's own keys.
 /// It also holds Select All (`select_all`, the platform's key, Ctrl+A) and
-/// Select None (`select_none`, Esc).
+/// Select None (`select_none`, Esc): the four are silent, unlike their
+/// buttons, which narrate in the log. Delete is the `delete` command's own
+/// action (`cmd_delete`, Del).
 /// The View menu (`view`) holds an action per dock, `show_<name>`, that
 /// closes the dock and opens it again where it was. An edit the document
 /// refuses is reported in the status bar, which also holds the Osnap bar
@@ -91,12 +101,16 @@ private:
     void document_changed();
     void choose_import();
     void choose_export(bool selected_only);
+    /// After a command's button ran it: opens the Command dock, if closed,
+    /// and gives its line the focus.
+    void command_triggered();
     void report(const QString& message);
 
     DocumentController* document_;  // Not owned; outlives the window.
     /// The icons the window's panels show. Before the docks, which hold
     /// panels that refer to it: it is destroyed after them.
     IconSet icons_;
+    std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> quick_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> layers_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> properties_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> command_;
