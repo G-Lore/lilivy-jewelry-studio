@@ -7,6 +7,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/document_controller.hpp
     include/lilivy/ui/gumball.hpp
+    include/lilivy/ui/icons.hpp
     include/lilivy/ui/interchange.hpp
     include/lilivy/ui/layer_colours.hpp
     include/lilivy/ui/layers_panel.hpp
@@ -21,6 +22,7 @@ add_library(lilivy_ui STATIC
     src/command_panel.cpp
     src/document_controller.cpp
     src/gumball.cpp
+    src/icons.cpp
     src/interchange.cpp
     src/layer_colours.cpp
     src/layers_panel.cpp
@@ -45,6 +47,23 @@ qt_add_resources(lilivy_ui "shaders"
         shaders/edge.frag
         shaders/mesh.vert
         shaders/shaded.frag)
+
+# The icons (ADR017), under :/lilivy/icons/: our own drawings, which
+# IconSet renders and tints. One file per icon, named as the code asks for it.
+qt_add_resources(lilivy_ui "icons"
+    PREFIX "/lilivy/icons"
+    BASE icons
+    FILES
+        icons/add.svg
+        icons/chevron-down.svg
+        icons/dock-close.svg
+        icons/dock-float.svg
+        icons/layer-current.svg
+        icons/layer-hidden.svg
+        icons/layer-locked.svg
+        icons/layer-unlocked.svg
+        icons/layer-visible.svg
+        icons/remove.svg)
 
 target_include_directories(lilivy_ui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

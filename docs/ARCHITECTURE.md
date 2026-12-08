@@ -125,7 +125,9 @@ them: an object of the document, on a layer, added through the undo stack.
   ADR018), which the viewports' colours come from too. The style sheet
   only says what a palette cannot, and every rule names an object or a
   dynamic property, so a widget asks for a look by name (`chip="true"`,
-  `#view_label`).
+  `#view_label`). `IconSet` (`icons.hpp`) renders our own SVG icons
+  (`src/ui/icons/`, under `:/lilivy/icons/`) with Qt Svg, tinted with
+  the tokens per state, at 16, 20 and 32 px (ADR017).
 - **The viewport:** `Viewport` is a `QOpenGLWidget` on an OpenGL 4.5 core
   context, drawing `SceneItem`s — an object's id and revision, references to
   its `core::Mesh` and `core::Wireframe`, and a colour — with its own shaders
@@ -222,7 +224,7 @@ holds nothing a test would want to reach.
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
-| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets and OpenGL Widgets, KDDockWidgets | The main window, its docks and menus, the Layers panel, the viewports, file import and export, and Qt object ownership |
+| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless under `xvfb-run` |
 

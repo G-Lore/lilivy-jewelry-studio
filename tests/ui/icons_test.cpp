@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/ui/icons.hpp"
+
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
+#include <QIcon>
+#include <QImage>
+#include <QObject>
+#include <QPixmap>
+#include <QRegularExpression>
+#include <QSize>
+#include <QString>
+#include <QStringList>
+#include <QTest>
+
+#include "suites.hpp"
+
+namespace lilivy::ui::test {
+namespace {
+
+using namespace Qt::StringLiterals;
+
+// The chrome icons drawn so far: the Layers panel and the docks' title bars
+// show all but `chevron-down`, which waits for the drop-down menus to come.
+const QStringList kChromeIcons{u"layer-visible"_s,  u"layer-hidden"_s,  u"layer-locked"_s,
+                               u"layer-unlocked"_s, u"layer-current"_s, u"add"_s,
+                               u"remove"_s,         u"chevron-down"_s,  u"dock-close"_s,
+                               u"dock-float"_s};
+
+// The only colours a file may hold, spelled as IconSet replaces them.
+const QStringList kAuthoredColours{u"#262D1C"_s, u"#7D914D"_s};
+
+// Whether any pixel of `pixmap` is not fully transparent.
+bool has_ink(const QPixmap& pixmap) {
+    const QImage image = pixmap.toImage();
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            if (image.pixelColor(x, y).alpha() > 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+class IconsTest final : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    // Every chrome icon is in the resources.
+    void chrome_icons_exist() {
+        for (const QString& name : kChromeIcons) {
+            QVERIFY2(QFile::exists(u":/lilivy/icons/"_s + name + u".svg"_s), qPrintable(name));
+        }
+    }
+
+    // Every file keeps the style guide's rules that IconSet relies on: a
+    // 24-unit view box, one stroke width (the one it sets), the two
+    // authored colours and no other (any other would never be tinted), no
+    // text and no raster.
+    void every_file_follows_the_style_guide() {
+        const QDir folder(u":/lilivy/icons"_s);
+        const QStringList files = folder.entryList({u"*.svg"_s}, QDir::Files);
+        QVERIFY(files.size() >= kChromeIcons.size());
+        static const QRegularExpression colour(u"#[0-9A-Fa-f]{3,8}\\b"_s);
+        // Plain literals: moc misreads a raw string that holds a lone quote.
+        static const QRegularExpression paint(
+            u"(?:fill|stroke|stop-color|color)\\s*[=:]\\s*\"?([^\";\\s]+)"_s);
+        for (const QString& name : files) {
+            QFile file(folder.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString svg = QString::fromUtf8(file.readAll());
+            QVERIFY2(svg.contains(u"viewBox=\"0 0 24 24\""_s), qPrintable(name));
+            QVERIFY2(svg.count(u"stroke-width"_s) == 1, qPrintable(name));
+            QVERIFY2(!svg.contains(u"<text"_s) && !svg.contains(u"<image"_s), qPrintable(name));
+            QVERIFY2(!svg.contains(u"rgb("_s) && !svg.contains(u"hsl("_s), qPrintable(name));
+            for (auto match = colour.globalMatch(svg); match.hasNext();) {
+                const QString found = match.next().captured();
+                QVERIFY2(kAuthoredColours.contains(found), qPrintable(name + u": "_s + found));
+            }
+            for (auto match = paint.globalMatch(svg); match.hasNext();) {
+                const QString value = match.next().captured(1);
+                QVERIFY2(value == u"none"_s || kAuthoredColours.contains(value),
+                         qPrintable(name + u": "_s + value));
+            }
+        }
+    }
+
+    // Every icon renders something at each size, and its disabled form
+    // differs from its normal one: the tint found the colours. A selected
+    // row shows the normal tint, not Qt's darkened copy of it.
+    void icons_render_and_tint() {
+        const IconSet icons;
+        for (const QString& name : kChromeIcons) {
+            const QIcon icon = icons.icon(name.toStdString());
+            QVERIFY2(!icon.isNull(), qPrintable(name));
+            for (const int size : kIconSizes) {
+                const QPixmap normal = icon.pixmap(QSize(size, size), 1.0, QIcon::Normal);
+                const QPixmap disabled = icon.pixmap(QSize(size, size), 1.0, QIcon::Disabled);
+                QVERIFY2(has_ink(normal), qPrintable(name));
+                QVERIFY2(has_ink(disabled), qPrintable(name));
+                QVERIFY2(normal.toImage() != disabled.toImage(), qPrintable(name));
+                const QPixmap selected = icon.pixmap(QSize(size, size), 1.0, QIcon::Selected);
+                QVERIFY2(selected.toImage() == normal.toImage(), qPrintable(name));
+            }
+        }
+    }
+
+    // A name with no file gives a null icon, and a warning.
+    void unknown_icon_is_null() {
+        const IconSet icons;
+        QTest::ignoreMessage(QtWarningMsg, "Icons: there is no icon :/lilivy/icons/no-such.svg");
+        QVERIFY(icons.icon("no-such").isNull());
+    }
+};
+
+}  // namespace
+
+int run_icons_tests(int argc, char** argv) {
+    IconsTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+}  // namespace lilivy::ui::test
+
+#include "icons_test.moc"
