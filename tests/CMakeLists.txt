@@ -41,7 +41,8 @@ add_executable(lilivy_geometry_tests
     geometry/interchange_test.cpp
     geometry/primitives_test.cpp
     geometry/sweep_test.cpp
-    geometry/tessellate_test.cpp)
+    geometry/tessellate_test.cpp
+    geometry/transform_test.cpp)
 
 # The tests reach into the layer's internal headers, and through them into
 # OCCT: to throw a kernel exception through the boundary, to move a shape,
