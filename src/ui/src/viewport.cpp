@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/colour.hpp"
 #include "lilivy/core/gumball.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
@@ -38,6 +39,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/theme.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -49,12 +51,15 @@ constexpr int kGlMajorVersion = 4;
 constexpr int kGlMinorVersion = 5;
 constexpr int kDepthBits = 24;
 
-constexpr std::array<float, 3> kClearColour{0.19F, 0.20F, 0.22F};
-constexpr std::array<float, 3> kEdgeColour{0.06F, 0.06F, 0.07F};
-/// A selected object's edges, and what its faces are mixed with, half and half.
-constexpr std::array<float, 3> kHighlightColour{1.0F, 0.84F, 0.0F};
-/// The overlay's lines: what a running command has picked.
-constexpr std::array<float, 3> kPickedColour{1.0F, 0.27F, 0.0F};
+/// A theme token as OpenGL takes a colour: each channel from 0 to 1, with
+/// no colour management (none exists in the application).
+std::array<float, 3> gl_colour(Token token) noexcept {
+    constexpr float kChannelMax = 255.0F;
+    const core::Rgb rgb = colour(token);
+    return {static_cast<float>(rgb.red) / kChannelMax, static_cast<float>(rgb.green) / kChannelMax,
+            static_cast<float>(rgb.blue) / kChannelMax};
+}
+
 /// The gumball's handles, by axis, and the one under the cursor or dragged.
 constexpr std::array<float, 3> kXColour{0.90F, 0.22F, 0.22F};
 constexpr std::array<float, 3> kYColour{0.30F, 0.80F, 0.30F};
@@ -201,10 +206,11 @@ core::Aabb merged(const core::Aabb& lhs, const core::Aabb& rhs) noexcept {
                     .z = std::max(lhs.max.z, rhs.max.z)}};
 }
 
-/// `colour` mixed half and half with the highlight colour.
-std::array<float, 3> highlighted_colour(const std::array<float, 3>& colour) noexcept {
-    return {(colour[0] + kHighlightColour[0]) / 2, (colour[1] + kHighlightColour[1]) / 2,
-            (colour[2] + kHighlightColour[2]) / 2};
+/// `base` mixed half and half with the highlight colour.
+std::array<float, 3> highlighted_colour(const std::array<float, 3>& base) noexcept {
+    const std::array<float, 3> highlight = gl_colour(Token::ViewHighlight);
+    return {(base[0] + highlight[0]) / 2, (base[1] + highlight[1]) / 2,
+            (base[2] + highlight[2]) / 2};
 }
 
 /// `box` merged into `into`, either of which may be no box.
@@ -228,18 +234,17 @@ Viewport::Viewport(core::StandardView view)
     format.setDepthBufferSize(kDepthBits);
     setFormat(format);
 
+    // The three labels' colours are the theme's (`theme_stylesheet`), which
+    // finds them by these object names.
+    label_->setObjectName(u"view_label"_s);
     label_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    label_->setStyleSheet(u"color: #d8d8d8;"_s);
     label_->move(kLabelMargin, kLabelMargin);
 
     // Moves with no button held are what `hovered` reports.
     setMouseTracking(true);
     marker_->setObjectName(u"snap_marker"_s);
     marker_->setFixedSize(kMarkerSide, kMarkerSide);
-    marker_->setStyleSheet(u"border: 2px solid #ffd000; background: transparent;"_s);
     marker_label_->setObjectName(u"snap_label"_s);
-    marker_label_->setStyleSheet(
-        u"color: #ffd000; background: rgba(0, 0, 0, 140); padding: 1px 3px;"_s);
     for (QLabel* part : {marker_, marker_label_}) {
         part->setAttribute(Qt::WA_TransparentForMouseEvents);
         part->hide();
@@ -584,7 +589,8 @@ void Viewport::paintGL() {
         // Plain background, through OpenGL 1.0 calls that any context has:
         // a framebuffer nobody clears holds whatever the driver left there.
         QOpenGLFunctions& basic = *context()->functions();
-        basic.glClearColor(kClearColour.at(0), kClearColour.at(1), kClearColour.at(2), 1.0F);
+        const std::array<float, 3> clear = gl_colour(Token::ViewBackground);
+        basic.glClearColor(clear.at(0), clear.at(1), clear.at(2), 1.0F);
         basic.glClear(GL_COLOR_BUFFER_BIT);
         return;
     }
@@ -592,7 +598,8 @@ void Viewport::paintGL() {
     release_retired(gl);
     upload_missing(gl);
 
-    gl.glClearColor(kClearColour.at(0), kClearColour.at(1), kClearColour.at(2), 1.0F);
+    const std::array<float, 3> clear = gl_colour(Token::ViewBackground);
+    gl.glClearColor(clear.at(0), clear.at(1), clear.at(2), 1.0F);
     gl.glClear(GL_COLOR_BUFFER_BIT);
     gl.glClear(GL_DEPTH_BUFFER_BIT);
     gl.glEnable(GL_DEPTH_TEST);
@@ -625,10 +632,10 @@ void Viewport::paintGL() {
         // upload_missing has just made every item's OpenGL objects.
         if (item.uploaded && item.uploaded->triangle_indices > 0) {
             const Uploaded& uploaded = *item.uploaded;
-            const std::array<float, 3> colour =
+            const std::array<float, 3> face_colour =
                 highlighted_.contains(id) ? highlighted_colour(item.colour) : item.colour;
             place(shaded_program_, id);
-            gl.glProgramUniform3fv(shaded_program_, kColourLocation, 1, colour.data());
+            gl.glProgramUniform3fv(shaded_program_, kColourLocation, 1, face_colour.data());
             gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.triangle_buffer);
             gl.glBindVertexArray(uploaded.vertex_array);
             gl.glDrawElements(GL_TRIANGLES, uploaded.triangle_indices, GL_UNSIGNED_INT, nullptr);
@@ -646,10 +653,10 @@ void Viewport::paintGL() {
         const Item& item = items_.at(id);
         if (item.uploaded && item.uploaded->edge_indices > 0) {
             const Uploaded& uploaded = *item.uploaded;
-            const std::array<float, 3>& colour =
-                highlighted_.contains(id) ? kHighlightColour : kEdgeColour;
+            const std::array<float, 3> edge_colour =
+                gl_colour(highlighted_.contains(id) ? Token::ViewHighlight : Token::ViewEdge);
             place(edge_program_, id);
-            gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, colour.data());
+            gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, edge_colour.data());
             gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
             gl.glBindVertexArray(uploaded.vertex_array);
             gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
@@ -662,7 +669,8 @@ void Viewport::paintGL() {
     // the same edge drawn as part of its object.
     if (overlay_uploaded_ && overlay_uploaded_->edge_indices > 0) {
         const Uploaded& uploaded = *overlay_uploaded_;
-        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, kPickedColour.data());
+        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1,
+                               gl_colour(Token::ViewPicked).data());
         gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
         gl.glBindVertexArray(uploaded.vertex_array);
         gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
@@ -728,15 +736,15 @@ void Viewport::paint_gumball(QOpenGLFunctions_4_5_Core& gl, const core::Mat4& vi
     GLint first = 0;
     for (const core::GumballLine& line : lines) {
         const auto count = static_cast<GLsizei>(line.line.points.size());
-        const std::array<float, 3>* colour = &kZColour;
+        std::array<float, 3> handle_colour = kZColour;
         if (hovered_handle_ == line.handle) {
-            colour = &kHighlightColour;
+            handle_colour = gl_colour(Token::ViewHighlight);
         } else if (line.handle.axis == core::GumballAxis::X) {
-            colour = &kXColour;
+            handle_colour = kXColour;
         } else if (line.handle.axis == core::GumballAxis::Y) {
-            colour = &kYColour;
+            handle_colour = kYColour;
         }
-        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, colour->data());
+        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, handle_colour.data());
         gl.glDrawArrays(GL_LINE_STRIP, first, count);
         first += count;
     }
