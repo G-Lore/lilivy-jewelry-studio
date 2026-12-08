@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QByteArrayView>
+#include <QColor>
 #include <QFile>
 #include <QGuiApplication>
 #include <QPainter>
@@ -41,42 +42,20 @@ constexpr double kGridUnits = 24.0;
 constexpr std::array kStrokePixels{1.5, 1.5, 2.0};
 static_assert(kStrokePixels.size() == kIconSizes.size());
 
-/// What the two authored colours become in one state of an icon.
+/// What the two authored colours become in one rendering of an icon.
 struct Tint {
-    QIcon::Mode mode;
-    QIcon::State state;
     Token ink;
     Token accent;
 };
 
-constexpr std::array kTints{
-    Tint{.mode = QIcon::Normal,
-         .state = QIcon::Off,
-         .ink = Token::TextPrimary,
-         .accent = Token::Accent},
-    Tint{.mode = QIcon::Normal,
-         .state = QIcon::On,
-         .ink = Token::TextPrimary,
-         .accent = Token::AccentStrong},
-    // A selected row: without a pixmap of its own, Qt would darken the
-    // normal one with the highlight colour.
-    Tint{.mode = QIcon::Selected,
-         .state = QIcon::Off,
-         .ink = Token::TextPrimary,
-         .accent = Token::Accent},
-    Tint{.mode = QIcon::Selected,
-         .state = QIcon::On,
-         .ink = Token::TextPrimary,
-         .accent = Token::AccentStrong},
-    Tint{.mode = QIcon::Disabled,
-         .state = QIcon::Off,
-         .ink = Token::TextDisabled,
-         .accent = Token::TextDisabled},
-    Tint{.mode = QIcon::Disabled,
-         .state = QIcon::On,
-         .ink = Token::TextDisabled,
-         .accent = Token::TextDisabled},
-};
+/// The two renderings an icon is drawn in: normal, which a selected row
+/// shows too (without a pixmap of its own, Qt would darken the normal one
+/// with the highlight colour), and checked (`QIcon::On`). The disabled form,
+/// both colours `text.disabled`, is the normal one's silhouette in that
+/// colour, with no third rendering: rendering is what an icon costs, and
+/// a window renders every icon it shows as it opens.
+constexpr Tint kNormal{.ink = Token::TextPrimary, .accent = Token::Accent};
+constexpr Tint kChecked{.ink = Token::TextPrimary, .accent = Token::AccentStrong};
 
 /// Device pixel ratios closer than this are the same.
 constexpr double kRatioTolerance = 1e-6;
@@ -108,6 +87,29 @@ QByteArray tinted(const QString& source, const Tint& tint, int size, double stro
     return svg.toUtf8();
 }
 
+/// What `renderer` draws in a square of `size` pixels at `ratio`.
+QPixmap rendered_at(QSvgRenderer& renderer, int size, double ratio) {
+    const auto pixels = static_cast<int>(std::lround(static_cast<double>(size) * ratio));
+    QPixmap pixmap(pixels, pixels);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    renderer.render(&painter, QRectF(0, 0, size, size));
+    painter.end();
+    return pixmap;
+}
+
+/// `pixmap`'s shape, every pixel `colour` at the pixel's own coverage.
+QPixmap silhouette(const QPixmap& pixmap, const QColor& colour) {
+    QPixmap shape = pixmap;
+    QPainter painter(&shape);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(shape.rect(), colour);
+    painter.end();
+    return shape;
+}
+
 }  // namespace
 
 QIcon IconSet::icon(std::string_view name) const {
@@ -124,26 +126,26 @@ QIcon IconSet::icon(std::string_view name) const {
 
     QIcon icon;
     const std::vector<double> ratios = pixel_ratios();
+    const QColor disabled = qcolour(Token::TextDisabled);
     for (std::size_t index = 0; index < kIconSizes.size(); ++index) {
         const int size = kIconSizes.at(index);
-        for (const Tint& tint : kTints) {
-            QSvgRenderer renderer(tinted(source, tint, size, kStrokePixels.at(index)));
-            if (!renderer.isValid()) {
-                qWarning("Icons: Qt Svg cannot read %s", qUtf8Printable(path));
-                return {};
-            }
-            for (const double ratio : ratios) {
-                const auto pixels =
-                    static_cast<int>(std::lround(static_cast<double>(size) * ratio));
-                QPixmap pixmap(pixels, pixels);
-                pixmap.setDevicePixelRatio(ratio);
-                pixmap.fill(Qt::transparent);
-                QPainter painter(&pixmap);
-                painter.setRenderHint(QPainter::Antialiasing);
-                renderer.render(&painter, QRectF(0, 0, size, size));
-                painter.end();
-                icon.addPixmap(pixmap, tint.mode, tint.state);
-            }
+        const double stroke = kStrokePixels.at(index);
+        QSvgRenderer normal(tinted(source, kNormal, size, stroke));
+        QSvgRenderer checked(tinted(source, kChecked, size, stroke));
+        if (!normal.isValid() || !checked.isValid()) {
+            qWarning("Icons: Qt Svg cannot read %s", qUtf8Printable(path));
+            return {};
+        }
+        for (const double ratio : ratios) {
+            const QPixmap off = rendered_at(normal, size, ratio);
+            const QPixmap on = rendered_at(checked, size, ratio);
+            const QPixmap greyed = silhouette(off, disabled);
+            icon.addPixmap(off, QIcon::Normal, QIcon::Off);
+            icon.addPixmap(off, QIcon::Selected, QIcon::Off);
+            icon.addPixmap(on, QIcon::Normal, QIcon::On);
+            icon.addPixmap(on, QIcon::Selected, QIcon::On);
+            icon.addPixmap(greyed, QIcon::Disabled, QIcon::Off);
+            icon.addPixmap(greyed, QIcon::Disabled, QIcon::On);
         }
     }
     rendered_.emplace(std::string(name), icon);
