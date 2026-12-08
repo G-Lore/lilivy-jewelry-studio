@@ -4,12 +4,14 @@
 add_library(lilivy_core STATIC
     src/camera.cpp
     src/command_line.cpp
+    src/gumball.cpp
     src/layer.cpp
     src/mat.cpp
     src/mesh.cpp
     src/pick.cpp
     src/ring_size.cpp
     src/snap.cpp
+    src/transform.cpp
     src/wireframe.cpp)
 add_library(lilivy::core ALIAS lilivy_core)
 
