@@ -4,31 +4,30 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-06** — M1, the application shell, has landed.
-> OpenCASCADE now comes from vcpkg on Linux and Windows, and the `geometry`
-> layer makes a box, measures its volume and tessellates it into a `core`
-> mesh, with no kernel type or exception crossing out of the layer, under
-> every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck).
-> Qt 6 and KDDockWidgets now come from vcpkg too: `lilivy` opens a main window
-> with Layers, Properties and Command docks, and the `ui` tests run headless
-> under the same gates. The central area is four OpenGL viewports, Top, Front,
-> Right and Perspective, drawing a box with a camera from `core`; the ui
-> tests read their pixels under llvmpipe. The box is now an object of a
-> document, on a layer: the Layers panel adds, renames, colours, hides, locks
-> and removes layers and sets the current one, and every edit, the box
-> included, goes through an undo stack behind Edit > Undo and Redo. The
-> Command dock runs typed commands (`box`, `undo`, `redo`, `layer new`,
-> `layer current`, `zoom extents`) through the same stack, with history,
-> Tab completion and errors marked at their column. M2, the modeling core,
-> has begun: each object carries its B-rep edges, which the viewports draw,
-> and the viewports keep their state per object, reading only the objects
-> new to them or changed. A click in a view selects an object (Shift adds,
-> Ctrl removes, Esc clears), the views highlight the selection, and `delete`
-> removes it as one undo step. Typed commands make curves (`line`,
-> `polyline`, `circle`, `arc`, `curve`, `rectangle`) and the curved solids
-> (`sphere`, `cylinder`, `cone`, `torus`) from points typed as `x,y,z`, with
-> lengths and points checked against a modeling tolerance of one micrometre,
-> which is also the floor under every display deflection.
+> Snapshot: **2026-12-08** — M2, the modeling core, has landed.
+> OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
+> and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
+> runs over the three layers, the `ui` tests headless. `lilivy` opens a
+> main window with Layers, Properties and Command docks around four OpenGL
+> viewports, Top, Front, Right and Perspective, which draw each object's
+> faces and B-rep edges and read only the objects new to them or changed.
+> The document holds objects on layers, which the Layers panel adds,
+> renames, colours, hides, locks and removes; every change to it is one
+> step of Edit > Undo and Redo. A click in a view selects an object (Shift
+> adds, Ctrl removes, Esc clears), and the views highlight the selection.
+> The Command dock, with history, Tab completion and errors marked at their
+> column, makes curves (`line`, `polyline`, `circle`, `arc`, `curve`,
+> `rectangle`) and solids (`box`, `sphere`, `cylinder`, `cone`, `torus`),
+> checked against a modeling tolerance of one micrometre; sweeps the
+> selected curves (`extrude`, `revolve`, `sweep one`, `sweep two`,
+> `loft`); combines the selected solids (`union`, `difference`,
+> `intersection`); and fillets or chamfers edges picked in the views. A
+> command typed without its arguments asks for them, and a point is typed
+> or clicked, snapped to the geometry (End, Mid, Centre, Near, Point, Quad)
+> or on the view's construction plane. The selection moves, turns and
+> scales by command or on a gumball drawn in every view. The File menu
+> imports and exports STEP, with names, layers and colours, and STL.
+> Next: M3, the jewelry tools.
 
 ## How to read this
 
@@ -46,9 +45,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 53% | 121 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
+| core | In build | 53% | 122 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 135 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 80% | 83 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 80% | 84 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -164,6 +163,7 @@ and stable in real use).
 |---|---|---|
 | M0 — Toolchain and workflow | 2026-12-05 | Contribution workflow, CMake build, CI gates under Valgrind and sanitizers on Linux and MSVC |
 | M1 — Application shell | 2026-12-06 | OpenCASCADE, Qt and KDDockWidgets through vcpkg; the main window with its docks, four OpenGL viewports, layers, undo and redo, and the command line |
+| M2 — Modeling core | 2026-12-08 | Selection; curves and curved solids; extrude, revolve, one- and two-rail sweeps and loft; booleans; fillets and chamfers; STEP and STL import and export; object snaps and clicked points; move, rotate and scale, with a gumball |
 
 ## Update discipline
 
