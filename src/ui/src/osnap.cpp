@@ -83,7 +83,8 @@ OsnapBar::OsnapBar() {
         button.setText(snap_kind_name(kind));
         button.setCheckable(true);
         button.setChecked(on);
-        button.setAutoRaise(true);
+        // A toggle chip: its look is the theme's (`theme_stylesheet`).
+        button.setProperty("chip", true);
         connect(&button, &QToolButton::toggled, this,
                 [this, kind](bool checked) { toggled(kind, checked); });
         row.addWidget(&button);

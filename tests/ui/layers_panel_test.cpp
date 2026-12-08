@@ -6,13 +6,16 @@
 #include <QAbstractItemModel>
 #include <QAction>
 #include <QColor>
+#include <QIcon>
 #include <QImage>
+#include <QModelIndex>
 #include <QObject>
-#include <QPushButton>
+#include <QPoint>
 #include <QSignalSpy>
 #include <QString>
 #include <QTableView>
 #include <QTest>
+#include <QToolButton>
 #include <QWidget>
 
 #include <utility>
@@ -23,6 +26,7 @@
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -44,7 +48,7 @@ QAbstractItemModel& table_model(const QWidget& panel) {
     return *table->model();
 }
 
-// What a user's click on a check box does: the view sets the cell's state.
+// What a user's click on an eye or a padlock does: the cell's state is set.
 bool set_checked(QAbstractItemModel& model, int row, int column, bool checked) {
     return model.setData(model.index(row, column), checked ? Qt::Checked : Qt::Unchecked,
                          Qt::CheckStateRole);
@@ -105,11 +109,12 @@ private Q_SLOTS:
     // current and remove each undo.
     void panel_edits_undo() {
         DocumentController document;
-        LayersPanel panel(document);
+        const IconSet icons;
+        LayersPanel panel(document, icons);
         QAbstractItemModel& model = table_model(panel);
         QCOMPARE(model.rowCount(), 1);
 
-        auto* add = panel.findChild<QPushButton*>(u"add_layer"_s);
+        auto* add = panel.findChild<QToolButton*>(u"add_layer"_s);
         QVERIFY(add != nullptr);
         add->click();
         QCOMPARE(model.rowCount(), 2);
@@ -125,12 +130,16 @@ private Q_SLOTS:
                      .value<Qt::CheckState>(),
                  Qt::Checked);
 
-        auto* current = panel.findChild<QPushButton*>(u"make_current"_s);
+        auto* current = panel.findChild<QToolButton*>(u"make_current"_s);
         QVERIFY(current != nullptr);
         current->click();
         QCOMPARE(document.document().layers().current(), added);
-        QVERIFY(!model.data(model.index(1, LayerListModel::kCurrent)).toString().isEmpty());
-        QVERIFY(model.data(model.index(0, LayerListModel::kCurrent)).toString().isEmpty());
+        QVERIFY(!model.data(model.index(1, LayerListModel::kCurrent), Qt::DecorationRole)
+                     .value<QIcon>()
+                     .isNull());
+        QVERIFY(model.data(model.index(0, LayerListModel::kCurrent), Qt::DecorationRole)
+                    .value<QIcon>()
+                    .isNull());
 
         document.undo();  // make current
         document.undo();  // lock
@@ -146,7 +155,7 @@ private Q_SLOTS:
         QCOMPARE(model.rowCount(), 2);
         // Select the restored layer, and remove it through the panel.
         panel.findChild<QTableView*>()->selectRow(1);
-        auto* remove = panel.findChild<QPushButton*>(u"remove_layer"_s);
+        auto* remove = panel.findChild<QToolButton*>(u"remove_layer"_s);
         QVERIFY(remove != nullptr);
         remove->click();
         QCOMPARE(model.rowCount(), 1);
@@ -158,7 +167,8 @@ private Q_SLOTS:
     // selected layer down a row: the selection moves with it.
     void selection_follows_its_layer() {
         DocumentController document;
-        LayersPanel panel(document);
+        const IconSet icons;
+        LayersPanel panel(document, icons);
         auto* table = panel.findChild<QTableView*>(u"layer_table"_s);
         QVERIFY(table != nullptr);
         const core::Rgb red{.red = 255, .green = 0, .blue = 0};
@@ -179,7 +189,8 @@ private Q_SLOTS:
     // whichever row is selected.
     void double_clicked_mark_makes_its_layer_current() {
         DocumentController document;
-        LayersPanel panel(document);
+        const IconSet icons;
+        LayersPanel panel(document, icons);
         auto* table = panel.findChild<QTableView*>(u"layer_table"_s);
         QVERIFY(table != nullptr);
         const core::Rgb red{.red = 255, .green = 0, .blue = 0};
@@ -218,11 +229,52 @@ private Q_SLOTS:
         QCOMPARE(document.document().layers().layers().size(), 1U);
     }
 
+    // A click on a layer's eye hides it, and Space with the eye current shows
+    // it again: one undo step each. The eye's icon follows; a padlock takes
+    // the same click.
+    void eye_toggles_by_click_and_space() {
+        DocumentController document;
+        const IconSet icons;
+        LayersPanel panel(document, icons);
+        panel.resize(400, 300);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* table = panel.findChild<QTableView*>(u"layer_table"_s);
+        QVERIFY(table != nullptr);
+        QAbstractItemModel& model = *table->model();
+        const QModelIndex eye = model.index(0, LayerListModel::kVisible);
+        const auto eye_icon = [&model, &eye] {
+            return model.data(eye, Qt::DecorationRole).value<QIcon>().cacheKey();
+        };
+        QCOMPARE(eye_icon(), icons.icon("layer-visible").cacheKey());
+
+        const QPoint centre = table->visualRect(eye).center();
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, centre);
+        QVERIFY(!document.document().layers().is_visible(LayerTable::kDefaultLayer));
+        QCOMPARE(eye_icon(), icons.icon("layer-hidden").cacheKey());
+        document.undo();
+        QVERIFY(document.document().layers().is_visible(LayerTable::kDefaultLayer));
+        QVERIFY(!document.document().can_undo());
+
+        table->setCurrentIndex(eye);
+        QTest::keyClick(table, Qt::Key_Space);
+        QVERIFY(!document.document().layers().is_visible(LayerTable::kDefaultLayer));
+        document.undo();
+        QVERIFY(document.document().layers().is_visible(LayerTable::kDefaultLayer));
+        QVERIFY(!document.document().can_undo());
+
+        const QModelIndex padlock = model.index(0, LayerListModel::kLocked);
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {},
+                          table->visualRect(padlock).center());
+        QVERIFY(document.document().layers().is_locked(LayerTable::kDefaultLayer));
+    }
+
     // A refused edit changes nothing and says why; an edit that would
     // change nothing is not pushed at all.
     void refused_and_empty_edits() {
         DocumentController document;
-        LayersPanel panel(document);
+        const IconSet icons;
+        LayersPanel panel(document, icons);
         QAbstractItemModel& model = table_model(panel);
         QSignalSpy rejected(&document, &DocumentController::rejected);
 

@@ -95,7 +95,7 @@ MainWindow::MainWindow(DocumentController& document)
     setWindowTitle(tr("Lilivy Jewelry Studio"));
     setPersistentCentralWidget(grid_);
 
-    auto& panel = make_child<LayersPanel>(*layers_, document);
+    auto& panel = make_child<LayersPanel>(*layers_, document, icons_);
     layers_->setWidget(&panel);
     hold_place(*properties_);
     auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
