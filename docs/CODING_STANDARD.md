@@ -30,7 +30,12 @@ Rules marked **[tool]** are enforced automatically in CI and block merges.
    `src/` fails clang-tidy (`scripts/lint.sh` lints `src/` only; tests use the
    same function by convention). A widget that a library reparents on its own, such as a
    KDDockWidgets dock (parented to whichever window shows it, and to nothing
-   when closed), is owned by a `std::unique_ptr` instead.
+   when closed), is owned by a `std::unique_ptr` instead. An object handed to
+   a library that documents taking ownership of what it is given by raw
+   pointer, such as KDDockWidgets' `Config::setViewFactory`, is made with
+   `std::make_unique<T>(args...)` and given as `.release()` in the call
+   itself: no `new` is written, and the hand-over is visible where it
+   happens.
    **[tool: cppcoreguidelines-owning-memory]**
 
 ## 2. Types and conversions

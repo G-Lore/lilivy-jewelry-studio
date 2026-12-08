@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/theme.hpp"
 
+#include <kddockwidgets/Config.h>
+#include <kddockwidgets/KDDockWidgets.h>
+#include <kddockwidgets/qtwidgets/ViewFactory.h>
+
 #include <QApplication>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QStringView>
 #include <QStyleHints>
 #include <QtLogging>
@@ -12,9 +17,12 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <ranges>
 #include <string_view>
 #include <utility>
+
+#include "lilivy/ui/icons.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -136,6 +144,34 @@ QToolButton[icon_button="true"]:focus { border-color: @accent.strong@; }
 #command_input:focus { border-color: @accent.strong@; }
 )";
 
+/// KDDockWidgets' factory of views, with our own icons on the title bars'
+/// close and float buttons (the restore button shows the float icon, as in
+/// the library). The other buttons keep the library's icons.
+class ThemedViewFactory final : public KDDockWidgets::QtWidgets::ViewFactory {
+public:
+    [[nodiscard]] QIcon iconForButtonType(KDDockWidgets::TitleBarButtonType type,
+                                          qreal dpr) const override {
+        using KDDockWidgets::TitleBarButtonType;
+        switch (type) {
+            case TitleBarButtonType::Close:
+                return icons_.icon("dock-close");
+            case TitleBarButtonType::Float:
+            case TitleBarButtonType::Normal:
+                return icons_.icon("dock-float");
+            case TitleBarButtonType::Minimize:
+            case TitleBarButtonType::Maximize:
+            case TitleBarButtonType::AutoHide:
+            case TitleBarButtonType::UnautoHide:
+            case TitleBarButtonType::AllTitleBarButtonTypes:
+                return KDDockWidgets::QtWidgets::ViewFactory::iconForButtonType(type, dpr);
+        }
+        std::unreachable();
+    }
+
+private:
+    IconSet icons_;
+};
+
 /// Each token's colour, in the order `Token` declares them (checked below).
 struct TokenColour {
     Token token;
@@ -243,6 +279,8 @@ void apply_theme(QApplication& app) {
     font.setPixelSize(kBodyPixels);
     QApplication::setFont(font);
     app.setStyleSheet(theme_stylesheet());
+    // KDDockWidgets takes the factory over and deletes it, as it documents.
+    KDDockWidgets::Config::self().setViewFactory(std::make_unique<ThemedViewFactory>().release());
 }
 
 }  // namespace lilivy::ui

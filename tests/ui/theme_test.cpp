@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/theme.hpp"
 
+#include <kddockwidgets/Config.h>
+#include <kddockwidgets/KDDockWidgets.h>
+#include <kddockwidgets/core/ViewFactory.h>
+
 #include <QApplication>
 #include <QCoreApplication>
+#include <QIcon>
+#include <QImage>
 #include <QObject>
 #include <QPalette>
+#include <QPixmap>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QStyle>
@@ -13,6 +21,7 @@
 #include <utility>
 
 #include "lilivy/core/colour.hpp"
+#include "lilivy/ui/icons.hpp"
 #include "suites.hpp"
 
 namespace lilivy::ui::test {
@@ -75,6 +84,30 @@ private Q_SLOTS:
         QVERIFY(contrast(Token::TextSecondary, Token::ViewBackground) >= kTextContrast);
         QVERIFY(contrast(Token::BorderControl, Token::BgPanel) >= kOutlineContrast);
         QVERIFY(contrast(Token::BorderControl, Token::BgInput) >= kOutlineContrast);
+    }
+
+    // The docks' title bars show our close and float icons: KDDockWidgets'
+    // factory of views is ours, and gives the same pixels as IconSet. The
+    // restore button shares the float icon, as in the library. Their first size
+    // is the one KDDockWidgets draws them at: the title-bar size, so that
+    // nothing is scaled down.
+    void dock_buttons_show_our_icons() {
+        using KDDockWidgets::TitleBarButtonType;
+        const KDDockWidgets::Core::ViewFactory* factory =
+            KDDockWidgets::Config::self().viewFactory();
+        QVERIFY(factory != nullptr);
+        const IconSet icons;
+        const QSize size(kIconSizes.front(), kIconSizes.front());
+        const auto pixels = [&size](const QIcon& icon) { return icon.pixmap(size, 1.0).toImage(); };
+        QCOMPARE(pixels(factory->iconForButtonType(TitleBarButtonType::Close, 1.0)),
+                 pixels(icons.icon("dock-close")));
+        QCOMPARE(pixels(factory->iconForButtonType(TitleBarButtonType::Float, 1.0)),
+                 pixels(icons.icon("dock-float")));
+        QCOMPARE(pixels(factory->iconForButtonType(TitleBarButtonType::Normal, 1.0)),
+                 pixels(icons.icon("dock-float")));
+        QCOMPARE(
+            factory->iconForButtonType(TitleBarButtonType::Close, 1.0).availableSizes().value(0),
+            QSize(kTitleBarIconSize, kTitleBarIconSize));
     }
 
     // Every rule of the style sheet names an object or a dynamic property:
