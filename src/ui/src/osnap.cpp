@@ -9,10 +9,17 @@
 #include <QToolButton>
 #include <QWidget>
 
+#include <algorithm>
+#include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "lilivy/core/snap.hpp"
+#include "lilivy/geometry/document.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -88,6 +95,27 @@ void OsnapBar::toggled(core::SnapKind kind, bool on) {
     QSettings settings;
     settings.setValue(setting_of(kind), on);
     Q_EMIT this->kinds_changed(kinds_);
+}
+
+std::optional<core::Snap> snap_at(const geometry::Document& document, const PickRequest& request,
+                                  core::SnapKindSet kinds,
+                                  std::span<const geometry::ObjectId> excluded) {
+    std::vector<core::SnapSource> sources;
+    for (const geometry::Object& object : document.model().objects()) {
+        // A locked object is drawn, and snaps; a hidden one does neither.
+        if (document.layers().is_visible(object.layer) &&
+            !std::ranges::contains(excluded, object.id)) {
+            sources.push_back({.candidates = object.snaps, .lines = object.edges.edges});
+        }
+    }
+    const core::SnapQuery query{.view_projection = request.view_projection,
+                                .width = request.width,
+                                .height = request.height,
+                                .x = request.x,
+                                .y = request.y,
+                                .radius = kSnapRadius,
+                                .enabled = kinds};
+    return core::find_snap(sources, query);
 }
 
 }  // namespace lilivy::ui
