@@ -27,14 +27,14 @@ Headings within a section, in this order, omitting any that are empty:
   GPU with OpenGL 4.5.
 - **Layers, and undo.** The Layers panel lists the layers: add one, remove the
   selected one, rename it (double-click its name), pick its colour
-  (double-click its swatch), hide or lock it with its check boxes, and make it
-  the current layer, where new objects go (the **Make current** button, or a
-  double-click on its mark). Objects, curves included, are drawn in their
-  layer's colour, and a hidden layer's objects are not drawn. Every change,
-  the box at start-up included, can be undone with **Edit > Undo** (Ctrl+Z)
-  and redone with **Edit > Redo** (Ctrl+Y or Ctrl+Shift+Z). A change that
-  cannot be made, such as removing a layer with objects on it, says why in
-  the status bar.
+  (double-click its swatch), hide or lock it (click its eye or its padlock,
+  or press Space on it), and make it the current layer, where new objects go
+  (the tick button above the list, or a double-click on its tick cell). Objects,
+  curves included, are drawn in their layer's colour, and a hidden layer's
+  objects are not drawn. Every change, the box at start-up included, can be
+  undone with **Edit > Undo** (Ctrl+Z) and redone with **Edit > Redo**
+  (Ctrl+Y or Ctrl+Shift+Z). A change that cannot be made, such as removing a
+  layer with objects on it, says why in the status bar.
 - **The command line.** Type commands in the Command panel and press Enter:
   `box <x> <y> <z>` adds a box to the current layer, `undo` and `redo` step
   through the history, `layer new <name>` and `layer current <name>` add a
@@ -141,6 +141,8 @@ Headings within a section, in this order, omitting any that are empty:
   them, a square to scale them. They follow the cursor, snapping to the
   other objects; Esc cancels, and letting go of the button makes it one
   step that Ctrl+Z undoes.
-- **A dark theme.** The whole window is dark and in Lilivy's colours, the
-  same on Linux and Windows, with the viewports a neutral grey so that
-  gold, white metal and gem colours read true.
+- **A dark theme, and icons of its own.** The whole window is dark and in
+  Lilivy's colours, the same on Linux and Windows, with the viewports a
+  neutral grey so that gold, white metal and gem colours read true. The
+  Layers panel and the panels' title bars use Lilivy's own icons, and the
+  Osnap buttons are toggles that show when they are on.

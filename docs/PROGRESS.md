@@ -27,6 +27,8 @@
 > or on the view's construction plane. The selection moves, turns and
 > scales by command or on a gumball drawn in every view. The File menu
 > imports and exports STEP, with names, layers and colours, and STL.
+> The shell is dark and on-brand, themed from one table of colour tokens,
+> with icons of its own.
 > Next: M3, the jewelry tools.
 
 ## How to read this
@@ -45,9 +47,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 53% | 122 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
+| core | In build | 53% | 124 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 135 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 80% | 84 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 80% | 94 | The main window with its docks, themed dark from one token table with our own icons, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -156,6 +158,12 @@ and stable in real use).
       selection, and a gumball in every view whose arrows, rings and scale
       squares drag it, previewed without touching the document, snapped to
       the geometry, Esc to cancel, one undo step at the release
+- [x] Theme: the Fusion style, a palette and a style sheet built from one
+      table of colour tokens, dark only, every enabled text tone at WCAG 4.5:1
+      (ADR018); the viewports' colours from the same table, and curves in
+      their layer's colour; our own SVG icons rendered and tinted through
+      Qt Svg (ADR017), on the Layers panel (eye, padlock, current tick, icon
+      buttons) and the docks' title bars, and the Osnap toggles as chips
 
 ## Milestones
 

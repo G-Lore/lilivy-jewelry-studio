@@ -4,13 +4,20 @@
 #include <QAbstractItemView>
 #include <QColor>
 #include <QColorDialog>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QModelIndex>
-#include <QPushButton>
+#include <QMouseEvent>
+#include <QSize>
 #include <QString>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QTableView>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
@@ -21,6 +28,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -28,8 +36,10 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/theme.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -49,6 +59,55 @@ core::Rgb to_rgb(const QColor& colour) {
 
 Qt::CheckState check_state(bool checked) { return checked ? Qt::Checked : Qt::Unchecked; }
 
+/// The delegate of the icon columns: it draws the cell's icon (a tick, an
+/// eye, a padlock) centred, and without the check box a check state would
+/// bring. In a checkable cell it toggles that state on a click anywhere in
+/// the cell or on Space, where a check box would take only a click on
+/// itself.
+class ToggleDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
+                     const QModelIndex& index) override {
+        if (!index.flags().testFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled)) {
+            return false;
+        }
+        bool toggles = false;
+        switch (event->type()) {
+            case QEvent::MouseButtonRelease:
+                if (const auto* mouse = dynamic_cast<const QMouseEvent*>(event)) {
+                    toggles = mouse->button() == Qt::LeftButton &&
+                              option.rect.contains(mouse->position().toPoint());
+                }
+                break;
+            case QEvent::MouseButtonDblClick:
+                return true;  // Its release toggles, as a check box's does.
+            case QEvent::KeyPress:
+                if (const auto* key = dynamic_cast<const QKeyEvent*>(event)) {
+                    toggles = key->key() == Qt::Key_Space || key->key() == Qt::Key_Select;
+                }
+                break;
+            default:
+                break;
+        }
+        if (!toggles) {
+            return false;
+        }
+        const bool checked = index.data(Qt::CheckStateRole).value<Qt::CheckState>() == Qt::Checked;
+        model->setData(index, check_state(!checked), Qt::CheckStateRole);
+        return true;
+    }
+
+protected:
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(option, index);
+        option->features.setFlag(QStyleOptionViewItem::HasCheckIndicator, false);
+        option->decorationAlignment = Qt::AlignCenter;
+        option->decorationPosition = QStyleOptionViewItem::Top;
+    }
+};
+
 /// The document's layer ids, in display order.
 std::vector<LayerId> layer_ids(const DocumentController& document) {
     std::vector<LayerId> ids;
@@ -61,8 +120,8 @@ std::vector<LayerId> layer_ids(const DocumentController& document) {
 
 // --- LayerListModel --------------------------------------------------------
 
-LayerListModel::LayerListModel(DocumentController& document)
-    : document_{&document}, ids_{layer_ids(document)} {
+LayerListModel::LayerListModel(DocumentController& document, const IconSet& icons)
+    : document_{&document}, icons_{&icons}, ids_{layer_ids(document)} {
     connect(document_, &DocumentController::changed, this, &LayerListModel::document_changed);
 }
 
@@ -73,6 +132,65 @@ int LayerListModel::rowCount(const QModelIndex& parent) const {
 int LayerListModel::columnCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : kColumns;
 }
+
+namespace {
+
+/// A toggle column's cell: its check state, the icon for that state, and a
+/// tooltip that says what a click does.
+struct Toggle {
+    bool on;
+    QIcon on_icon;
+    QIcon off_icon;
+    QString on_tip;
+    QString off_tip;
+};
+
+QVariant toggle_data(const Toggle& toggle, int role) {
+    switch (role) {
+        case Qt::CheckStateRole:
+            return check_state(toggle.on);
+        case Qt::DecorationRole:
+            return toggle.on ? toggle.on_icon : toggle.off_icon;
+        case Qt::ToolTipRole:
+            return toggle.on ? toggle.on_tip : toggle.off_tip;
+        default:
+            return {};
+    }
+}
+
+QVariant current_data(bool current, const IconSet& icons, int role) {
+    switch (role) {
+        case Qt::DecorationRole:
+            return current ? QVariant{icons.icon("layer-current")} : QVariant{};
+        case Qt::ToolTipRole:
+            return current ? LayersPanel::tr("Current layer: new objects go here")
+                           : LayersPanel::tr("Double-click to make this layer current");
+        default:
+            return {};
+    }
+}
+
+QVariant name_data(const core::Layer& layer, int role) {
+    if (role == Qt::DisplayRole || role == Qt::EditRole) {
+        return QString::fromStdString(layer.name);
+    }
+    if (role == Qt::ForegroundRole && !layer.visible) {
+        return qcolour(Token::TextTertiary);  // A hidden layer's name is dimmed.
+    }
+    return {};
+}
+
+QVariant colour_data(const core::Layer& layer, int role) {
+    if (role == Qt::DecorationRole) {
+        return to_qcolor(layer.colour);
+    }
+    if (role == Qt::ToolTipRole) {
+        return to_qcolor(layer.colour).name();
+    }
+    return {};
+}
+
+}  // namespace
 
 QVariant LayerListModel::data(const QModelIndex& index, int role) const {
     const auto id = layer_at(index.row());
@@ -87,33 +205,25 @@ QVariant LayerListModel::data(const QModelIndex& index, int role) const {
     const core::Layer& layer = found->get();
     switch (index.column()) {
         case kCurrent:
-            if (role == Qt::DisplayRole) {
-                return layer.id == layers.current() ? u"●"_s : QString{};
-            }
-            if (role == Qt::ToolTipRole) {
-                return LayersPanel::tr("Current layer: new objects go here");
-            }
-            if (role == Qt::TextAlignmentRole) {
-                return QVariant::fromValue(Qt::Alignment{Qt::AlignCenter});
-            }
-            return {};
+            return current_data(layer.id == layers.current(), *icons_, role);
         case kName:
-            if (role == Qt::DisplayRole || role == Qt::EditRole) {
-                return QString::fromStdString(layer.name);
-            }
-            return {};
+            return name_data(layer, role);
         case kColour:
-            if (role == Qt::DecorationRole) {
-                return to_qcolor(layer.colour);
-            }
-            if (role == Qt::ToolTipRole) {
-                return to_qcolor(layer.colour).name();
-            }
-            return {};
+            return colour_data(layer, role);
         case kVisible:
-            return role == Qt::CheckStateRole ? QVariant{check_state(layer.visible)} : QVariant{};
+            return toggle_data({.on = layer.visible,
+                                .on_icon = icons_->icon("layer-visible"),
+                                .off_icon = icons_->icon("layer-hidden"),
+                                .on_tip = LayersPanel::tr("Shown: click to hide"),
+                                .off_tip = LayersPanel::tr("Hidden: click to show")},
+                               role);
         case kLocked:
-            return role == Qt::CheckStateRole ? QVariant{check_state(layer.locked)} : QVariant{};
+            return toggle_data({.on = layer.locked,
+                                .on_icon = icons_->icon("layer-locked"),
+                                .off_icon = icons_->icon("layer-unlocked"),
+                                .on_tip = LayersPanel::tr("Locked: click to unlock"),
+                                .off_tip = LayersPanel::tr("Unlocked: click to lock")},
+                               role);
         default:
             return {};
     }
@@ -217,9 +327,9 @@ void LayerListModel::document_changed() {
 
 // --- LayersPanel -----------------------------------------------------------
 
-LayersPanel::LayersPanel(DocumentController& document)
+LayersPanel::LayersPanel(DocumentController& document, const IconSet& icons)
     : document_{&document},
-      model_{&make_child<LayerListModel>(*this, document)},
+      model_{&make_child<LayerListModel>(*this, document, icons)},
       table_{&make_child<QTableView>(*this)} {
     table_->setObjectName(u"layer_table"_s);
     table_->setModel(model_);
@@ -227,19 +337,32 @@ LayersPanel::LayersPanel(DocumentController& document)
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
     table_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     table_->verticalHeader()->hide();
+    table_->setIconSize(QSize(kPanelIconSize, kPanelIconSize));
+    // The current mark is centred as the toggles are, and toggles nothing.
+    for (const int column :
+         {LayerListModel::kCurrent, LayerListModel::kVisible, LayerListModel::kLocked}) {
+        table_->setItemDelegateForColumn(column, &make_child<ToggleDelegate>(*table_));
+    }
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(LayerListModel::kName, QHeaderView::Stretch);
 
     auto& buttons = make_child<QWidget>(*this);
-    auto& add = make_child<QPushButton>(buttons, tr("Add"));
-    add.setObjectName(u"add_layer"_s);
-    add.setToolTip(tr("Add a layer"));
-    auto& remove = make_child<QPushButton>(buttons, tr("Remove"));
-    remove.setObjectName(u"remove_layer"_s);
-    remove.setToolTip(tr("Remove the selected layer"));
-    auto& current = make_child<QPushButton>(buttons, tr("Make current"));
-    current.setObjectName(u"make_current"_s);
-    current.setToolTip(tr("Put new objects on the selected layer"));
+    // An icon button: no text, its name in its tooltip and for screen readers.
+    const auto icon_button = [&buttons, &icons](const QString& name, std::string_view icon,
+                                                const QString& label) -> QToolButton& {
+        auto& button = make_child<QToolButton>(buttons);
+        button.setObjectName(name);
+        button.setProperty("icon_button", true);
+        button.setIcon(icons.icon(icon));
+        button.setIconSize(QSize(kPanelIconSize, kPanelIconSize));
+        button.setToolTip(label);
+        button.setAccessibleName(label);
+        return button;
+    };
+    auto& add = icon_button(u"add_layer"_s, "add", tr("Add a layer"));
+    auto& remove = icon_button(u"remove_layer"_s, "remove", tr("Remove the selected layer"));
+    auto& current = icon_button(u"make_current"_s, "layer-current",
+                                tr("Make the selected layer current: new objects go there"));
 
     auto& row = make_child<QHBoxLayout>(buttons);
     buttons.setLayout(&row);
@@ -254,9 +377,9 @@ LayersPanel::LayersPanel(DocumentController& document)
     column.addWidget(&buttons);
     column.addWidget(table_);
 
-    connect(&add, &QPushButton::clicked, this, &LayersPanel::add_layer);
-    connect(&remove, &QPushButton::clicked, this, &LayersPanel::remove_layer);
-    connect(&current, &QPushButton::clicked, this, &LayersPanel::make_current);
+    connect(&add, &QToolButton::clicked, this, &LayersPanel::add_layer);
+    connect(&remove, &QToolButton::clicked, this, &LayersPanel::remove_layer);
+    connect(&current, &QToolButton::clicked, this, &LayersPanel::make_current);
     connect(table_, &QTableView::doubleClicked, this, &LayersPanel::activated);
 
     // A reset empties the selection: put back the layer that was selected.

@@ -10,6 +10,7 @@
 
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
 class QAction;
@@ -93,6 +94,9 @@ private:
     void report(const QString& message);
 
     DocumentController* document_;  // Not owned; outlives the window.
+    /// The icons the window's panels show. Before the docks, which hold
+    /// panels that refer to it: it is destroyed after them.
+    IconSet icons_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> layers_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> properties_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> command_;
