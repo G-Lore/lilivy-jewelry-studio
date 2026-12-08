@@ -44,5 +44,6 @@ int main(int argc, char** argv) {
     failures += lilivy::ui::test::run_gumball_tests(argc, argv);
     failures += lilivy::ui::test::run_theme_tests(argc, argv);
     failures += lilivy::ui::test::run_icons_tests(argc, argv);
+    failures += lilivy::ui::test::run_ribbon_tests(argc, argv);
     return failures == 0 ? 0 : 1;
 }

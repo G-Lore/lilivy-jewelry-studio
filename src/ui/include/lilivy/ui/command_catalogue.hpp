@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QString>
+#include <QtGlobal>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace lilivy::ui {
+
+/// A tab of the ribbon, in the order the ribbon shows them. A tab is shown
+/// if and only if a row of `kCommands` names it (`ribbon_tabs`).
+enum class RibbonTab : std::uint8_t { Curve, Surface, Solid, Transform, View };
+
+/// Every tab there can be, in enum order.
+inline constexpr std::array kRibbonTabs{RibbonTab::Curve, RibbonTab::Surface, RibbonTab::Solid,
+                                        RibbonTab::Transform, RibbonTab::View};
+
+/// What a command's button needs before it is enabled: nothing, something
+/// selected, something to undo or something to redo.
+enum class Needs : std::uint8_t { Nothing, Selection, Undo, Redo };
+
+/// One command as the buttons show it. `name` is the command line's own
+/// name for it (`CommandPanel::command_names`); `label` and `tooltip` are
+/// marked for translation in the context `lilivy::ui::CommandActions`.
+/// `group` parts the buttons of a tab: a divider stands wherever it changes.
+/// A row with neither a tab nor a place on the Quick Commands dock has no
+/// button and no icon.
+struct CommandDescriptor {
+    std::string_view name;
+    const char* label;
+    const char* tooltip;
+    std::optional<RibbonTab> tab;
+    std::uint8_t group;
+    bool quick;
+    Needs needs;
+};
+
+/// Every command, in display order: one row per command the command line
+/// registers, and no other. The ribbon, the Quick Commands dock and the
+/// actions behind both are made from it, and nothing else names a command.
+inline constexpr std::array kCommands{
+    CommandDescriptor{
+        .name = "undo",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Undo"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Take back the last change"),
+        .tab = std::nullopt,
+        .group = 0,
+        .quick = true,
+        .needs = Needs::Undo},
+    CommandDescriptor{.name = "redo",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Redo"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Put back the change last undone"),
+                      .tab = std::nullopt,
+                      .group = 0,
+                      .quick = true,
+                      .needs = Needs::Redo},
+    CommandDescriptor{.name = "select all",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Select All"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Select every object that can be picked"),
+                      .tab = std::nullopt,
+                      .group = 0,
+                      .quick = true,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "select none",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Select None"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Clear the selection"),
+        .tab = std::nullopt,
+        .group = 0,
+        .quick = true,
+        .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "delete",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Delete"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Delete the selected objects"),
+        .tab = std::nullopt,
+        .group = 0,
+        .quick = true,
+        .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "line",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Line"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "A line between two points"),
+        .tab = RibbonTab::Curve,
+        .group = 1,
+        .quick = true,
+        .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "polyline",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Polyline"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "Straight segments through points; Enter ends it"),
+        .tab = RibbonTab::Curve,
+        .group = 1,
+        .quick = true,
+        .needs = Needs::Nothing},
+    CommandDescriptor{.name = "rectangle",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Rectangle"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "A rectangle from two opposite corners"),
+                      .tab = RibbonTab::Curve,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{.name = "circle",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Circle"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "A circle from its centre and radius"),
+                      .tab = RibbonTab::Curve,
+                      .group = 2,
+                      .quick = true,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "arc",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Arc"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "An arc through three points"),
+        .tab = RibbonTab::Curve,
+        .group = 2,
+        .quick = true,
+        .needs = Needs::Nothing},
+    CommandDescriptor{.name = "curve",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Curve"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "A smooth curve through points; Enter ends it"),
+                      .tab = RibbonTab::Curve,
+                      .group = 3,
+                      .quick = true,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{.name = "extrude",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Extrude"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Sweep the selected curves along a vector"),
+                      .tab = RibbonTab::Surface,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{.name = "revolve",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Revolve"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Turn the selected curves about an axis"),
+                      .tab = RibbonTab::Surface,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "sweep one",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Sweep 1 Rail"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "Sweep profiles along one rail; pick the rail first"),
+        .tab = RibbonTab::Surface,
+        .group = 2,
+        .quick = false,
+        .needs = Needs::Selection},
+    CommandDescriptor{.name = "sweep two",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Sweep 2 Rails"),
+                      .tooltip = QT_TRANSLATE_NOOP(
+                          "lilivy::ui::CommandActions",
+                          "Sweep one closed profile between two rails; pick the rails first"),
+                      .tab = RibbonTab::Surface,
+                      .group = 2,
+                      .quick = false,
+                      .needs = Needs::Selection},
+    CommandDescriptor{.name = "loft",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Loft"),
+                      .tooltip = QT_TRANSLATE_NOOP(
+                          "lilivy::ui::CommandActions",
+                          "A surface or a solid through the selected sections, in pick order"),
+                      .tab = RibbonTab::Surface,
+                      .group = 2,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "box",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Box"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "A box from its three sizes"),
+        .tab = RibbonTab::Solid,
+        .group = 1,
+        .quick = true,
+        .needs = Needs::Nothing},
+    CommandDescriptor{.name = "sphere",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Sphere"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "A sphere from its centre and radius"),
+                      .tab = RibbonTab::Solid,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "cylinder",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Cylinder"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "A cylinder from its base, axis, radius and height"),
+        .tab = RibbonTab::Solid,
+        .group = 1,
+        .quick = true,
+        .needs = Needs::Nothing},
+    CommandDescriptor{.name = "cone",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Cone"),
+                      .tooltip = QT_TRANSLATE_NOOP(
+                          "lilivy::ui::CommandActions",
+                          "A cone, or a cone cut short, from its base, axis, radii and height"),
+                      .tab = RibbonTab::Solid,
+                      .group = 1,
+                      .quick = false,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{.name = "torus",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Torus"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "A torus from its centre, axis and two radii"),
+                      .tab = RibbonTab::Solid,
+                      .group = 1,
+                      .quick = false,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{.name = "union",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Union"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Join the selected solids into one"),
+                      .tab = RibbonTab::Solid,
+                      .group = 2,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "difference",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Difference"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "Cut the solids picked after the first out of the first"),
+        .tab = RibbonTab::Solid,
+        .group = 2,
+        .quick = true,
+        .needs = Needs::Selection},
+    CommandDescriptor{.name = "intersection",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Intersection"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Keep what the two selected solids share"),
+                      .tab = RibbonTab::Solid,
+                      .group = 2,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "fillet",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Fillet"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "Round edges of the selected solid; pick them, then Enter"),
+        .tab = RibbonTab::Solid,
+        .group = 3,
+        .quick = true,
+        .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "chamfer",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Chamfer"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "Bevel edges of the selected solid; pick them, then Enter"),
+        .tab = RibbonTab::Solid,
+        .group = 3,
+        .quick = false,
+        .needs = Needs::Selection},
+    CommandDescriptor{.name = "move",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Move"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Move the selection by a vector"),
+                      .tab = RibbonTab::Transform,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{.name = "rotate",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Rotate"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Turn the selection about an axis, in degrees"),
+                      .tab = RibbonTab::Transform,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{.name = "scale",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Scale"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Scale the selection about its centre"),
+                      .tab = RibbonTab::Transform,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Selection},
+    CommandDescriptor{.name = "zoom extents",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
+                      .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                                   "Fit every view to the whole model"),
+                      .tab = RibbonTab::View,
+                      .group = 1,
+                      .quick = true,
+                      .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "layer new",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "New Layer"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Add a layer of the name typed"),
+        .tab = std::nullopt,
+        .group = 0,
+        .quick = false,
+        .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "layer current",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Current Layer"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "Make the layer of the name typed the current one"),
+        .tab = std::nullopt,
+        .group = 0,
+        .quick = false,
+        .needs = Needs::Nothing},
+};
+
+/// Whether `command` has a button, on the ribbon or on Quick Commands, and
+/// so an icon.
+[[nodiscard]] constexpr bool has_button(const CommandDescriptor& command) noexcept {
+    return command.tab.has_value() || command.quick;
+}
+
+/// The name of `command`'s icon: its name with spaces as hyphens
+/// (`sweep-one`), drawn in `src/ui/icons/<icon>.svg`.
+[[nodiscard]] std::string icon_name(std::string_view command);
+
+/// The object name of `command`'s action: `cmd_` and its name with spaces
+/// as underscores (`cmd_sweep_one`).
+[[nodiscard]] QString action_name(std::string_view command);
+
+/// The tabs the ribbon shows: those a row of `kCommands` names, in enum
+/// order.
+[[nodiscard]] std::vector<RibbonTab> ribbon_tabs();
+
+/// The tab's title, translated.
+[[nodiscard]] QString tab_title(RibbonTab tab);
+
+/// The tab's name in settings and object names, in lower case (`solid`),
+/// untranslated.
+[[nodiscard]] std::string_view tab_key(RibbonTab tab) noexcept;
+
+}  // namespace lilivy::ui
