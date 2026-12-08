@@ -540,6 +540,7 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
     }
     prompt_ = ArgumentPrompt{
         .command = std::move(command), .arguments = spec->get().arguments, .before_click = {}};
+    Q_EMIT this->waiting_changed();
     ask_next();
 }
 
@@ -1085,6 +1086,7 @@ void CommandPanel::start_edge_prompt(EdgeOperation operation, const ParsedComman
                          .object = document_->selection().ids().front(),
                          .picked = {},
                          .before_click = {}};
+    Q_EMIT this->waiting_changed();
     const QString asking = rounds ? tr("Select edges to fillet; Enter to finish, Esc to cancel")
                                   : tr("Select edges to chamfer; Enter to finish, Esc to cancel");
     report(asking);
@@ -1186,6 +1188,7 @@ bool CommandPanel::withdraw_click() {
         document_->undo();
     }
     prompt_ = std::move(ran->prompt);
+    Q_EMIT this->waiting_changed();
     report(tr("Taken back"));
     ask_next();
     return true;
@@ -1268,10 +1271,14 @@ void CommandPanel::cancel_prompt(const QString& why) {
 }
 
 void CommandPanel::end_prompt() {
+    const bool was_waiting = prompt_.has_value();
     prompt_.reset();
     input_->setPlaceholderText(command_placeholder());
     show_overlay();
     viewports_->clear_marker();
+    if (was_waiting) {
+        Q_EMIT this->waiting_changed();
+    }
 }
 
 const geometry::Object& CommandPanel::selected_object(geometry::ObjectId id) const {

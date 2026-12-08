@@ -48,7 +48,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 53% | 121 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 135 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 80% | 76 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled by typed commands; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 80% | 83 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -154,7 +154,9 @@ and stable in real use).
       layers a STEP file names and the document lacks, and Export Selected
       and Export All (STEP, or binary STL at the display deflection)
 - [x] Move, rotate and scale: `move`, `rotate` and `scale` commands on the
-      selection, in place and in one undo step
+      selection, and a gumball in every view whose arrows, rings and scale
+      squares drag it, previewed without touching the document, snapped to
+      the geometry, Esc to cancel, one undo step at the release
 
 ## Milestones
 

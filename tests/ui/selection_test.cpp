@@ -98,8 +98,16 @@ struct TwoBoxes {
 
     [[nodiscard]] Viewport& top() const { return window.viewports().viewport(StandardView::Top); }
 
+    // Takes the selection's gumball off the Top view until the selection
+    // next changes: these tests are about picking, and a click on one of
+    // its handles would be a drag (gumball_test.cpp). Where the handles lie
+    // depends on the view's size in pixels, which the CI runner's screen
+    // makes smaller.
+    void hide_gumball() const { top().set_gumball(std::nullopt); }
+
     void click(float x, float y, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const {
         Viewport& view = top();
+        hide_gumball();
         QTest::mouseClick(&view, Qt::LeftButton, modifiers, pixel_of(view, x, y, 0.0F));
     }
 };
@@ -182,6 +190,7 @@ private Q_SLOTS:
         const QPoint edge = pixel_of(top, 30, 15, 0);
         QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, edge + QPoint(3, 0));
         QCOMPARE(ids_of(scene.document), std::vector{scene.wide});
+        scene.hide_gumball();
         QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, edge + QPoint(12, 0));
         QVERIFY(scene.document.selection().empty());
     }
@@ -240,9 +249,11 @@ private Q_SLOTS:
         scene.click(5, 5);
         QCOMPARE(ids_of(scene.document), std::vector{scene.small});
         Viewport& top = scene.top();
-        const auto double_click = [&top](float x, float y) {
+        const auto double_click = [&top, &scene](float x, float y) {
             const QPoint at = pixel_of(top, x, y, 0);
+            scene.hide_gumball();
             QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, at);
+            scene.hide_gumball();
             QTest::mouseDClick(&top, Qt::LeftButton, Qt::NoModifier, at);
         };
 
@@ -258,6 +269,7 @@ private Q_SLOTS:
         // A double-click elsewhere than the last click takes nothing back.
         scene.click(20, 20);
         QCOMPARE(ids_of(scene.document), std::vector{scene.wide});
+        scene.hide_gumball();
         QTest::mouseDClick(&top, Qt::LeftButton, Qt::NoModifier, pixel_of(top, -20, -20, 0));
         QCOMPARE(ids_of(scene.document), std::vector{scene.wide});
     }

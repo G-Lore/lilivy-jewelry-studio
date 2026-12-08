@@ -47,6 +47,9 @@ class CommandPanel;
 /// (`select_mode`); the views highlight what is selected. A double-click,
 /// which maximises a view or restores the grid, leaves the selection as it
 /// was before its first click.
+/// While something is selected and no command waits, the views draw a
+/// gumball at its centre (`Gumball`): dragging a handle moves, turns or
+/// scales the selection, as one undo step at the release.
 ///
 /// The window owns its docks. KDDockWidgets parents a dock to whichever
 /// window shows it and leaves a closed dock without a parent, so Qt's
