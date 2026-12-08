@@ -618,22 +618,7 @@ CommandPanel::ArgumentPrompt* CommandPanel::argument_prompt() noexcept {
 
 std::optional<CommandPanel::ClickedPoint> CommandPanel::clicked_point(
     const PickRequest& request) const {
-    const geometry::Document& document = document_->document();
-    std::vector<core::SnapSource> sources;
-    for (const geometry::Object& object : document.model().objects()) {
-        // A locked object is drawn, and snaps; a hidden one does neither.
-        if (document.layers().is_visible(object.layer)) {
-            sources.push_back({.candidates = object.snaps, .lines = object.edges.edges});
-        }
-    }
-    const core::SnapQuery query{.view_projection = request.view_projection,
-                                .width = request.width,
-                                .height = request.height,
-                                .x = request.x,
-                                .y = request.y,
-                                .radius = kSnapRadius,
-                                .enabled = snap_kinds_};
-    if (const auto snap = core::find_snap(sources, query)) {
+    if (const auto snap = snap_at(document_->document(), request, snap_kinds_)) {
         return ClickedPoint{.point = snap->point, .snap = snap->kind};
     }
     const auto on_plane = core::intersect(request.ray, core::plane_for(request.view));

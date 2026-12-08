@@ -4,7 +4,13 @@
 #include <QString>
 #include <QWidget>
 
+#include <optional>
+#include <span>
+
 #include "lilivy/core/snap.hpp"
+#include "lilivy/geometry/document.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
 
@@ -14,6 +20,15 @@ inline constexpr float kSnapRadius = 10.0F;
 /// The name a user sees for `kind`: beside the snap marker, and on the
 /// Osnap bar's toggle.
 [[nodiscard]] QString snap_kind_name(core::SnapKind kind);
+
+/// The point the cursor `request` describes snaps to (`core::find_snap`),
+/// within `kSnapRadius` pixels, among the objects `document` shows (a
+/// locked one too, which is drawn), of the kinds `kinds`; none if none is
+/// in range. The objects `excluded` names offer nothing: what a drag is
+/// moving does not snap to itself.
+[[nodiscard]] std::optional<core::Snap> snap_at(const geometry::Document& document,
+                                                const PickRequest& request, core::SnapKindSet kinds,
+                                                std::span<const geometry::ObjectId> excluded = {});
 
 /// The status bar's object snaps ("Osnap"): one checkable button per kind,
 /// in `core::kSnapKinds` order, each named `osnap_` and the kind in lower
