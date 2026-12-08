@@ -24,3 +24,18 @@
    fun:writev
    obj:*/libxcb.so.1*
 }
+
+# Qt's AES string hash (qhash.cpp, aeshash128_lt16) loads a key shorter than
+# 16 bytes with one unaligned 16-byte read, choosing which side of the key
+# to read from so that the load never crosses a page boundary; the bytes
+# beyond the key are masked off. Valgrind sees a read past the end of the
+# heap block. Seen when Qt's style sheet parser hashes a short selector name
+# (QCss::StyleSelector, the theme's style sheet). Matched on the inlined
+# load inside that one function.
+{
+   qt-aeshash-short-key-reads-within-its-page
+   Memcheck:Addr16
+   fun:_mm_loadu_si128
+   fun:loadu128*
+   fun:*aeshash128_lt16*
+}

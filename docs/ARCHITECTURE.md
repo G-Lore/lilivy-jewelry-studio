@@ -119,6 +119,12 @@ them: an object of the document, on a layer, added through the undo stack.
   2×2 grid of splitters, any of which a double-click maximises; and
   `make_child`, the one way to create a Qt object owned by its parent
   (CODING_STANDARD §1).
+- **The theme:** `apply_theme` (`theme.hpp`) gives the whole application
+  the Fusion style, the dark colour scheme, a palette and a style sheet,
+  all built from one table of colour tokens named by role (`ui::Token`,
+  ADR018). The style sheet only says what a palette cannot, and every rule
+  names an object or a dynamic property, so a widget asks for a look by
+  name (`chip="true"`, `#view_tabs`).
 - **The viewport:** `Viewport` is a `QOpenGLWidget` on an OpenGL 4.5 core
   context, drawing `SceneItem`s — an object's id and revision, references to
   its `core::Mesh` and `core::Wireframe`, and a colour — with its own shaders
@@ -201,10 +207,10 @@ them: an object of the document, on a layer, added through the undo stack.
   trip none of its checks, so the layer has no `.clang-tidy` of its own.
 
 The application's entry point, `src/app/main.cpp` (the `lilivy`
-executable), starts Qt and KDDockWidgets, creates the `DocumentController`
-and the `MainWindow` on it, and pushes an edit that adds a box to the
-current layer, so that Ctrl+Z takes it away; it holds nothing a test would
-want to reach.
+executable), starts Qt and KDDockWidgets, themes the application,
+creates the `DocumentController` and the `MainWindow` on it, and pushes an
+edit that adds a box to the current layer, so that Ctrl+Z takes it away; it
+holds nothing a test would want to reach.
 
 ## Components
 

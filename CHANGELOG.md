@@ -140,3 +140,6 @@ Headings within a section, in this order, omitting any that are empty:
   them, a square to scale them. They follow the cursor, snapping to the
   other objects; Esc cancels, and letting go of the button makes it one
   step that Ctrl+Z undoes.
+- **A dark theme.** The whole window is dark and in Lilivy's colours, the
+  same on Linux and Windows, with the viewports a neutral grey so that
+  gold, white metal and gem colours read true.
