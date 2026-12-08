@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -88,6 +90,9 @@ std::string listed(std::span<const std::string> words) {
 std::string usage(const CommandSpec& spec) {
     return std::accumulate(spec.arguments.begin(), spec.arguments.end(), spec.name,
                            [](std::string text, const ArgumentSpec& argument) {
+                               if (argument.optional) {
+                                   return std::move(text) + " [<" + argument.name + ">]";
+                               }
                                return std::move(text) + " <" + argument.name +
                                       (argument.repeats ? ">..." : ">");
                            });
@@ -182,6 +187,37 @@ std::expected<std::uint32_t, CommandError> to_count(const Token& token,
     return value;
 }
 
+/// `token` as a number with an optional suffix `unit` (in any case), or
+/// none at all with an empty `unit`; `kind` names what it must be in
+/// messages ("an angle").
+std::expected<double, CommandError> to_number(const Token& token, const ArgumentSpec& argument,
+                                              std::string_view unit, std::string_view kind) {
+    const std::string must = "<" + argument.name + "> must be " + std::string(kind);
+    if (token.kind != TokenKind::Number) {
+        return error_at(token.column, must + ", not '" + token.text + "'");
+    }
+    // from_chars also reads `inf` and `nan`, which are not numbers here.
+    double value = 0.0;
+    const char* const end = std::to_address(token.text.end());
+    const auto [rest, error] = std::from_chars(token.text.data(), end, value);
+    if (error != std::errc{} || !std::isfinite(value)) {
+        return error_at(token.column, must + ", not '" + token.text + "'");
+    }
+    const std::string_view suffix(rest, end);
+    // What follows the number is a unit only if it is a word: `1,0,0` is a
+    // point, not 1 in a unit called `,0,0`.
+    if (!suffix.empty() && std::isalpha(static_cast<unsigned char>(suffix.front())) == 0) {
+        return error_at(token.column, must + ", not '" + token.text + "'");
+    }
+    if (!suffix.empty() && (unit.empty() || lowered(suffix) != unit)) {
+        return error_at(token.column,
+                        unit.empty() ? must + " with no unit, not '" + token.text + "'"
+                                     : "Unknown unit '" + std::string(suffix) + "' in '" +
+                                           token.text + "': angles are in " + std::string(unit));
+    }
+    return value;
+}
+
 /// `token` converted to the kind `argument` takes.
 std::expected<Argument, CommandError> to_argument(const Token& token,
                                                   const ArgumentSpec& argument) {
@@ -197,6 +233,11 @@ std::expected<Argument, CommandError> to_argument(const Token& token,
             return to_point(token, argument).transform(at);
         case ArgumentKind::Count:
             return to_count(token, argument).transform(at);
+        case ArgumentKind::Angle:
+            return to_number(token, argument, "deg", "an angle in degrees")
+                .transform([&at](double value) { return at(Degrees{value}); });
+        case ArgumentKind::Number:
+            return to_number(token, argument, "", "a number").transform(at);
     }
     std::unreachable();
 }
@@ -239,7 +280,10 @@ std::expected<ParsedCommand, CommandError> arguments_of(const CommandSpec& spec,
                                                         std::size_t end_column,
                                                         bool allow_missing) {
     const std::span<const ArgumentSpec> specs(spec.arguments);
-    if (given.size() < specs.size() && !allow_missing) {
+    // The optional arguments are the last ones (CommandRegistry::add).
+    const auto required = static_cast<std::size_t>(std::ranges::count_if(
+        specs, [](const ArgumentSpec& argument) { return !argument.optional; }));
+    if (given.size() < required && !allow_missing) {
         return error_at(end_column,
                         "Missing <" + specs[given.size()].name + ">; usage: " + usage(spec));
     }
@@ -321,6 +365,13 @@ std::expected<void, RegistryError> CommandRegistry::add(CommandSpec spec) {
         std::ranges::any_of(std::span(spec.arguments).first(spec.arguments.size() - 1),
                             &ArgumentSpec::repeats)) {
         return std::unexpected(RegistryError::MisplacedRepeat);
+    }
+    // Once one argument is optional, every one after it is, and none repeats.
+    const auto first_optional = std::ranges::find_if(spec.arguments, &ArgumentSpec::optional);
+    if (std::ranges::any_of(first_optional, spec.arguments.end(), [](const ArgumentSpec& argument) {
+            return !argument.optional || argument.repeats;
+        })) {
+        return std::unexpected(RegistryError::MisplacedOptional);
     }
     for (const std::vector<std::string>& other : words_) {
         if (other == *words) {

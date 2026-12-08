@@ -46,7 +46,7 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 53% | 116 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts) done; gems, metals, settings rules to come |
+| core | In build | 53% | 121 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 128 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
 | ui | In build | 80% | 75 | The main window with its docks, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
@@ -80,7 +80,8 @@ and stable in real use).
       squares at a constant size in pixels, the handle under the cursor,
       and the transform a drag of each makes
 - [x] Command-line parser (`CommandRegistry`): tokens with their columns,
-      lengths in mm, points (`x,y,z`) and counts, a trailing run of points,
+      lengths in mm, points (`x,y,z`), counts, angles in degrees and plain
+      numbers, optional trailing arguments, a trailing run of points,
       commands matched by unique prefix; a line that stops short of its
       arguments (`parse_leading`), and one argument at a time
       (`parse_argument`), for the prompts that ask for the rest
