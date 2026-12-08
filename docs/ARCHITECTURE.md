@@ -59,7 +59,9 @@ them: an object of the document, on a layer, added through the undo stack.
   revolve, a sweep along one rail or two, and loft: curves into surfaces, or
   capped into solids), the booleans of `boolean.hpp` (union, difference and
   intersection of solids; they run single-threaded, on the calling thread,
-  which is the UI thread until a worker design lands, #3), the interchange
+  which is the UI thread until a worker design lands, #3), `transform`
+  (a shape placed by a `core::Transform`, its geometry copied so a scale is
+  exact), the interchange
   of `interchange.hpp` (STEP read and written through an XCAF document,
   with each object's name, layer and colour, assemblies flattened into
   their parts, each checked valid and within reach; STL written from

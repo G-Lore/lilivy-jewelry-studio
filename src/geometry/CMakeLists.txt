@@ -15,7 +15,8 @@ add_library(lilivy_geometry STATIC
     src/primitives.cpp
     src/shape.cpp
     src/sweep.cpp
-    src/tessellate.cpp)
+    src/tessellate.cpp
+    src/transform.cpp)
 add_library(lilivy::geometry ALIAS lilivy_geometry)
 
 target_include_directories(lilivy_geometry
