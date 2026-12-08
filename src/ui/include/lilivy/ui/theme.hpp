@@ -79,10 +79,11 @@ inline constexpr std::array kTokens{
 [[nodiscard]] QString theme_stylesheet();
 
 /// Themes `app`: the Fusion style (the same drawing on every platform), the
-/// dark colour scheme, `theme_palette`, `theme_stylesheet` and the platform's
-/// UI font at a fixed pixel size. Called once, after KDDockWidgets' front end
-/// is chosen and before any widget exists. Dark only: there is no light
-/// theme (ADR018).
+/// dark colour scheme, `theme_palette`, `theme_stylesheet`, the platform's UI
+/// font at a fixed pixel size, and our own icons (`IconSet`) on the close and
+/// float buttons of the docks' title bars. Called once, after KDDockWidgets'
+/// front end is chosen (the library's configuration aborts the process
+/// without one) and before any widget exists. Dark only: there is no light theme (ADR018).
 void apply_theme(QApplication& app);
 
 }  // namespace lilivy::ui

@@ -35,7 +35,9 @@ inline constexpr std::array kIconSizes{kTitleBarIconSize, kPanelIconSize, kRibbo
 ///
 /// An icon is rendered at its first request and kept: one set serves a
 /// window. A screen of another pixel ratio attached later gets the kept
-/// pixmaps scaled. Owned by whoever shows the icons (the main window); no global.
+/// pixmaps scaled. Owned by whoever shows the icons: the main window holds
+/// one, and the theme's dock factory another, which KDDockWidgets keeps
+/// until the process exits.
 class IconSet {
 public:
     /// The icon drawn in `:/lilivy/icons/<name>.svg`; a null icon, with a
