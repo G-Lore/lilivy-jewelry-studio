@@ -12,6 +12,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/main_window.hpp
     include/lilivy/ui/make_child.hpp
     include/lilivy/ui/osnap.hpp
+    include/lilivy/ui/placement.hpp
     include/lilivy/ui/selection.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
@@ -21,6 +22,7 @@ add_library(lilivy_ui STATIC
     src/layer_colours.cpp
     src/layers_panel.cpp
     src/osnap.cpp
+    src/placement.cpp
     src/main_window.cpp
     src/selection.cpp
     src/viewport.cpp

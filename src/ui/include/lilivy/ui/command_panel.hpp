@@ -13,9 +13,11 @@
 #include <variant>
 #include <vector>
 
+#include "lilivy/core/camera.hpp"
 #include "lilivy/core/command_line.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/snap.hpp"
+#include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -75,6 +77,14 @@ namespace lilivy::ui {
 /// which leave the document as it was. While a command waits, a typed
 /// line runs nothing, and the main window hands every click in a view to
 /// the panel (`take_click`) rather than to the selection.
+///
+/// `move <vector>`, `rotate <angle> [<axis point>] [<axis direction>]` and
+/// `scale <factor>` place the selected objects, in place and as one undo
+/// step (`placement_edit`): angles in degrees (`deg` allowed), turning
+/// counter-clockwise about the axis, and a factor above 0. `rotate` turns
+/// about the selection's bounds centre, square to the plane of the view
+/// the cursor was last over (the Top view's until then), unless told
+/// otherwise; `scale` scales about that centre.
 ///
 /// A command typed without all its arguments asks for the rest, one at a
 /// time, by name ("Centre point:", "Radius:"), in the log and as the
@@ -205,6 +215,16 @@ private:
     void run_intersection(const core::ParsedCommand& command);
     void run_fillet(const core::ParsedCommand& command);
     void run_chamfer(const core::ParsedCommand& command);
+    void run_move(const core::ParsedCommand& command);
+    void run_rotate(const core::ParsedCommand& command);
+    void run_scale(const core::ParsedCommand& command);
+
+    /// The centre of the selected objects' bounds, if anything is selected.
+    [[nodiscard]] std::optional<core::Point3> selection_centre() const;
+    /// Places the selected objects by `placement`, as one undo step
+    /// (`placement_edit`), and logs `done`; or logs why not.
+    void place(const std::expected<core::Transform, core::TransformError>& placement,
+               const QString& done);
 
     /// Starts waiting for edges of the one selected solid, the size (the
     /// command's first argument) checked first, or logs what is wrong.
@@ -297,6 +317,9 @@ private:
     /// a command its last argument, and so ran it.
     std::optional<RunByClick> ran_by_click_;
     core::SnapKindSet snap_kinds_ = core::SnapKindSet::all();
+    /// The view the cursor was last over, or last clicked in: whose plane
+    /// `rotate` turns in by default.
+    core::StandardView last_view_ = core::StandardView::Top;
 };
 
 }  // namespace lilivy::ui
