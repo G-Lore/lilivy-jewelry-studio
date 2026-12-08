@@ -122,9 +122,10 @@ them: an object of the document, on a layer, added through the undo stack.
 - **The theme:** `apply_theme` (`theme.hpp`) gives the whole application
   the Fusion style, the dark colour scheme, a palette and a style sheet,
   all built from one table of colour tokens named by role (`ui::Token`,
-  ADR018). The style sheet only says what a palette cannot, and every rule
-  names an object or a dynamic property, so a widget asks for a look by
-  name (`chip="true"`, `#view_tabs`).
+  ADR018), which the viewports' colours come from too. The style sheet
+  only says what a palette cannot, and every rule names an object or a
+  dynamic property, so a widget asks for a look by name (`chip="true"`,
+  `#view_label`).
 - **The viewport:** `Viewport` is a `QOpenGLWidget` on an OpenGL 4.5 core
   context, drawing `SceneItem`s — an object's id and revision, references to
   its `core::Mesh` and `core::Wireframe`, and a colour — with its own shaders

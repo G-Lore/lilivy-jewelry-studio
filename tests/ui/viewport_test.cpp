@@ -29,6 +29,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 
@@ -127,7 +128,8 @@ class ViewportTest final : public QObject {
 
 private Q_SLOTS:
     // The front view of a fitted cube has the cube in its centre; once the
-    // scene is empty, the centre is the clear colour again.
+    // scene is empty, the centre is the clear colour again. The clear colour
+    // is the theme's view background.
     void box_is_drawn() {
         ViewportGrid grid;
         grid.resize(800, 600);
@@ -144,6 +146,7 @@ private Q_SLOTS:
 #endif
         }
         QCOMPARE(empty.centre, empty.corner);
+        QCOMPARE(empty.corner, qcolour(Token::ViewBackground));
 
         const Cube cube;
         const std::array scene{cube.item(0, 0, QColor(Qt::yellow))};
