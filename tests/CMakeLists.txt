@@ -13,6 +13,7 @@ include(GoogleTest)
 
 add_executable(lilivy_core_tests
     core/camera_test.cpp
+    core/colour_test.cpp
     core/command_line_test.cpp
     core/gumball_test.cpp
     core/layer_test.cpp
