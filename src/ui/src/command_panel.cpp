@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/command_panel.hpp"
 
+#include <QCursor>
 #include <QEvent>
 #include <QFont>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QKeyCombination>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -75,6 +77,18 @@ using namespace Qt::StringLiterals;
 
 // What an echoed line starts with; a caret is indented past it.
 constexpr QStringView kPrompt = u"> ";
+
+/// Shows the wait cursor while it lives: commands run on the UI thread, so a
+/// slow one reads as working rather than hung.
+class WaitCursor final {
+public:
+    WaitCursor() { QGuiApplication::setOverrideCursor(QCursor(Qt::WaitCursor)); }
+    ~WaitCursor() { QGuiApplication::restoreOverrideCursor(); }
+    WaitCursor(const WaitCursor&) = delete;
+    WaitCursor& operator=(const WaitCursor&) = delete;
+    WaitCursor(WaitCursor&&) = delete;
+    WaitCursor& operator=(WaitCursor&&) = delete;
+};
 
 // Whether a click answers `spec`: a point is where the click lands, but a
 // direction or a vector is not a place, so it is typed.
@@ -507,15 +521,34 @@ void CommandPanel::entered() {
     const QString line = input_->text().replace(u'\t', u' ');
     input_->clear();
     draft_.clear();
+    submit(line, true);
+    recalled_ = history_.size();
+}
+
+void CommandPanel::run(const QString& line) {
+    ran_by_click_.reset();
+    if (prompt_) {
+        cancel_prompt(tr("Cancelled"));
+    }
+    submit(QString(line).replace(u'\t', u' '), false);
+}
+
+std::vector<QString> CommandPanel::command_names() const {
+    std::vector<QString> names;
+    names.reserve(registry_.commands().size());
+    std::ranges::transform(
+        registry_.commands(), std::back_inserter(names),
+        [](const core::CommandSpec& spec) { return QString::fromStdString(spec.name); });
+    return names;
+}
+
+void CommandPanel::submit(const QString& line, bool remember) {
     if (line.trimmed().isEmpty()) {
-        recalled_ = history_.size();
         return;
     }
-    if (history_.empty() || history_.back() != line) {
+    if (remember && (history_.empty() || history_.back() != line)) {
         history_.push_back(line);
     }
-    recalled_ = history_.size();
-
     report(kPrompt.toString() + line);
     auto parsed = registry_.parse_leading(line.toStdString());
     if (!parsed) {
@@ -531,10 +564,12 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
         qFatal("The command '%s' has no spec", command.name.c_str());
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
+    Q_EMIT this->command_started(QString::fromStdString(command.name));
     // The optional arguments are never asked for: the command has defaults.
     const auto required = static_cast<std::size_t>(std::ranges::count_if(
         spec->get().arguments, [](const ArgumentSpec& argument) { return !argument.optional; }));
     if (command.arguments.size() >= required) {
+        const WaitCursor busy;
         std::invoke(handlers_.at(command.handler.value()), this, command);
         return;
     }
@@ -606,6 +641,7 @@ void CommandPanel::run_prompted() {
     // The wait ends before the command runs: the edit it pushes must not
     // cancel it, and it may start a wait of its own (a fillet's edges).
     end_prompt();
+    const WaitCursor busy;
     std::invoke(handlers_.at(command.handler.value()), this, command);
 }
 
@@ -1216,13 +1252,13 @@ void CommandPanel::show_overlay() {
                                                                  !asking->arguments.empty() &&
                                                                  asking->arguments.back().repeats) {
         // The run of points given so far, as the command will join them.
-        core::Polyline run;
+        core::Polyline so_far;
         for (const core::Argument& given : asking->command.arguments) {
             if (const auto* point = std::get_if<core::Point3>(&given.value)) {
-                run.points.push_back(*point);
+                so_far.points.push_back(*point);
             }
         }
-        lines.push_back(std::move(run));
+        lines.push_back(std::move(so_far));
     }
     viewports_->set_overlay(lines);
 }
@@ -1238,6 +1274,7 @@ void CommandPanel::finish_edge_prompt() {
         report(tr("No edge was picked: nothing changed"));
         return;
     }
+    const WaitCursor busy;  // The kernel rounds or bevels on this thread.
     const bool rounds = picking->operation == EdgeOperation::Fillet;
     const geometry::ObjectId object = picking->object;
     const geometry::Shape& solid = selected_object(object).shape;
