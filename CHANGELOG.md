@@ -29,11 +29,12 @@ Headings within a section, in this order, omitting any that are empty:
   selected one, rename it (double-click its name), pick its colour
   (double-click its swatch), hide or lock it with its check boxes, and make it
   the current layer, where new objects go (the **Make current** button, or a
-  double-click on its mark). Objects are drawn in their layer's colour, and a
-  hidden layer's objects are not drawn. Every change, the box at start-up
-  included, can be undone with **Edit > Undo** (Ctrl+Z) and redone with
-  **Edit > Redo** (Ctrl+Y or Ctrl+Shift+Z). A change that cannot be made, such
-  as removing a layer with objects on it, says why in the status bar.
+  double-click on its mark). Objects, curves included, are drawn in their
+  layer's colour, and a hidden layer's objects are not drawn. Every change,
+  the box at start-up included, can be undone with **Edit > Undo** (Ctrl+Z)
+  and redone with **Edit > Redo** (Ctrl+Y or Ctrl+Shift+Z). A change that
+  cannot be made, such as removing a layer with objects on it, says why in
+  the status bar.
 - **The command line.** Type commands in the Command panel and press Enter:
   `box <x> <y> <z>` adds a box to the current layer, `undo` and `redo` step
   through the history, `layer new <name>` and `layer current <name>` add a

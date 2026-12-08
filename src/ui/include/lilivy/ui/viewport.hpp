@@ -52,7 +52,8 @@ struct SceneItem {
 
 /// A view of the scene, drawn with OpenGL 4.5 core (ADR012): each item's
 /// triangles flat-shaded in its colour, and its edges as dark lines over
-/// them. A label in the corner names the view.
+/// them; an item with no triangles, a curve, has its edges drawn in its
+/// colour instead. A label in the corner names the view.
 ///
 /// The mouse moves the camera. In the perspective view the middle button
 /// orbits, and Shift with it pans; in the orthographic views the middle

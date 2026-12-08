@@ -653,8 +653,14 @@ void Viewport::paintGL() {
         const Item& item = items_.at(id);
         if (item.uploaded && item.uploaded->edge_indices > 0) {
             const Uploaded& uploaded = *item.uploaded;
-            const std::array<float, 3> edge_colour =
-                gl_colour(highlighted_.contains(id) ? Token::ViewHighlight : Token::ViewEdge);
+            // The borders of faces are dark against them; an object with no
+            // faces, a curve, is its edges alone, drawn in its own colour.
+            std::array<float, 3> edge_colour = item.colour;
+            if (highlighted_.contains(id)) {
+                edge_colour = gl_colour(Token::ViewHighlight);
+            } else if (uploaded.triangle_indices > 0) {
+                edge_colour = gl_colour(Token::ViewEdge);
+            }
             place(edge_program_, id);
             gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, edge_colour.data());
             gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
