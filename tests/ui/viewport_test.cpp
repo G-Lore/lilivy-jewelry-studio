@@ -291,6 +291,58 @@ private Q_SLOTS:
         QVERIFY(centre_drawn());
     }
 
+    // An object with no faces, a curve, is drawn in its own colour: drawn
+    // in the face borders' near-black, it would barely show on the
+    // background. A selected curve takes the highlight colour.
+    void curve_is_drawn_in_its_colour() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& front = grid.viewport(StandardView::Front);
+        static_cast<void>(front.grabFramebuffer());
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+
+        // Seen from the front, x runs right and z up: a diagonal through
+        // the centre of the fitted view.
+        const core::Mesh no_faces;
+        const core::Wireframe diagonal{.edges = {core::Polyline{.points = {{0, 0, 0}, {1, 0, 1}}}}};
+        const QColor gold(0xD4, 0xAF, 0x37);
+        const std::array scene{SceneItem{.id = geometry::ObjectId{0},
+                                         .revision = 0,
+                                         .mesh = std::cref(no_faces),
+                                         .edges = std::cref(diagonal),
+                                         .colour = gold}};
+        grid.set_scene(scene);
+        grid.zoom_extents();
+        // Whether any pixel within one of the centre is `wanted`.
+        const auto centre_has = [&front](const QColor& wanted) {
+            const QImage image = front.grabFramebuffer();
+            const int x = image.width() / 2;
+            const int y = image.height() / 2;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (image.pixelColor(x + dx, y + dy) == wanted) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        QVERIFY(centre_has(gold));
+
+        const std::array selected{geometry::ObjectId{0}};
+        grid.set_highlighted(selected);
+        QVERIFY(centre_has(qcolour(Token::ViewHighlight)));
+        QVERIFY(!centre_has(gold));
+    }
+
     // The overlay's lines are drawn over the scene in the pick colour, on top
     // of the face they lie on, and go when the overlay is emptied. A line of
     // one point draws nothing, and is not counted.

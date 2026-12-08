@@ -130,7 +130,8 @@ them: an object of the document, on a layer, added through the undo stack.
   context, drawing `SceneItem`s — an object's id and revision, references to
   its `core::Mesh` and `core::Wireframe`, and a colour — with its own shaders
   (ADR012): the triangles flat-shaded under a headlight, then the shape's
-  edges as line strips. Its camera is a `core::Camera`, moved by the mouse
+  edges as line strips, dark over faces and in the object's colour for a
+  curve, which has no faces. Its camera is a `core::Camera`, moved by the mouse
   (orbit, pan, zoom). It keeps its state per object, by id: `set_scene`
   reads the geometry only of an object new to it or of a new revision,
   takes a new colour without reading anything, and lets go of an object no
