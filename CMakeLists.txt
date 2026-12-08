@@ -72,8 +72,9 @@ find_package(OpenCASCADE CONFIG REQUIRED
         ApplicationFramework DataExchange)
 
 # Qt and KDDockWidgets, from vcpkg too, for the ui layer and its tests. Here
-# for the same reason as OpenCASCADE: the tests link them as well.
-find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets OpenGLWidgets Test)
+# for the same reason as OpenCASCADE: the tests link them as well. Qt Svg
+# renders the icons (ADR017).
+find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets OpenGLWidgets Svg Test)
 find_package(KDDockWidgets-qt6 CONFIG REQUIRED)
 include(QtRuntime)
 

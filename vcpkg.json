@@ -35,6 +35,10 @@
       ]
     },
     {
+      "name": "qtsvg",
+      "default-features": false
+    },
+    {
       "name": "kddockwidgets",
       "default-features": false,
       "features": [
