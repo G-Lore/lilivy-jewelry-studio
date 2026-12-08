@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -416,6 +417,99 @@ TEST(ParseArgument, TakesOneTokenOfTheArgumentsKind) {
     const auto two = parse_argument("1,1 2,2", centre);
     ASSERT_FALSE(two);
     EXPECT_EQ(two.error().column, 5U);
+}
+
+constexpr HandlerId kRotate{0};
+constexpr HandlerId kScale{1};
+
+/// `rotate <angle> [<axis point>] [<axis direction>]` and `scale <factor>`.
+CommandRegistry make_transform_registry() {
+    CommandRegistry registry;
+    const std::vector<CommandSpec> specs{
+        {.name = "rotate",
+         .arguments = {{.name = "angle", .kind = ArgumentKind::Angle},
+                       {.name = "axis point", .kind = ArgumentKind::Point, .optional = true},
+                       {.name = "axis direction", .kind = ArgumentKind::Point, .optional = true}},
+         .handler = kRotate},
+        {.name = "scale",
+         .arguments = {{.name = "factor", .kind = ArgumentKind::Number}},
+         .handler = kScale},
+    };
+    for (const CommandSpec& spec : specs) {
+        if (!registry.add(spec)) {
+            ADD_FAILURE() << "cannot register " << spec.name;
+        }
+    }
+    return registry;
+}
+
+TEST(CommandLine, AnAngleIsInDegreesWithAnOptionalSuffix) {
+    const CommandRegistry registry = make_transform_registry();
+    for (const auto& [line, expected] : std::initializer_list<std::pair<std::string_view, double>>{
+             {"rotate 90", 90.0}, {"rotate -45.5deg", -45.5}, {"rotate 30DEG", 30.0}}) {
+        const auto parsed = registry.parse(line);
+        ASSERT_TRUE(parsed) << line << ": " << parsed.error().message;
+        EXPECT_DOUBLE_EQ(std::get<Degrees>(parsed->arguments.front().value).value(), expected)
+            << line;
+    }
+    for (const std::string_view line : {"rotate 90mm", "rotate quarter", "rotate 9e999"}) {
+        EXPECT_EQ(rejected_at(registry, line), 8U) << line;
+    }
+    const auto unit = registry.parse("rotate 90rad");
+    ASSERT_FALSE(unit);
+    EXPECT_EQ(unit.error().message, "Unknown unit 'rad' in '90rad': angles are in deg");
+    const auto point = registry.parse("rotate 1,0,0");
+    ASSERT_FALSE(point);
+    EXPECT_EQ(point.error().message, "<angle> must be an angle in degrees, not '1,0,0'");
+}
+
+TEST(CommandLine, ANumberHasNoUnit) {
+    const CommandRegistry registry = make_transform_registry();
+    const auto parsed = registry.parse("scale 2.5");
+    ASSERT_TRUE(parsed) << parsed.error().message;
+    EXPECT_DOUBLE_EQ(std::get<double>(parsed->arguments.front().value), 2.5);
+    for (const std::string_view line : {"scale 2mm", "scale two", "scale nan"}) {
+        EXPECT_EQ(rejected_at(registry, line), 7U) << line;
+    }
+    const auto point = registry.parse("scale 2,2");
+    ASSERT_FALSE(point);
+    EXPECT_EQ(point.error().message, "<factor> must be a number, not '2,2'");
+}
+
+// Optional arguments at the end may be left out, from any one on; a
+// required one may not, and the usage marks which are which.
+TEST(CommandLine, OptionalArgumentsMayBeLeftOut) {
+    const CommandRegistry registry = make_transform_registry();
+    for (const auto& [line, count] :
+         std::initializer_list<std::pair<std::string_view, std::size_t>>{
+             {"rotate 90", 1}, {"rotate 90 1,2", 2}, {"rotate 90 1,2 0,0,1", 3}}) {
+        const auto parsed = registry.parse(line);
+        ASSERT_TRUE(parsed) << line << ": " << parsed.error().message;
+        EXPECT_EQ(parsed->arguments.size(), count) << line;
+    }
+    const auto none = registry.parse("rotate");
+    ASSERT_FALSE(none);
+    EXPECT_EQ(none.error().message,
+              "Missing <angle>; usage: rotate <angle> [<axis point>] [<axis direction>]");
+    EXPECT_EQ(rejected_at(registry, "rotate 90 1,2 0,0,1 5"), 21U);
+}
+
+TEST(CommandRegistry, OptionalArgumentsComeLastAndDoNotRepeat) {
+    CommandRegistry registry;
+    const CommandSpec before{
+        .name = "spin",
+        .arguments = {{.name = "angle", .kind = ArgumentKind::Angle, .optional = true},
+                      {.name = "count", .kind = ArgumentKind::Count}},
+        .handler = HandlerId{0}};
+    EXPECT_EQ(registry.add(before), std::unexpected(RegistryError::MisplacedOptional));
+    const CommandSpec repeating{.name = "spin",
+                                .arguments = {{.name = "point",
+                                               .kind = ArgumentKind::Point,
+                                               .repeats = true,
+                                               .optional = true}},
+                                .handler = HandlerId{0}};
+    EXPECT_EQ(registry.add(repeating), std::unexpected(RegistryError::MisplacedOptional));
+    EXPECT_TRUE(registry.commands().empty());
 }
 
 }  // namespace

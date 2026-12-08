@@ -73,16 +73,21 @@ enum class ArgumentKind : std::uint8_t {
     Point,   ///< `x,y,z`, or `x,y` with z 0: lengths, each with an optional
              ///< `mm`, and no spaces between them.
     Count,   ///< A whole number, 1 or more.
+    Angle,   ///< A number, in degrees; a `deg` suffix is allowed.
+    Number,  ///< A plain number, with no unit: a factor.
 };
 
 /// One argument of a command: its name, for messages (`x`, `name`), and
 /// its kind. The last argument of a command may repeat: it is then given
 /// once or more, and every token left after the others is one of it (the
-/// points of a polyline).
+/// points of a polyline). Arguments at the end may be optional: a line may
+/// stop before them, and the command then takes its own defaults. An
+/// optional argument follows every required one, and does not repeat.
 struct ArgumentSpec {
     std::string name;
     ArgumentKind kind;
     bool repeats = false;
+    bool optional = false;
 };
 
 /// A command: its name, one or more lowercase words (`box`, `layer new`),
@@ -96,7 +101,7 @@ struct CommandSpec {
 /// A parsed argument, and the column its token starts at, for an error a
 /// handler finds later (no layer of that name, say).
 struct Argument {
-    std::variant<Millimetres, std::string, Point3, std::uint32_t> value;
+    std::variant<Millimetres, std::string, Point3, std::uint32_t, Degrees, double> value;
     std::size_t column;
 };
 
@@ -115,11 +120,12 @@ struct ParsedCommand {
 
 /// Why a command could not be registered.
 enum class RegistryError : std::uint8_t {
-    InvalidName,      ///< Empty, or a word that is not lowercase ASCII letters.
-    DuplicateName,    ///< Another command has the name.
-    NameClash,        ///< The name's words begin another command's name, or the
-                      ///< other way round (`layer` beside `layer new`).
-    MisplacedRepeat,  ///< An argument other than the last repeats.
+    InvalidName,        ///< Empty, or a word that is not lowercase ASCII letters.
+    DuplicateName,      ///< Another command has the name.
+    NameClash,          ///< The name's words begin another command's name, or the
+                        ///< other way round (`layer` beside `layer new`).
+    MisplacedRepeat,    ///< An argument other than the last repeats.
+    MisplacedOptional,  ///< An optional argument comes before a required one, or repeats.
 };
 
 /// The commands a command line can run, and the parser that finds them.
@@ -136,6 +142,7 @@ public:
     [[nodiscard]] const std::vector<CommandSpec>& commands() const noexcept { return commands_; }
 
     /// Parses `line` into the command it names and that command's arguments.
+    /// The optional ones may be left out, from the first left out on.
     [[nodiscard]] std::expected<ParsedCommand, CommandError> parse(std::string_view line) const;
 
     /// Parses `line` as `parse` does, but takes a line that stops short of
