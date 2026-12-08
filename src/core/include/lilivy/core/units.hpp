@@ -26,4 +26,22 @@ private:
     double value_;
 };
 
+/// An angle in degrees.
+///
+/// Strong type, as `Millimetres` is: an angle in degrees never goes where
+/// one in radians, or a length, is expected. Ordering only, for the same
+/// reason as a length's.
+class Degrees final {
+public:
+    constexpr explicit Degrees(double value) noexcept : value_{value} {}
+
+    [[nodiscard]] constexpr double value() const noexcept { return value_; }
+
+    friend constexpr auto operator<=>(const Degrees& lhs, const Degrees& rhs) noexcept = default;
+    friend constexpr bool operator==(const Degrees& lhs, const Degrees& rhs) = delete;
+
+private:
+    double value_;
+};
+
 }  // namespace lilivy::core
