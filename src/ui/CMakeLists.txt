@@ -52,7 +52,10 @@ target_include_directories(lilivy_ui PUBLIC
 target_compile_definitions(lilivy_ui PUBLIC QT_NO_KEYWORDS)
 
 target_link_libraries(lilivy_ui
-    PUBLIC lilivy::geometry Qt6::Widgets Qt6::OpenGLWidgets KDAB::kddockwidgets)
+    PUBLIC lilivy::geometry Qt6::Widgets Qt6::OpenGLWidgets KDAB::kddockwidgets
+    # The icons are rendered from SVG by our own code (ADR017); no header of
+    # the library names Qt Svg.
+    PRIVATE Qt6::Svg)
 
 target_compile_features(lilivy_ui PUBLIC cxx_std_23)
 lilivy_set_warnings(lilivy_ui)
