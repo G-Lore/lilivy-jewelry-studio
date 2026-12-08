@@ -39,6 +39,7 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
 #include "lilivy/core/snap.hpp"
+#include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
 #include "lilivy/core/wireframe.hpp"
@@ -58,6 +59,7 @@
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/osnap.hpp"
+#include "lilivy/ui/placement.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -96,6 +98,19 @@ ArgumentSpec point(std::string name) {
 
 ArgumentSpec count(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Count};
+}
+
+ArgumentSpec angle(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Angle};
+}
+
+ArgumentSpec number(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Number};
+}
+
+/// A point a command may go without, taking its own default.
+ArgumentSpec optional_point(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Point, .optional = true};
 }
 
 /// One point or more: the last argument of a command.
@@ -352,6 +367,11 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("intersection", {}, &CommandPanel::run_intersection);
     add_command("fillet", {length("radius")}, &CommandPanel::run_fillet);
     add_command("chamfer", {length("distance")}, &CommandPanel::run_chamfer);
+    add_command("move", {point("vector")}, &CommandPanel::run_move);
+    add_command("rotate",
+                {angle("angle"), optional_point("axis point"), optional_point("axis direction")},
+                &CommandPanel::run_rotate);
+    add_command("scale", {number("factor")}, &CommandPanel::run_scale);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);
@@ -511,7 +531,10 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
         qFatal("The command '%s' has no spec", command.name.c_str());
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
-    if (command.arguments.size() >= spec->get().arguments.size()) {
+    // The optional arguments are never asked for: the command has defaults.
+    const auto required = static_cast<std::size_t>(std::ranges::count_if(
+        spec->get().arguments, [](const ArgumentSpec& argument) { return !argument.optional; }));
+    if (command.arguments.size() >= required) {
         std::invoke(handlers_.at(command.handler.value()), this, command);
         return;
     }
@@ -527,7 +550,11 @@ std::optional<core::ArgumentSpec> CommandPanel::next_argument() {
     }
     const std::size_t given = asking->command.arguments.size();
     if (given < asking->arguments.size()) {
-        return asking->arguments.at(given);
+        const core::ArgumentSpec& next = asking->arguments.at(given);
+        if (next.optional) {
+            return std::nullopt;  // Every required one is in: the command runs.
+        }
+        return next;
     }
     if (!asking->arguments.empty() && asking->arguments.back().repeats) {
         return asking->arguments.back();
@@ -629,6 +656,7 @@ std::optional<CommandPanel::ClickedPoint> CommandPanel::clicked_point(
 }
 
 void CommandPanel::hover(const PickRequest& request) {
+    last_view_ = request.view;
     const std::optional<core::ArgumentSpec> next = next_argument();
     if (!next || !takes_a_click(*next)) {
         viewports_->clear_marker();
@@ -958,6 +986,76 @@ void CommandPanel::run_chamfer(const ParsedCommand& command) {
     start_edge_prompt(EdgeOperation::Chamfer, command);
 }
 
+void CommandPanel::run_move(const ParsedCommand& command) {
+    const std::size_t count = document_->selection().ids().size();
+    place(core::Transform::translation(vector_at(command, 0)),
+          count == 1 ? tr("Moved 1 object") : tr("Moved %1 objects").arg(count));
+}
+
+void CommandPanel::run_rotate(const ParsedCommand& command) {
+    const auto centre = selection_centre();
+    if (!centre) {
+        report(tr("Nothing is selected"));
+        return;
+    }
+    // By default, about the selection's centre, square to the plane of
+    // the view the cursor was last in.
+    const core::Point3 through = command.arguments.size() > 1 ? point_at(command, 1) : *centre;
+    const core::Vector3 axis =
+        command.arguments.size() > 2 ? vector_at(command, 2) : core::plane_for(last_view_).normal;
+    const std::size_t count = document_->selection().ids().size();
+    place(core::Transform::rotation(through, axis, argument_at<core::Degrees>(command, 0)),
+          count == 1 ? tr("Rotated 1 object") : tr("Rotated %1 objects").arg(count));
+}
+
+void CommandPanel::run_scale(const ParsedCommand& command) {
+    const auto centre = selection_centre();
+    if (!centre) {
+        report(tr("Nothing is selected"));
+        return;
+    }
+    const std::size_t count = document_->selection().ids().size();
+    place(core::Transform::scale(*centre, argument_at<double>(command, 0)),
+          count == 1 ? tr("Scaled 1 object") : tr("Scaled %1 objects").arg(count));
+}
+
+std::optional<core::Point3> CommandPanel::selection_centre() const {
+    const auto box = bounds_of(document_->document().model(), document_->selection().ids());
+    if (!box) {
+        return std::nullopt;
+    }
+    return centre_of(*box);
+}
+
+void CommandPanel::place(const std::expected<core::Transform, core::TransformError>& placement,
+                         const QString& done) {
+    const auto ids = document_->selection().ids();
+    if (ids.empty()) {
+        report(tr("Nothing is selected"));
+        return;
+    }
+    if (!placement) {
+        switch (placement.error()) {
+            case core::TransformError::NotFinite:
+                report(tr("The values must be finite"));
+                return;
+            case core::TransformError::NoAxis:
+                report(tr("The axis direction has no length"));
+                return;
+            case core::TransformError::ScaleNotPositive:
+                report(tr("The factor must be above 0"));
+                return;
+        }
+        return;
+    }
+    auto edit = placement_edit(document_->document().model(), ids, *placement);
+    if (!edit) {
+        report(edit.error());
+        return;
+    }
+    push(*std::move(edit), done);
+}
+
 void CommandPanel::start_edge_prompt(EdgeOperation operation, const ParsedCommand& command) {
     const bool rounds = operation == EdgeOperation::Fillet;
     // The size is checked before any edge is picked, as the geometry would
@@ -995,6 +1093,7 @@ void CommandPanel::start_edge_prompt(EdgeOperation operation, const ParsedComman
 }
 
 bool CommandPanel::take_click(const PickRequest& request) {
+    last_view_ = request.view;
     ran_by_click_.reset();
     if (ArgumentPrompt* asking = argument_prompt()) {
         // A refused click gives nothing a double-click could take back.

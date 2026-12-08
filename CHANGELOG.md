@@ -129,3 +129,9 @@ Headings within a section, in this order, omitting any that are empty:
   with each object's name, layer and layer colour, or binary STL. Until
   Lilivy has a file format of its own, save your work as STEP. A file that
   cannot be read or written says why in the status bar.
+- **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
+  to move them by that vector, `scale <factor>` to scale them about their
+  centre, or `rotate <angle>` to turn them about their centre, in degrees
+  counter-clockwise (`90deg` works too), square to the view you last
+  pointed at; `rotate <angle> <point> <direction>` turns them about an
+  axis of your own. Each is one step that Ctrl+Z undoes.

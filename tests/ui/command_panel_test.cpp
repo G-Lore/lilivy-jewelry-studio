@@ -165,6 +165,58 @@ private Q_SLOTS:
         QCOMPARE(log_of(panel).last(), u"Redone"_s);
     }
 
+    // `move`, `rotate` and `scale` place the selected box in place, each as
+    // one undo step; `rotate` and `scale` work about the box's centre, and
+    // `rotate` about the Top view's normal, unless given another axis.
+    void move_rotate_and_scale_the_selection() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        type_line(panel, u"move 1,0,0"_s);
+        QCOMPARE(log_of(panel).last(), u"Nothing is selected"_s);
+
+        type_line(panel, u"box 10 20 5"_s);  // Centre (5, 10, 2.5).
+        const geometry::ObjectId box = document.document().model().objects().front().id;
+        document.set_selection(std::array{box});
+        const auto bounds = [&document] {
+            return core::bounds(document.document().model().objects().front().mesh)
+                .value_or(core::Aabb{});
+        };
+        const auto near = [](const core::Point3& actual, double x, double y, double z) {
+            constexpr double kTolerance = 1e-6;
+            return std::abs(actual.x - x) < kTolerance && std::abs(actual.y - y) < kTolerance &&
+                   std::abs(actual.z - z) < kTolerance;
+        };
+        const auto check = [&](const QString& line, const QString& done, core::Point3 min,
+                               core::Point3 max) {
+            type_line(panel, line);
+            QCOMPARE(log_of(panel).last(), done);
+            QVERIFY2(
+                near(bounds().min, min.x, min.y, min.z) && near(bounds().max, max.x, max.y, max.z),
+                qPrintable(line));
+            QCOMPARE(document.document().model().objects().front().id, box);
+            document.undo();  // One step takes it all back.
+            QVERIFY2(near(bounds().min, 0.0, 0.0, 0.0) && near(bounds().max, 10.0, 20.0, 5.0),
+                     qPrintable(line));
+        };
+        check(u"move 1,0,-2"_s, u"Moved 1 object"_s, {.x = 1.0, .y = 0.0, .z = -2.0},
+              {.x = 11.0, .y = 20.0, .z = 3.0});
+        check(u"rotate 90"_s, u"Rotated 1 object"_s, {.x = -5.0, .y = 5.0, .z = 0.0},
+              {.x = 15.0, .y = 15.0, .z = 5.0});
+        check(u"rotate 90deg 0,0 0,0,1"_s, u"Rotated 1 object"_s, {.x = -20.0, .y = 0.0, .z = 0.0},
+              {.x = 0.0, .y = 10.0, .z = 5.0});
+        check(u"scale 2"_s, u"Scaled 1 object"_s, {.x = -5.0, .y = -10.0, .z = -2.5},
+              {.x = 15.0, .y = 30.0, .z = 7.5});
+
+        type_line(panel, u"scale 0"_s);
+        QCOMPARE(log_of(panel).last(), u"The factor must be above 0"_s);
+        type_line(panel, u"rotate 10 0,0 0,0,0"_s);
+        QCOMPARE(log_of(panel).last(), u"The axis direction has no length"_s);
+        type_line(panel, u"move 2000,0,0"_s);
+        QVERIFY2(log_of(panel).last().contains(u"beyond"_s), qPrintable(log_of(panel).last()));
+        QVERIFY(near(bounds().min, 0.0, 0.0, 0.0));
+    }
+
     // Ctrl+Z and Ctrl+Y typed in the command line reach Edit > Undo and
     // Redo, rather than the line's own text undo: the input has the focus
     // whenever the user has just typed a command.
