@@ -113,6 +113,16 @@ public:
     /// `document` and `viewports` must outlive the panel.
     CommandPanel(DocumentController& document, ViewportGrid& viewports);
 
+    /// Runs `line` as if it had been typed and entered: echoed in the log,
+    /// parsed, then run or, short of its arguments, asked for. A command
+    /// that waits is cancelled first, as Esc cancels it. The line is not
+    /// added to the typed history, which Up recalls, and what is being typed
+    /// stays. What a ribbon button does.
+    void run(const QString& line);
+
+    /// The full names of the commands, in the order they were registered.
+    [[nodiscard]] std::vector<QString> command_names() const;
+
     /// Whether a command waits: for picks in the views, or for an argument.
     [[nodiscard]] bool waiting() const noexcept { return prompt_.has_value(); }
 
@@ -134,6 +144,10 @@ public:
 Q_SIGNALS:
     /// A command began or stopped waiting (`waiting`).
     void waiting_changed();
+
+    /// A command is about to run or to ask for its arguments, however it
+    /// was entered: `name` is its full name ("sweep one").
+    void command_started(const QString& name);
 
 protected:
     /// Takes Up, Down and Tab from the input line, and leaves the undo and
@@ -186,6 +200,9 @@ private:
                      Handler handler);
 
     void entered();
+    /// Echoes `line`, parses it and runs or asks: the end of `entered` and
+    /// all of `run`. `remember` adds it to the typed history.
+    void submit(const QString& line, bool remember);
     void recall(bool older);
     /// Completes the typed command name; false if nothing could follow it.
     bool complete();

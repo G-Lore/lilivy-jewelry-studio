@@ -165,6 +165,43 @@ private Q_SLOTS:
         QCOMPARE(log_of(panel).last(), u"Redone"_s);
     }
 
+    // `run`, what a button does, cancels a fillet that waits for its edges,
+    // as Esc would, then echoes and starts its own command, which asks for
+    // its first argument; it leaves the typed history alone, so Up recalls
+    // the last line typed, not the button's.
+    void run_cancels_a_wait_and_leaves_history() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        type_line(panel, u"box 10 10 10"_s);
+        document.set_selection(std::array{document.document().model().objects().front().id});
+        type_line(panel, u"fillet 1"_s);
+        QVERIFY(panel.waiting());
+        QStringList started;
+        connect(&panel, &CommandPanel::command_started, &panel,
+                [&started](const QString& name) { started.append(name); });
+
+        panel.run(u"box"_s);
+        const QStringList log = log_of(panel);
+        QCOMPARE(log.mid(log.size() - 3), (QStringList{u"Cancelled"_s, u"> box"_s, u"X:"_s}));
+        QVERIFY(panel.waiting());
+        QCOMPARE(started, QStringList{u"box"_s});
+        QCOMPARE(document.document().model().objects().size(), 1U);
+
+        QLineEdit& input = input_of(panel);
+        QTest::keyClick(&input, Qt::Key_Escape);
+        QVERIFY(!panel.waiting());
+        QTest::keyClick(&input, Qt::Key_Up);
+        QCOMPARE(input.text(), u"fillet 1"_s);
+        QTest::keyClick(&input, Qt::Key_Up);
+        QCOMPARE(input.text(), u"box 10 10 10"_s);
+
+        // A typed command is announced too, by its full name.
+        input.clear();
+        type_line(panel, u"z e"_s);
+        QCOMPARE(started, (QStringList{u"box"_s, u"zoom extents"_s}));
+    }
+
     // `move`, `rotate` and `scale` place the selected box in place, each as
     // one undo step; `rotate` and `scale` work about the box's centre, and
     // `rotate` about the Top view's normal, unless given another axis.
