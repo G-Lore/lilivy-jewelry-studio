@@ -69,6 +69,10 @@ ViewportGrid::ViewportGrid()
         connect(&viewport(view), &Viewport::click_withdrawn, this, &ViewportGrid::click_withdrawn);
         connect(&viewport(view), &Viewport::hovered, this, &ViewportGrid::hovered);
         connect(&viewport(view), &Viewport::hover_left, this, &ViewportGrid::hover_left);
+        connect(&viewport(view), &Viewport::gumball_pressed, this, &ViewportGrid::gumball_pressed);
+        connect(&viewport(view), &Viewport::gumball_dragged, this, &ViewportGrid::gumball_dragged);
+        connect(&viewport(view), &Viewport::gumball_released, this,
+                &ViewportGrid::gumball_released);
     }
 }
 
@@ -88,6 +92,31 @@ void ViewportGrid::set_marker(StandardView view, const std::optional<core::Point
                               const QString& text) {
     for (Viewport* each : viewports_) {
         each->set_marker(each->view() == view ? point : std::nullopt, text);
+    }
+}
+
+void ViewportGrid::set_gumball(const std::optional<core::Point3>& centre) {
+    for (Viewport* view : viewports_) {
+        view->set_gumball(centre);
+    }
+}
+
+void ViewportGrid::end_gumball_drag() noexcept {
+    for (Viewport* view : viewports_) {
+        view->end_gumball_drag();
+    }
+}
+
+void ViewportGrid::set_preview(std::span<const geometry::ObjectId> ids,
+                               const core::Mat4& placement) {
+    for (Viewport* view : viewports_) {
+        view->set_preview(ids, placement);
+    }
+}
+
+void ViewportGrid::clear_preview() {
+    for (Viewport* view : viewports_) {
+        view->clear_preview();
     }
 }
 

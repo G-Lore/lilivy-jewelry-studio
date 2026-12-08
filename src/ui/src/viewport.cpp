@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/gumball.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/vec.hpp"
@@ -54,6 +55,10 @@ constexpr std::array<float, 3> kEdgeColour{0.06F, 0.06F, 0.07F};
 constexpr std::array<float, 3> kHighlightColour{1.0F, 0.84F, 0.0F};
 /// The overlay's lines: what a running command has picked.
 constexpr std::array<float, 3> kPickedColour{1.0F, 0.27F, 0.0F};
+/// The gumball's handles, by axis, and the one under the cursor or dragged.
+constexpr std::array<float, 3> kXColour{0.90F, 0.22F, 0.22F};
+constexpr std::array<float, 3> kYColour{0.30F, 0.80F, 0.30F};
+constexpr std::array<float, 3> kZColour{0.30F, 0.50F, 1.00F};
 
 /// The uniform locations the shaders fix (`layout(location = ...)`).
 constexpr GLint kModelViewLocation = 0;
@@ -442,6 +447,61 @@ void Viewport::set_marker(const std::optional<core::Point3>& point, const QStrin
     marker_label_->raise();
 }
 
+void Viewport::set_gumball(const std::optional<core::Point3>& centre) {
+    // Placed again, the gumball may have left the cursor: the highlight
+    // waits for the next move over the view. The handle a drag holds
+    // stays lit.
+    if (gumball_drag_ != GumballDrag::Dragging || !centre) {
+        hovered_handle_.reset();
+    }
+    gumball_ = centre;
+    update();
+}
+
+std::vector<core::GumballLine> Viewport::gumball_lines() {
+    if (!gumball_) {
+        return {};
+    }
+    // The camera the handles are placed with must be the one painted.
+    apply_pending_fit();
+    return core::gumball_lines(*gumball_, camera_, static_cast<float>(std::max(height(), 1)));
+}
+
+void Viewport::end_gumball_drag() noexcept {
+    if (gumball_drag_ == GumballDrag::Dragging) {
+        gumball_drag_ = GumballDrag::Ended;
+        hovered_handle_.reset();
+        update();
+    }
+}
+
+void Viewport::set_preview(std::span<const geometry::ObjectId> ids, const core::Mat4& placement) {
+    previewed_ = std::set<geometry::ObjectId>(ids.begin(), ids.end());
+    preview_ = placement;
+    update();
+}
+
+void Viewport::clear_preview() {
+    if (!previewed_.empty()) {
+        previewed_.clear();
+        preview_ = core::Mat4::identity();
+        update();
+    }
+}
+
+void Viewport::hover_handle(const PickRequest& request) {
+    std::optional<core::Handle> under;
+    if (gumball_) {
+        const std::vector<core::GumballLine> lines = gumball_lines();
+        under = core::hit_handle(lines, request.view_projection, request.width, request.height,
+                                 request.x, request.y);
+    }
+    if (under != hovered_handle_) {
+        hovered_handle_ = under;
+        update();
+    }
+}
+
 void Viewport::zoom_extents() {
     set_marker(std::nullopt, {});  // The fit moves what it marks.
     fit_pending_ = true;
@@ -493,7 +553,18 @@ void Viewport::initializeGL() {
             link(gl, u":/lilivy/shaders/mesh.vert"_s, u":/lilivy/shaders/shaded.frag"_s);
         edge_program_ = link(gl, u":/lilivy/shaders/mesh.vert"_s, u":/lilivy/shaders/edge.frag"_s);
         renders_ = shaded_program_ != 0 && edge_program_ != 0;
-        if (!renders_) {
+        if (renders_) {
+            // The gumball's points change with every camera move: one
+            // buffer, filled again at each paint.
+            gl.glCreateVertexArrays(1, &gumball_array_);
+            gl.glCreateBuffers(1, &gumball_buffer_);
+            gl.glVertexArrayVertexBuffer(gumball_array_, kPositionBinding, gumball_buffer_, 0,
+                                         3 * sizeof(float));
+            gl.glEnableVertexArrayAttrib(gumball_array_, kPositionAttribute);
+            gl.glVertexArrayAttribFormat(gumball_array_, kPositionAttribute, 3, GL_FLOAT, GL_FALSE,
+                                         0);
+            gl.glVertexArrayAttribBinding(gumball_array_, kPositionAttribute, kPositionBinding);
+        } else {
             title = tr("%1 (the shaders failed; see the log)").arg(title);
         }
     } else {
@@ -529,6 +600,14 @@ void Viewport::paintGL() {
 
     const core::Mat4 model_view = camera_.view();
     const core::Mat4 projection = camera_.projection(aspect());
+    // An object a preview places is drawn with the placement first.
+    const core::Mat4 placed_view = model_view * preview_;
+    const auto place = [&gl, &model_view, &placed_view, this](GLuint program,
+                                                              geometry::ObjectId id) {
+        const core::Mat4& matrix = previewed_.contains(id) ? placed_view : model_view;
+        gl.glProgramUniformMatrix4fv(program, kModelViewLocation, 1, GL_FALSE,
+                                     matrix.elements().data());
+    };
     for (const GLuint program : {shaded_program_, edge_program_}) {
         gl.glProgramUniformMatrix4fv(program, kModelViewLocation, 1, GL_FALSE,
                                      model_view.elements().data());
@@ -548,6 +627,7 @@ void Viewport::paintGL() {
             const Uploaded& uploaded = *item.uploaded;
             const std::array<float, 3> colour =
                 highlighted_.contains(id) ? highlighted_colour(item.colour) : item.colour;
+            place(shaded_program_, id);
             gl.glProgramUniform3fv(shaded_program_, kColourLocation, 1, colour.data());
             gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.triangle_buffer);
             gl.glBindVertexArray(uploaded.vertex_array);
@@ -568,12 +648,16 @@ void Viewport::paintGL() {
             const Uploaded& uploaded = *item.uploaded;
             const std::array<float, 3>& colour =
                 highlighted_.contains(id) ? kHighlightColour : kEdgeColour;
+            place(edge_program_, id);
             gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, colour.data());
             gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
             gl.glBindVertexArray(uploaded.vertex_array);
             gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
         }
     }
+    // Back to the scene's own matrix, for the overlay and the gumball.
+    gl.glProgramUniformMatrix4fv(edge_program_, kModelViewLocation, 1, GL_FALSE,
+                                 model_view.elements().data());
     // The overlay last, so that a picked edge wins the depth test against
     // the same edge drawn as part of its object.
     if (overlay_uploaded_ && overlay_uploaded_->edge_indices > 0) {
@@ -584,6 +668,7 @@ void Viewport::paintGL() {
         gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
     }
     gl.glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+    paint_gumball(gl, model_view);
     gl.glBindVertexArray(0);
     gl.glUseProgram(0);
 }
@@ -620,6 +705,42 @@ void Viewport::release(QOpenGLFunctions_4_5_Core& gl, const Uploaded& uploaded) 
     gl.glDeleteBuffers(1, &uploaded.position_buffer);
     gl.glDeleteBuffers(1, &uploaded.triangle_buffer);
     gl.glDeleteBuffers(1, &uploaded.edge_buffer);
+}
+
+// Needs the context current, and the edge program in use.
+void Viewport::paint_gumball(QOpenGLFunctions_4_5_Core& gl, const core::Mat4& view) {
+    const std::vector<core::GumballLine> lines = gumball_lines();
+    if (lines.empty() || gumball_array_ == 0) {
+        return;
+    }
+    std::vector<float> positions;
+    for (const core::GumballLine& line : lines) {
+        for (const core::Point3& point : line.line.points) {
+            append(positions, point);
+        }
+    }
+    gl.glNamedBufferData(gumball_buffer_, byte_size(positions), positions.data(), GL_STREAM_DRAW);
+    gl.glProgramUniformMatrix4fv(edge_program_, kModelViewLocation, 1, GL_FALSE,
+                                 view.elements().data());
+    // Over everything: a handle behind an object can still be taken.
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glBindVertexArray(gumball_array_);
+    GLint first = 0;
+    for (const core::GumballLine& line : lines) {
+        const auto count = static_cast<GLsizei>(line.line.points.size());
+        const std::array<float, 3>* colour = &kZColour;
+        if (hovered_handle_ == line.handle) {
+            colour = &kHighlightColour;
+        } else if (line.handle.axis == core::GumballAxis::X) {
+            colour = &kXColour;
+        } else if (line.handle.axis == core::GumballAxis::Y) {
+            colour = &kYColour;
+        }
+        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, colour->data());
+        gl.glDrawArrays(GL_LINE_STRIP, first, count);
+        first += count;
+    }
+    gl.glEnable(GL_DEPTH_TEST);
 }
 
 // Needs the context current.
@@ -684,11 +805,41 @@ void Viewport::release_gl() {
     gl.glDeleteProgram(edge_program_);
     shaded_program_ = 0;
     edge_program_ = 0;
+    gl.glDeleteVertexArrays(1, &gumball_array_);
+    gl.glDeleteBuffers(1, &gumball_buffer_);
+    gumball_array_ = 0;
+    gumball_buffer_ = 0;
     gl_.reset();
     doneCurrent();
 }
 
+bool Viewport::press_gumball(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton || gumball_drag_ != GumballDrag::None || !gumball_) {
+        return false;
+    }
+    const PickRequest request = pick_request(event->position());
+    const std::vector<core::GumballLine> lines = gumball_lines();
+    const std::optional<core::Handle> handle = core::hit_handle(
+        lines, request.view_projection, request.width, request.height, request.x, request.y);
+    if (!handle) {
+        return false;
+    }
+    // A drag of the handle, not a click: nor half of a double-click.
+    gumball_drag_ = GumballDrag::Dragging;
+    hovered_handle_ = handle;
+    left_pressed_at_.reset();
+    last_click_at_.reset();
+    set_marker(std::nullopt, {});
+    event->accept();
+    update();
+    Q_EMIT this->gumball_pressed(*handle, request);
+    return true;
+}
+
 void Viewport::mousePressEvent(QMouseEvent* event) {
+    if (press_gumball(event)) {
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
         left_pressed_at_ = event->position().toPoint();
         event->accept();
@@ -705,9 +856,18 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
+    if (gumball_drag_ != GumballDrag::None && drag_ == Drag::None) {
+        if (gumball_drag_ == GumballDrag::Dragging) {
+            Q_EMIT this->gumball_dragged(pick_request(event->position()));
+        }
+        event->accept();
+        return;
+    }
     if (drag_ == Drag::None) {
         if (event->buttons() == Qt::NoButton) {
-            Q_EMIT this->hovered(pick_request(event->position()));
+            const PickRequest request = pick_request(event->position());
+            hover_handle(request);
+            Q_EMIT this->hovered(request);
         }
         QOpenGLWidget::mouseMoveEvent(event);
         return;
@@ -739,6 +899,17 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && gumball_drag_ != GumballDrag::None) {
+        const bool dragging = gumball_drag_ == GumballDrag::Dragging;
+        gumball_drag_ = GumballDrag::None;
+        event->accept();
+        if (dragging) {
+            Q_EMIT this->gumball_released(pick_request(event->position()));
+        }
+        // What is under the cursor now: the gumball may have moved.
+        hover_handle(pick_request(event->position()));
+        return;
+    }
     if (event->button() == Qt::LeftButton && left_pressed_at_) {
         const QPoint moved = event->position().toPoint() - *left_pressed_at_;
         left_pressed_at_.reset();
@@ -758,6 +929,10 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
+    // A quick second press on a handle is a drag of it, like the first.
+    if (press_gumball(event)) {
+        return;
+    }
     if (event->button() != Qt::LeftButton) {
         QOpenGLWidget::mouseDoubleClickEvent(event);
         return;
@@ -790,6 +965,10 @@ void Viewport::wheelEvent(QWheelEvent* event) {
 }
 
 void Viewport::leaveEvent(QEvent* event) {
+    if (gumball_drag_ == GumballDrag::None && hovered_handle_) {
+        hovered_handle_.reset();
+        update();
+    }
     Q_EMIT this->hover_left();
     QOpenGLWidget::leaveEvent(event);
 }

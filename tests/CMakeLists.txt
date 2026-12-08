@@ -66,6 +66,7 @@ set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
 # One executable, one CTest test, as above (tests/ui/main.cpp runs every suite).
 add_executable(lilivy_ui_tests
     ui/command_panel_test.cpp
+    ui/gumball_test.cpp
     ui/layers_panel_test.cpp
     ui/main.cpp
     ui/main_window_test.cpp

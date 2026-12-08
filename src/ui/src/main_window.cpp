@@ -28,6 +28,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/gumball.hpp"
 #include "lilivy/ui/interchange.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
@@ -100,6 +101,9 @@ MainWindow::MainWindow(DocumentController& document)
     auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
     command_->setWidget(&commands);
     commands_ = &commands;
+    // The window owns the gumball (Qt parent ownership).
+    auto& gumball = make_child<Gumball>(*this, document, *grid_, commands);
+    connect(&gumball, &Gumball::refused, this, &MainWindow::report);
     // The status bar holds the bar, and takes it over (Qt parent ownership).
     auto& osnap = make_child<OsnapBar>(*statusBar());
     statusBar()->addPermanentWidget(&osnap);

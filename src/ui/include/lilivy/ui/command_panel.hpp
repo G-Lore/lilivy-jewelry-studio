@@ -80,11 +80,11 @@ namespace lilivy::ui {
 ///
 /// `move <vector>`, `rotate <angle> [<axis point>] [<axis direction>]` and
 /// `scale <factor>` place the selected objects, in place and as one undo
-/// step (`placement_edit`): angles in degrees (`deg` allowed), turning
-/// counter-clockwise about the axis, and a factor above 0. `rotate` turns
-/// about the selection's bounds centre, square to the plane of the view
-/// the cursor was last over (the Top view's until then), unless told
-/// otherwise; `scale` scales about that centre.
+/// step (`placement_edit`), as a gumball drag does: angles in degrees
+/// (`deg` allowed), turning counter-clockwise about the axis, and a factor
+/// above 0. `rotate` turns about the selection's bounds centre, square to
+/// the plane of the view the cursor was last over (the Top view's until
+/// then), unless told otherwise; `scale` scales about that centre.
 ///
 /// A command typed without all its arguments asks for the rest, one at a
 /// time, by name ("Centre point:", "Radius:"), in the log and as the
@@ -130,6 +130,10 @@ public:
     /// The snap kinds a click may snap to.
     void set_snap_kinds(core::SnapKindSet kinds) noexcept { snap_kinds_ = kinds; }
     [[nodiscard]] core::SnapKindSet snap_kinds() const noexcept { return snap_kinds_; }
+
+Q_SIGNALS:
+    /// A command began or stopped waiting (`waiting`).
+    void waiting_changed();
 
 protected:
     /// Takes Up, Down and Tab from the input line, and leaves the undo and

@@ -135,3 +135,8 @@ Headings within a section, in this order, omitting any that are empty:
   counter-clockwise (`90deg` works too), square to the view you last
   pointed at; `rotate <angle> <point> <direction>` turns them about an
   axis of your own. Each is one step that Ctrl+Z undoes.
+  While objects are selected, every view shows a gumball at their centre:
+  drag one of its arrows to move them along that axis, a ring to turn
+  them, a square to scale them. They follow the cursor, snapping to the
+  other objects; Esc cancels, and letting go of the button makes it one
+  step that Ctrl+Z undoes.

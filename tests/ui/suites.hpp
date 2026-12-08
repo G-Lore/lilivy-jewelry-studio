@@ -8,6 +8,7 @@
 namespace lilivy::ui::test {
 
 int run_command_panel_tests(int argc, char** argv);
+int run_gumball_tests(int argc, char** argv);
 int run_layers_panel_tests(int argc, char** argv);
 int run_make_child_tests(int argc, char** argv);
 int run_selection_tests(int argc, char** argv);

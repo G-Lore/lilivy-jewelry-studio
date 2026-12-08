@@ -19,6 +19,8 @@
 #include <vector>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/gumball.hpp"
+#include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -55,7 +57,8 @@ struct SceneItem {
 /// The mouse moves the camera. In the perspective view the middle button
 /// orbits, and Shift with it pans; in the orthographic views the middle
 /// button pans. The wheel zooms in every view. A double-click with the left
-/// button emits `double_clicked`. A click with the left button, one the
+/// button emits `double_clicked`, unless it lands on a gumball handle,
+/// where it begins a drag as a press would. A click with the left button, one the
 /// mouse moves less than Qt's drag distance before its release, emits
 /// `clicked`, with what picking needs: the view does not pick, since it
 /// holds the scene only in GPU form. Qt sends the first click of a
@@ -68,6 +71,9 @@ struct SceneItem {
 /// The objects `set_highlighted` names are drawn highlighted: their faces
 /// mixed with the highlight colour, their edges in it. The lines
 /// `set_overlay` gives are drawn over them in a colour of their own.
+/// `set_gumball` draws a manipulator over everything, whose handles a left
+/// drag takes instead of a click; `set_preview` draws some objects placed
+/// by a matrix, without reading them again.
 ///
 /// The view keeps each object it draws under its id, in GPU form on the
 /// CPU and, once painted, as OpenGL objects, until the object changes or
@@ -145,6 +151,44 @@ public:
     /// or a new size takes it away, until the next `hovered` sets it again.
     void set_marker(const std::optional<core::Point3>& point, const QString& text);
 
+    /// Draws a gumball at `centre` (`core::gumball_lines`, the same size in
+    /// pixels at any zoom), over everything else; no centre takes it away.
+    /// The handle under the cursor is drawn highlighted, and so is the one
+    /// a drag holds. A left press on a handle begins a drag of it, which
+    /// the view reports (`gumball_pressed`, `gumball_dragged`,
+    /// `gumball_released`) rather than as a click; what the drag does is
+    /// up to whoever listens.
+    void set_gumball(const std::optional<core::Point3>& centre);
+
+    /// Where the gumball is drawn, if it is.
+    [[nodiscard]] const std::optional<core::Point3>& gumball() const noexcept { return gumball_; }
+
+    /// The lines of the gumball as the view draws it now; none without one.
+    [[nodiscard]] std::vector<core::GumballLine> gumball_lines();
+
+    /// The handle drawn highlighted: the one a drag holds, else the one
+    /// under the cursor.
+    [[nodiscard]] std::optional<core::Handle> hovered_handle() const noexcept {
+        return hovered_handle_;
+    }
+
+    /// Ends the gumball drag going on, if one is, without its release: the
+    /// rest of it, to the release, does nothing (Esc cancels a drag).
+    void end_gumball_drag() noexcept;
+
+    /// Draws the objects `ids` names placed by `placement` (a model matrix,
+    /// such as `core::Transform::to_matrix`), and every other one where it
+    /// is: the preview of a drag. Nothing is read or uploaded again.
+    void set_preview(std::span<const geometry::ObjectId> ids, const core::Mat4& placement);
+
+    /// Draws every object where it is again.
+    void clear_preview();
+
+    /// Whether `id` is drawn placed by a preview.
+    [[nodiscard]] bool previewed(geometry::ObjectId id) const noexcept {
+        return previewed_.contains(id);
+    }
+
     /// Fits the camera to the whole scene, at the next paint or click,
     /// when the view's size is known. An empty scene keeps the camera where
     /// it is.
@@ -176,6 +220,17 @@ Q_SIGNALS:
 
     /// The mouse left the view.
     void hover_left();
+
+    /// The left button went down on `handle` of the gumball, where
+    /// `request` describes.
+    void gumball_pressed(lilivy::core::Handle handle, const lilivy::ui::PickRequest& request);
+
+    /// The mouse moved, in a gumball drag, to where `request` describes.
+    void gumball_dragged(const lilivy::ui::PickRequest& request);
+
+    /// The left button came up, ending a gumball drag, where `request`
+    /// describes.
+    void gumball_released(const lilivy::ui::PickRequest& request);
 
 protected:
     void initializeGL() override;
@@ -221,6 +276,10 @@ private:
 
     enum class Drag : std::uint8_t { None, Orbit, Pan };
 
+    /// Where a gumball drag is: none, going on, or ended early and waiting
+    /// for its release.
+    enum class GumballDrag : std::uint8_t { None, Dragging, Ended };
+
     /// `item`'s geometry in GPU form, or none if it cannot be drawn.
     [[nodiscard]] static std::optional<Prepared> prepare(const SceneItem& item);
     /// Makes the OpenGL objects of `prepared`; needs the context current.
@@ -233,6 +292,13 @@ private:
     void apply_pending_fit() noexcept;
     /// What a click at `position`, in the widget's pixels, picks along.
     [[nodiscard]] PickRequest pick_request(QPointF position) noexcept;
+    /// Draws the gumball over everything; needs the context current.
+    void paint_gumball(QOpenGLFunctions_4_5_Core& gl, const core::Mat4& view);
+    /// Highlights the handle under the cursor at `request`, if any.
+    void hover_handle(const PickRequest& request);
+    /// Begins a drag of the gumball handle a left press `event` is on, and
+    /// says whether it was on one.
+    bool press_gumball(QMouseEvent* event);
     void upload_missing(QOpenGLFunctions_4_5_Core& gl);
     void release_retired(QOpenGLFunctions_4_5_Core& gl);
     void release_gl();
@@ -258,6 +324,17 @@ private:
     std::size_t overlay_lines_ = 0;
     std::uint64_t reads_ = 0;
     bool fit_pending_ = false;
+
+    std::optional<core::Point3> gumball_;
+    std::optional<core::Handle> hovered_handle_;
+    GumballDrag gumball_drag_ = GumballDrag::None;
+    /// The objects a preview places, and the model matrix it places them by.
+    std::set<geometry::ObjectId> previewed_;
+    core::Mat4 preview_ = core::Mat4::identity();
+    /// The gumball's OpenGL objects, made with the programs; its points
+    /// are uploaded again at every paint.
+    GLuint gumball_array_ = 0;
+    GLuint gumball_buffer_ = 0;
 
     /// The context's OpenGL 4.5 functions, made with each context and let go
     /// with it: Qt counts references to a context's function tables, so one

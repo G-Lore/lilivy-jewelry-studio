@@ -9,6 +9,8 @@
 #include <span>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/gumball.hpp"
+#include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -50,6 +52,19 @@ public:
     /// Takes the marker away from every view.
     void clear_marker();
 
+    /// Draws the gumball at `centre` in every view, or in none
+    /// (`Viewport::set_gumball`).
+    void set_gumball(const std::optional<core::Point3>& centre);
+
+    /// Ends the gumball drag going on in any view (`Viewport::end_gumball_drag`).
+    void end_gumball_drag() noexcept;
+
+    /// Previews `ids` placed by `placement` in every view (`Viewport::set_preview`).
+    void set_preview(std::span<const geometry::ObjectId> ids, const core::Mat4& placement);
+
+    /// Ends the preview in every view.
+    void clear_preview();
+
     /// Fits every view to the scene (`Viewport::zoom_extents`).
     void zoom_extents();
 
@@ -77,6 +92,12 @@ Q_SIGNALS:
 
     /// The mouse left a view (`Viewport::hover_left`).
     void hover_left();
+
+    /// A gumball drag began, went on or ended in a view (`Viewport`'s
+    /// signals of the same names).
+    void gumball_pressed(lilivy::core::Handle handle, const lilivy::ui::PickRequest& request);
+    void gumball_dragged(const lilivy::ui::PickRequest& request);
+    void gumball_released(const lilivy::ui::PickRequest& request);
 
 private:
     // Children of the grid, which owns them (Qt parent ownership).
