@@ -55,15 +55,45 @@ qt_add_resources(lilivy_ui "icons"
     BASE icons
     FILES
         icons/add.svg
+        icons/arc.svg
+        icons/box.svg
+        icons/chamfer.svg
         icons/chevron-down.svg
+        icons/circle.svg
+        icons/cone.svg
+        icons/curve.svg
+        icons/cylinder.svg
+        icons/delete.svg
+        icons/difference.svg
         icons/dock-close.svg
         icons/dock-float.svg
+        icons/extrude.svg
+        icons/fillet.svg
+        icons/intersection.svg
         icons/layer-current.svg
         icons/layer-hidden.svg
         icons/layer-locked.svg
         icons/layer-unlocked.svg
         icons/layer-visible.svg
-        icons/remove.svg)
+        icons/line.svg
+        icons/loft.svg
+        icons/move.svg
+        icons/polyline.svg
+        icons/rectangle.svg
+        icons/redo.svg
+        icons/remove.svg
+        icons/revolve.svg
+        icons/rotate.svg
+        icons/scale.svg
+        icons/select-all.svg
+        icons/select-none.svg
+        icons/sphere.svg
+        icons/sweep-one.svg
+        icons/sweep-two.svg
+        icons/torus.svg
+        icons/undo.svg
+        icons/union.svg
+        icons/zoom-extents.svg)
 
 target_include_directories(lilivy_ui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
