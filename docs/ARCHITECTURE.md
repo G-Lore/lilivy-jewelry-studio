@@ -26,7 +26,9 @@ them: an object of the document, on a layer, added through the undo stack.
   arithmetic of picking (`Ray`, `Camera::ray_at`, `pick_mesh`,
   `screen_distance`) and of snapping (`snap.hpp`: each view's
   `ConstructionPlane`, and `find_snap`, which measures on the screen the
-  snap candidates the geometry layer found in advance), similarity
+  snap candidates the geometry layer found in advance, and the grid's:
+  `GridStep`, `snap_to_grid`, `ortho` and the construction grid's
+  `grid_lines`), similarity
   transforms (`Transform`: translation, rotation, uniform scale, composed
   in double precision) and the gumball's handles and drag arithmetic
   (`gumball.hpp`: where each handle is drawn, which one the cursor is on,
