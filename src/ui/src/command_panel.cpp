@@ -350,6 +350,10 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("layer new", {text("name")}, &CommandPanel::run_layer_new);
     add_command("layer current", {text("name")}, &CommandPanel::run_layer_current);
     add_command("zoom extents", {}, &CommandPanel::run_zoom_extents);
+    for (const char* name :
+         {"view four", "view perspective", "view top", "view front", "view right"}) {
+        add_command(name, {}, &CommandPanel::run_view);
+    }
     add_command("delete", {}, &CommandPanel::run_delete);
     add_command("select all", {}, &CommandPanel::run_select_all);
     add_command("select none", {}, &CommandPanel::run_select_none);
@@ -815,6 +819,22 @@ void CommandPanel::run_layer_current(const ParsedCommand& command) {
 void CommandPanel::run_zoom_extents(const ParsedCommand& /*command*/) {
     viewports_->zoom_extents();
     report(tr("Zoomed to the extents"));
+}
+
+void CommandPanel::run_view(const ParsedCommand& command) {
+    std::optional<core::StandardView> layout;
+    if (command.name == "view perspective") {
+        layout = core::StandardView::Perspective;
+    } else if (command.name == "view top") {
+        layout = core::StandardView::Top;
+    } else if (command.name == "view front") {
+        layout = core::StandardView::Front;
+    } else if (command.name == "view right") {
+        layout = core::StandardView::Right;
+    }
+    viewports_->set_maximised(layout);
+    report(layout ? tr("%1 fills the view area").arg(view_title(*layout))
+                  : tr("Showing the four views"));
 }
 
 void CommandPanel::run_delete(const ParsedCommand& /*command*/) {
