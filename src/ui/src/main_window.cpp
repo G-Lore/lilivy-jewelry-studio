@@ -10,7 +10,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QKeySequence>
-#include <QLabel>
 #include <QList>
 #include <QMenu>
 #include <QMenuBar>
@@ -37,6 +36,7 @@
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/osnap.hpp"
+#include "lilivy/ui/properties_panel.hpp"
 #include "lilivy/ui/quick_commands_panel.hpp"
 #include "lilivy/ui/ribbon.hpp"
 #include "lilivy/ui/selection.hpp"
@@ -60,13 +60,6 @@ std::unique_ptr<DockWidget> make_dock(const QString& name, const QString& title)
     dock->setObjectName(name);
     dock->setTitle(title);
     return dock;
-}
-
-/// Fills `dock` with a placeholder, until a later milestone fills it.
-void hold_place(DockWidget& dock) {
-    auto& placeholder = make_child<QLabel>(dock, dock.title());
-    placeholder.setAlignment(Qt::AlignCenter);
-    dock.setWidget(&placeholder);
 }
 
 /// Adds the dock's open/close action to `menu`, under `show_<name>`.
@@ -106,7 +99,8 @@ MainWindow::MainWindow(DocumentController& document)
 
     auto& panel = make_child<LayersPanel>(*layers_, document, icons_);
     layers_->setWidget(&panel);
-    hold_place(*properties_);
+    auto& properties = make_child<PropertiesPanel>(*properties_, document);
+    properties_->setWidget(&properties);
     auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
     command_->setWidget(&commands);
     commands_ = &commands;

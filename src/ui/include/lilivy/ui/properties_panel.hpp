@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QString>
+#include <QWidget>
+
+#include <cstdint>
+#include <expected>
+#include <map>
+
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/document_controller.hpp"
+
+class QComboBox;
+class QEvent;
+class QFormLayout;
+class QLabel;
+
+namespace lilivy::ui {
+
+/// What the Properties panel calls an object, by its shape.
+enum class ObjectKind : std::uint8_t {
+    Solid,        ///< Solids and nothing else (`geometry::is_solids`).
+    ClosedCurve,  ///< A closed curve that lies flat (`geometry::is_flat_closed_curve`).
+    Curve,        ///< Any other shape with no triangles to draw.
+    Surface,      ///< Anything else.
+};
+
+/// The Properties dock's content: what the selection is, read from the
+/// document, again after every change to it or to the selection.
+///
+/// With nothing selected it says so and sums up the document: its current
+/// layer, how many objects and layers it holds, and its units. With one
+/// object it shows the object's name (read-only), as plain text whatever it holds, its kind
+/// (`ObjectKind`), its layer, the size of its bounds, its volume if it is a solid, and how many
+/// triangles and edges it is drawn with; with several, how many there are, a count of each kind,
+/// their shared layer or "Varies", and the size, volume and counts of them all together. A volume
+/// the kernel refuses shows a dash, with the reason as its tooltip. Numbers are written in the
+/// user's locale (`QLocale`).
+///
+/// The layer (object name `properties_layer`) is a combo of the document's
+/// layers with their colours: choosing one (a choice, not the wheel over it)
+/// moves the selected objects to it,
+/// as one undo step (`geometry::Edit::move_to_layer`, several as one
+/// `Edit::group`). A refused move (onto a locked layer) is reported by the
+/// controller (`DocumentController::rejected`) and the combo shows the
+/// layer the objects are still on.
+///
+/// Telling an object's kind and its volume are kernel calls on the UI
+/// thread, so the panel keeps what it learnt of each object under its id and
+/// revision, which name one geometry for the life of the model, and lets go
+/// of the entries of objects the model no longer holds.
+class PropertiesPanel final : public QWidget {
+    Q_OBJECT
+
+public:
+    /// `document` must outlive the panel.
+    explicit PropertiesPanel(DocumentController& document);
+
+    /// How many times the panel has asked the kernel about an object's
+    /// geometry since it was made: once for each object it showed whose id
+    /// and revision it did not already know.
+    [[nodiscard]] std::uint64_t kernel_reads() const noexcept { return kernel_reads_; }
+
+protected:
+    /// Keeps the wheel from changing the layer combo.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    /// What the kernel says of one geometry.
+    struct Facts {
+        ObjectKind kind = ObjectKind::Surface;
+        /// For a solid only: its volume in cubic millimetres, or why the
+        /// kernel refused it.
+        std::expected<double, QString> volume = 0.0;
+    };
+
+    struct CacheEntry {
+        std::uint32_t revision = 0;
+        Facts facts;
+    };
+
+    /// Shows the selection, or the document when nothing is selected.
+    void refresh();
+    void show_nothing();
+    void show_objects();
+    /// What the kernel says of `object`, from the cache if it is there.
+    [[nodiscard]] const Facts& facts_of(const geometry::Object& object);
+    /// Drops the cache entries of objects the model no longer holds.
+    void prune_cache();
+    /// Fills the layer combo, with `Varies` first if `shared` is none.
+    void fill_layers(std::optional<core::LayerId> shared);
+    /// The combo's choice at `index`: moves the selection onto that layer.
+    void layer_chosen(int index);
+    void set_row_visible(QWidget& field, bool visible);
+
+    DocumentController* document_;  // Not owned; outlives the panel.
+    // Children of the panel, which owns them (Qt parent ownership).
+    QFormLayout* form_;
+    QLabel* heading_;
+    QLabel* name_;
+    QLabel* kind_;
+    QComboBox* layer_;
+    QLabel* current_layer_;
+    QLabel* size_;
+    QLabel* volume_;
+    QLabel* mesh_;
+    QLabel* objects_;
+    QLabel* layers_;
+    QLabel* units_;
+
+    std::map<geometry::ObjectId, CacheEntry> cache_;
+    std::uint64_t kernel_reads_ = 0;
+};
+
+}  // namespace lilivy::ui

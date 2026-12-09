@@ -77,7 +77,7 @@ class MainWindowTest final : public QObject {
 
 private Q_SLOTS:
     // Every dock is in the shown window, open and visible, under its name,
-    // and so is the placeholder it holds.
+    // and so is the panel it holds.
     void docks_exist() {
         DocumentController document;
         MainWindow window(document);

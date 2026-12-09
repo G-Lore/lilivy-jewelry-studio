@@ -17,6 +17,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/make_child.hpp
     include/lilivy/ui/osnap.hpp
     include/lilivy/ui/placement.hpp
+    include/lilivy/ui/properties_panel.hpp
     include/lilivy/ui/quick_commands_panel.hpp
     include/lilivy/ui/ribbon.hpp
     include/lilivy/ui/selection.hpp
@@ -35,6 +36,7 @@ add_library(lilivy_ui STATIC
     src/layers_panel.cpp
     src/osnap.cpp
     src/placement.cpp
+    src/properties_panel.cpp
     src/quick_commands_panel.cpp
     src/ribbon.cpp
     src/main_window.cpp
