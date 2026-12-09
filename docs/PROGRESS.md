@@ -4,7 +4,7 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-08** — M2, the modeling core, has landed.
+> Snapshot: **2026-12-09** — M2, the modeling core, has landed.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
 > runs over the three layers, the `ui` tests headless. `lilivy` opens a
@@ -29,7 +29,10 @@
 > imports and exports STEP, with names, layers and colours, and STL.
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
-> a Quick Commands dock, run through the command line (ADR019).
+> a Quick Commands dock, run through the command line (ADR019). A tab bar
+> under the views and five `view` commands choose the layout, each view has
+> a title menu, the Properties dock reads the selection and moves it between
+> layers, and a Recent dock runs the last commands again.
 > Next: M3, the jewelry tools.
 
 ## How to read this
@@ -50,7 +53,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 53% | 124 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 135 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 80% | 105 | The main window with its docks, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 80% | 125 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -124,8 +127,8 @@ and stable in real use).
 ### ui
 
 - [x] Qt 6 and KDDockWidgets through vcpkg, and the `lilivy` executable
-- [x] Main window with dockable Quick Commands, Layers, Properties and
-      Command panels, and an action per panel in the View menu that closes it and reopens it in place
+- [x] Main window with dockable Quick Commands, Recent, Layers, Properties
+      and Command panels, and an action per panel in the View menu that closes it and reopens it in place
 - [x] `make_child`: Qt parent ownership through one checked function
 - [x] Headless ui tests under Valgrind and the sanitizers (`xvfb-run`)
 - [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore;
@@ -171,6 +174,13 @@ and stable in real use).
       Transform and View tabs and a Quick Commands dock show them, and a
       button runs its command through the command line, which it reopens;
       Del on an empty command line is Edit > Delete
+- [x] Views and panels: a tab bar under the views (Four Views, Perspective,
+      Top, Front, Right) and the `view` commands set the layout, as a
+      double-click does; each view's title menu holds Maximise, Zoom Extents
+      and Reset Camera; the Properties dock shows the selection's kind, layer,
+      size, volume and mesh counts, or the document's summary, and its layer
+      combo moves the selection in one undo step; the Recent dock lists the
+      last twelve commands and runs one again on a click
 
 ## Milestones
 

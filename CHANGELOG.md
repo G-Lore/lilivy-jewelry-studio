@@ -16,8 +16,7 @@ Headings within a section, in this order, omitting any that are empty:
 
 - **Lilivy opens a main window.** The `lilivy` program shows an empty central
   area surrounded by three dockable panels, Layers, Properties and Command;
-  **View** closes a panel, and reopens a closed one where it was. The
-  Properties panel is a placeholder that a later release fills.
+  **View** closes a panel, and reopens a closed one where it was.
 - **Four viewports.** The central area shows the model from the Top, Front,
   Right and in Perspective, shaded with the edges of its shapes drawn; for
   now the model is a 20 × 20 × 10 mm box. Drag with the middle mouse button
@@ -159,3 +158,20 @@ Headings within a section, in this order, omitting any that are empty:
   under the viewports. **Edit > Delete** (Del) deletes the selection; in
   the command line Del deletes the selection only when nothing is typed,
   and while a command waits for its input Del deletes nothing.
+- **Choosing the views.** Tabs under the viewports, Four Views, Perspective,
+  Top, Front and Right, fill the area with one view or bring the four back,
+  and follow a double-click; so do the `view four`, `view perspective`,
+  `view top`, `view front` and `view right` commands, on the ribbon's View
+  tab and in the **View** menu. Each view's name, in its corner, opens a
+  menu: Maximise, Zoom Extents for that view alone, and Reset Camera, which
+  puts an orbited or panned view back where it started. A view that cannot
+  draw says so there in red.
+- **The Properties panel.** It shows what is selected: the object's name,
+  whether it is a solid, a closed curve, a curve or a surface, its layer,
+  its size, a solid's volume in mm³, and how many triangles and edges draw
+  it; for several objects, their count and totals. With nothing selected it
+  sums up the document. Choose another layer in it to move the selection
+  there, in one undo step.
+- **Recent commands.** A Recent panel under Quick Commands lists the last
+  twelve commands run, newest first; click one, or press Enter on it, to
+  run it again.
