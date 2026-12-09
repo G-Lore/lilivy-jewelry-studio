@@ -32,7 +32,10 @@
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
 > under the views and five `view` commands choose the layout, each view has
 > a title menu, the Properties dock reads the selection and moves it between
-> layers, and a Recent dock runs the last commands again.
+> layers, and a Recent dock runs the last commands again. The views draw a
+> construction grid, and the status bar switches Osnap, the gumball, Grid
+> Snap (0.1 to 1 mm) and Ortho, beside the cursor's coordinates and the
+> current layer.
 > Next: M3, the jewelry tools.
 
 ## How to read this
@@ -51,9 +54,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 53% | 124 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
+| core | In build | 53% | 138 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 135 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
-| ui | In build | 80% | 125 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap bar; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 80% | 135 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -77,6 +80,11 @@ and stable in real use).
       click's ray meets it (`intersect`), and the object snap nearest the
       cursor (`find_snap`: End, Mid, Centre, Near, Point, Quad, ties to the
       kind ranked first)
+- [x] Grid and ortho: four grid steps (`GridStep`, 0.1 to 1 mm, never a
+      free length), a point rounded to the step in a plane
+      (`snap_to_grid`), a point kept on the nearer axis line through a base
+      point (`ortho`), and the lines of a 200 mm construction grid, 1 mm
+      minor and 10 mm major, with its axes (`grid_lines`)
 - [x] Similarity transforms (`Transform`): translation, rotation about an
       axis, uniform scale about a point and their composition, in double
       precision, each factory refusing what is not finite, no axis or a
@@ -153,8 +161,8 @@ and stable in real use).
       name; a point is typed, or clicked in a view, snapped to the geometry
       (End, Mid, Centre, Near, Point, Quad, marked under the cursor first)
       or on the view's construction plane; the fillet's edge picking is the
-      same waiting state; an Osnap bar in the status bar turns each snap
-      kind on or off, remembered between sessions
+      same waiting state; an Osnap row over the command line turns each
+      snap kind on or off, remembered between sessions
 - [x] File menu: Import (STEP or STL), as one undo step that adds the
       layers a STEP file names and the document lacks, and Export Selected
       and Export All (STEP, or binary STL at the display deflection)
@@ -181,6 +189,14 @@ and stable in real use).
       size, volume and mesh counts, or the document's summary, and its layer
       combo moves the selection in one undo step; the Recent dock lists the
       last twelve commands and runs one again on a click
+- [x] Construction grid and modeling aids: each view draws a grid on its
+      construction plane, under everything and left out of a fit, its 1 mm
+      lines hidden when zoomed out, shown or hidden by one Show Grid in the
+      View menu and the title menus; the status bar's chips switch Osnap
+      (keeping the kinds), the gumball, Grid Snap with four steps, and Ortho,
+      each remembered, and show the point a click under the cursor would
+      give and the current layer; a clicked point takes an object snap, else
+      the plane point, rounded to the grid, then squared by ortho
 
 ## Milestones
 
