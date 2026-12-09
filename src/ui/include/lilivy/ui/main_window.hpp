@@ -11,6 +11,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/icons.hpp"
+#include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
 class QAction;
@@ -24,7 +25,8 @@ namespace lilivy::ui {
 class CommandPanel;
 
 /// The application's main window, showing one document: a KDDockWidgets
-/// main window with the viewport grid in its central area and four docks,
+/// main window with the view area (`ViewArea`: the viewport grid over the
+/// view tabs) in its central area and four docks,
 /// whose object names are `quick`, `layers`, `properties` and `command`.
 /// Quick Commands (`QuickCommandsPanel`) runs the full height on the left,
 /// Layers (`LayersPanel`) over Properties on the right, and the Command dock
@@ -82,7 +84,11 @@ public:
     MainWindow(MainWindow&&) = delete;
     MainWindow& operator=(MainWindow&&) = delete;
 
-    /// The viewport grid in the central area, a child of the window.
+    /// The central area: the viewport grid over the view tabs, a child of
+    /// the window.
+    [[nodiscard]] ViewArea& view_area() const noexcept { return *area_; }
+
+    /// The viewport grid in the central area.
     [[nodiscard]] ViewportGrid& viewports() const noexcept { return *grid_; }
 
     /// Adds the objects of the STEP or STL file at `path` to the document,
@@ -115,7 +121,8 @@ private:
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> properties_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> command_;
     // Children of the window, which owns them (Qt parent ownership).
-    ViewportGrid* grid_;
+    ViewArea* area_;
+    ViewportGrid* grid_;  // The area's.
     /// The Command dock's panel, which takes the clicks in the views while a
     /// command waits for picks.
     CommandPanel* commands_ = nullptr;

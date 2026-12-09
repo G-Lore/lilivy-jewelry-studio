@@ -39,6 +39,7 @@
 #include "lilivy/ui/quick_commands_panel.hpp"
 #include "lilivy/ui/ribbon.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -97,9 +98,10 @@ MainWindow::MainWindow(DocumentController& document)
       layers_{make_dock(u"layers"_s, tr("Layers"))},
       properties_{make_dock(u"properties"_s, tr("Properties"))},
       command_{make_dock(u"command"_s, tr("Command"))},
-      grid_{&make_child<ViewportGrid>(*this)} {
+      area_{&make_child<ViewArea>(*this)},
+      grid_{&area_->grid()} {
     setWindowTitle(tr("Lilivy Jewelry Studio"));
-    setPersistentCentralWidget(grid_);
+    setPersistentCentralWidget(area_);
 
     auto& panel = make_child<LayersPanel>(*layers_, document, icons_);
     layers_->setWidget(&panel);

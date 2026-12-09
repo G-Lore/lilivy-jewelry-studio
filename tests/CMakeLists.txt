@@ -76,6 +76,7 @@ add_executable(lilivy_ui_tests
     ui/ribbon_test.cpp
     ui/selection_test.cpp
     ui/theme_test.cpp
+    ui/view_area_test.cpp
     ui/viewport_test.cpp)
 set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)

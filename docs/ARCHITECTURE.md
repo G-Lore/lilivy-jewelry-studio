@@ -115,9 +115,11 @@ them: an object of the document, on a layer, added through the undo stack.
   edit, undo and redo, and signals each change, and holds the `Selection`;
   `LayersPanel`, the Layers dock's table, whose every edit is a
   `geometry::Edit`; `CommandPanel`, the Command dock's line and log, which
-  runs each parsed command through the same controller; `ViewportGrid`, the
-  central area, with the Top, Front, Right and Perspective views in a
-  2×2 grid of splitters, any of which a double-click maximises; and
+  runs each parsed command through the same controller; `ViewArea`, the
+  central area: `ViewportGrid`, with the Top, Front, Right and Perspective
+  views in a 2×2 grid of splitters, over a tab bar (Four Views, Perspective,
+  Top, Front, Right) whose current tab is the layout, and which follows the
+  grid when a double-click maximises a view or restores the four; and
   `make_child`, the one way to create a Qt object owned by its parent
   (CODING_STANDARD §1).
 - **The theme:** `apply_theme` (`theme.hpp`) gives the whole application

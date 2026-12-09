@@ -86,6 +86,8 @@ constexpr int kLabelMargin = 6;
 constexpr int kMarkerSide = 9;
 constexpr int kMarkerLabelOffset = 8;
 
+}  // namespace
+
 QString view_title(core::StandardView view) {
     switch (view) {
         case core::StandardView::Top:
@@ -99,6 +101,8 @@ QString view_title(core::StandardView view) {
     }
     return {};
 }
+
+namespace {
 
 template <typename T>
 GLsizeiptr byte_size(const std::vector<T>& values) noexcept {
