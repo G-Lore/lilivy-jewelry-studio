@@ -22,6 +22,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/recent_commands_panel.hpp
     include/lilivy/ui/ribbon.hpp
     include/lilivy/ui/selection.hpp
+    include/lilivy/ui/status_toggles.hpp
     include/lilivy/ui/view_area.hpp
     include/lilivy/ui/theme.hpp
     include/lilivy/ui/viewport.hpp
@@ -43,6 +44,7 @@ add_library(lilivy_ui STATIC
     src/ribbon.cpp
     src/main_window.cpp
     src/selection.cpp
+    src/status_toggles.cpp
     src/view_area.cpp
     src/theme.cpp
     src/viewport.cpp

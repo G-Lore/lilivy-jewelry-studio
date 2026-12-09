@@ -13,10 +13,13 @@
 #include <QList>
 #include <QMenu>
 #include <QMenuBar>
+#include <QSettings>
 #include <QSize>
 #include <QStatusBar>
 #include <QString>
+#include <QStringView>
 #include <QToolBar>
+#include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
@@ -41,6 +44,7 @@
 #include "lilivy/ui/recent_commands_panel.hpp"
 #include "lilivy/ui/ribbon.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/status_toggles.hpp"
 #include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -53,6 +57,9 @@ using namespace Qt::StringLiterals;
 
 // How long a refused edit's reason stays in the status bar.
 constexpr int kMessageMilliseconds = 5000;
+
+/// Whether the views draw the construction grid (Show Grid).
+constexpr QStringView kGridVisibleKey = u"grid/visible";
 
 /// A dock named `name` (its object name and its unique KDDockWidgets name),
 /// titled `title`, still empty.
@@ -103,9 +110,20 @@ MainWindow::MainWindow(DocumentController& document)
     layers_->setWidget(&panel);
     auto& properties = make_child<PropertiesPanel>(*properties_, document);
     properties_->setWidget(&properties);
-    auto& commands = make_child<CommandPanel>(*command_, document, *grid_);
-    command_->setWidget(&commands);
+    // The Command dock: the object snaps' row over the command line.
+    auto& command_area = make_child<QWidget>(*command_);
+    command_area.setObjectName(u"command_area"_s);
+    auto& command_column = make_child<QVBoxLayout>(command_area);
+    command_area.setLayout(&command_column);
+    command_column.setContentsMargins(0, 0, 0, 0);
+    auto& osnap = make_child<OsnapBar>(command_area);
+    command_column.addWidget(&osnap);
+    auto& commands = make_child<CommandPanel>(command_area, document, *grid_);
+    command_column.addWidget(&commands);
+    command_->setWidget(&command_area);
     commands_ = &commands;
+    commands.set_snap_kinds(osnap.active_kinds());
+    connect(&osnap, &OsnapBar::kinds_changed, &commands, &CommandPanel::set_snap_kinds);
     auto& actions = make_child<CommandActions>(*this, commands, document, icons_);
     connect(&actions, &CommandActions::triggered, this, &MainWindow::command_triggered);
     auto& quick = make_child<QuickCommandsPanel>(*quick_, actions);
@@ -124,11 +142,10 @@ MainWindow::MainWindow(DocumentController& document)
     // The window owns the gumball (Qt parent ownership).
     auto& gumball = make_child<Gumball>(*this, document, *grid_, commands);
     connect(&gumball, &Gumball::refused, this, &MainWindow::report);
-    // The status bar holds the bar, and takes it over (Qt parent ownership).
-    auto& osnap = make_child<OsnapBar>(*statusBar());
-    statusBar()->addPermanentWidget(&osnap);
-    commands.set_snap_kinds(osnap.kinds());
-    connect(&osnap, &OsnapBar::kinds_changed, &commands, &CommandPanel::set_snap_kinds);
+    // The status bar holds the toggles, and takes them over (Qt parent
+    // ownership); they apply what the settings say at once.
+    auto& toggles = make_child<StatusToggles>(*statusBar(), document, commands, osnap, gumball);
+    statusBar()->addPermanentWidget(&toggles);
     // The Command dock goes in first, under the views; Quick and Layers,
     // added after it on either side, then run the window's full height,
     // Recent stands under Quick Commands and Properties under Layers.
@@ -206,6 +223,19 @@ MainWindow::MainWindow(DocumentController& document)
             view->addAction(layout);
         }
     }
+    // One Show Grid for the menu and every view's title menu, kept in the
+    // settings (`grid/visible`, on at first).
+    view->addSeparator();
+    QAction* show_grid = view->addAction(tr("Show &Grid"));
+    show_grid->setObjectName(u"show_grid"_s);
+    show_grid->setCheckable(true);
+    show_grid->setChecked(QSettings{}.value(kGridVisibleKey, true).toBool());
+    grid_->set_construction_grid(show_grid->isChecked());
+    connect(show_grid, &QAction::toggled, grid_, [this](bool shown) {
+        grid_->set_construction_grid(shown);
+        QSettings{}.setValue(kGridVisibleKey, shown);
+    });
+    grid_->add_title_action(*show_grid);
 
     connect(document_, &DocumentController::changed, this, &MainWindow::document_changed);
     connect(document_, &DocumentController::selection_changed, this,

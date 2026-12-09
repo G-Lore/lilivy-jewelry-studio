@@ -215,13 +215,21 @@ them: an object of the document, on a layer, added through the undo stack.
   `std::variant` of the edge wait above and an argument wait. A command
   typed without all its arguments (`CommandRegistry::parse_leading`) asks
   for the rest one at a time, by name; the answer is typed
-  (`core::parse_argument`) or, for a point, a click: snapped to a shown
-  object within `kSnapRadius` pixels, or else on the view's construction
-  plane (`PickRequest` names the view). Snapping reads the candidates each
+  (`core::parse_argument`) or, for a point, a click (`PickRequest` names
+  the view). **A clicked point takes the aids in a fixed order**
+  (`CommandPanel::clicked_point`): an object snap within `kSnapRadius`
+  pixels wins outright; else the point where the ray meets the view's
+  construction plane, rounded to the grid step if Grid Snap is on
+  (`core::snap_to_grid`), then put on the nearer axis line through the
+  waiting command's last point if Ortho is on (`core::ortho`). An object
+  snap is never rounded or squared: it names a point of the geometry, and
+  moving it would lose what it names. Snapping reads the candidates each
   object carries from `display` (`Object::snaps`) and its wireframe for
   Near, and measures them on the screen with `core::find_snap`: no kernel
-  call at the cursor; the status bar's `OsnapBar` says which kinds are on,
-  kept with `QSettings`. While a point is asked for, each `hovered` move
+  call at the cursor. The Command dock's `OsnapBar` says which kinds are
+  on, and the status bar's `StatusToggles` switches the snaps as a whole,
+  the gumball, Grid Snap and Ortho, each kept with `QSettings`; it also
+  shows the point a click under the cursor would give. While a point is asked for, each `hovered` move
   marks where a click would put it. Both waits share the same rules:
   clicks go to the panel, the first click of a double-click is taken
   back (and the command it ran undone), Esc or any change to the document or the selection cancels, and

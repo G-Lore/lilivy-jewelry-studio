@@ -6,26 +6,31 @@
 #include <QAction>
 #include <QFileInfo>
 #include <QKeySequence>
+#include <QLabel>
 #include <QMenu>
 #include <QObject>
 #include <QPointer>
+#include <QSettings>
 #include <QStatusBar>
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QToolButton>
+#include <QWidget>
 #include <QtLogging>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mat.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
@@ -35,7 +40,9 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/gumball.hpp"
 #include "lilivy/ui/layers_panel.hpp"
+#include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -72,10 +79,37 @@ QAction* menu_action(const MainWindow& window, const QString& menu_name, const Q
     return nullptr;
 }
 
+// A move or click in the Top view straight down onto its plane at (`x`,
+// `y`); with no objects in the document, nothing reads the projection.
+PickRequest top_click(float x, float y) {
+    return {.view = core::StandardView::Top,
+            .ray = {.origin = {.x = x, .y = y, .z = 10.0F}, .direction = {.x = 0, .y = 0, .z = -1}},
+            .view_projection = core::Mat4::identity(),
+            .width = 100.0F,
+            .height = 100.0F,
+            .x = 50.0F,
+            .y = 50.0F};
+}
+
+// The status-bar chip named `name` in `window`.
+QToolButton& chip(const MainWindow& window, const QString& name) {
+    auto* button = window.findChild<QToolButton*>(name);
+    if (button == nullptr) {
+        qFatal("The window has no %s", qUtf8Printable(name));
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    return *button;
+}
+
 class MainWindowTest final : public QObject {
     Q_OBJECT
 
 private Q_SLOTS:
+    // Every test starts from the default settings (all ui tests share one
+    // file): a test that fails before it restores a switch it turned off
+    // must not take the tests after it down too.
+    void init() { QSettings{}.clear(); }
+
     // Every dock is in the shown window, open and visible, under its name,
     // and so is the panel it holds.
     void docks_exist() {
@@ -145,7 +179,8 @@ private Q_SLOTS:
     }
 
     // The viewport grid is the central widget, shown inside the window, and
-    // the Layers and Command docks hold their panels.
+    // the Layers and Command docks hold their panels: the Command dock the
+    // object snaps' row over the command line.
     void grid_and_panel_are_shown() {
         DocumentController document;
         MainWindow window(document);
@@ -160,7 +195,14 @@ private Q_SLOTS:
         QVERIFY(qobject_cast<LayersPanel*>(layers->widget()) != nullptr);
         const auto* command = window.findChild<DockWidget*>(u"command"_s);
         QVERIFY(command != nullptr);
-        QVERIFY(qobject_cast<CommandPanel*>(command->widget()) != nullptr);
+        const QWidget* area = command->widget();
+        QVERIFY(area != nullptr);
+        QCOMPARE(area->objectName(), u"command_area"_s);
+        const auto* osnap = area->findChild<OsnapBar*>();
+        const auto* panel = area->findChild<CommandPanel*>();
+        QVERIFY(osnap != nullptr && panel != nullptr);
+        QVERIFY(osnap->isVisible() && panel->isVisible());
+        QVERIFY(osnap->geometry().bottom() < panel->geometry().top());
     }
 
     // Undo and Redo are in the Edit menu, under the standard keys and both
@@ -399,14 +441,14 @@ private Q_SLOTS:
                  describe(geometry::EditError{core::LayerError::LastLayer}));
     }
 
-    // The status bar's Osnap bar has every kind on at first; a toggle turns
-    // its kind off for the command panel at once, and for the next window,
-    // which reads it back from the settings.
+    // The Command dock's Osnap row has every kind on at first; a toggle
+    // turns its kind off for the command panel at once, and for the next
+    // window, which reads it back from the settings.
     void osnap_bar_turns_kinds_off_and_remembers() {
         const auto end_button = [](const MainWindow& window) {
-            auto* button = window.statusBar()->findChild<QToolButton*>(u"osnap_end"_s);
+            auto* button = window.findChild<QToolButton*>(u"osnap_end"_s);
             if (button == nullptr) {
-                qFatal("The status bar has no osnap_end");
+                qFatal("The window has no osnap_end");
             }
             return button;
         };
@@ -433,6 +475,127 @@ private Q_SLOTS:
             end->click();  // Back on, for the tests that follow.
             QVERIFY(panel->snap_kinds() == core::SnapKindSet::all());
         }
+    }
+
+    // Every status-bar switch, and Show Grid, starts at its default; each
+    // one changed applies at once, and the next window reads it back from
+    // the settings and applies it too. The step chips are enabled only
+    // while Grid Snap is on, and one step is checked at a time.
+    void status_toggles_are_remembered() {
+        {
+            DocumentController document;
+            MainWindow window(document);
+            auto* panel = window.findChild<CommandPanel*>();
+            auto* gumball = window.findChild<Gumball*>();
+            QVERIFY(panel != nullptr && gumball != nullptr);
+            QVERIFY(chip(window, u"status_osnap"_s).isChecked());
+            QVERIFY(chip(window, u"status_gumball"_s).isChecked());
+            QVERIFY(!chip(window, u"status_grid_snap"_s).isChecked());
+            QVERIFY(!chip(window, u"status_ortho"_s).isChecked());
+            QVERIFY(chip(window, u"status_step_0_5"_s).isChecked());
+            QVERIFY(!chip(window, u"status_step_0_5"_s).isEnabled());
+            QVERIFY(!panel->grid_snap().has_value());
+            QVERIFY(!panel->ortho());
+            QAction* show_grid = menu_action(window, u"view"_s, u"show_grid"_s);
+            QVERIFY(show_grid != nullptr);
+            QVERIFY(show_grid->isChecked());
+            QVERIFY(window.viewports().viewport(core::StandardView::Top).construction_grid());
+
+            chip(window, u"status_osnap"_s).click();
+            chip(window, u"status_gumball"_s).click();
+            chip(window, u"status_grid_snap"_s).click();
+            QVERIFY(chip(window, u"status_step_0_25"_s).isEnabled());
+            chip(window, u"status_step_0_25"_s).click();
+            QVERIFY(!chip(window, u"status_step_0_5"_s).isChecked());
+            chip(window, u"status_ortho"_s).click();
+            show_grid->trigger();
+            QVERIFY(panel->snap_kinds() == core::SnapKindSet::none());
+            QVERIFY(!gumball->gumball_enabled());
+            QVERIFY(panel->grid_snap() == core::GridStep::Quarter);
+            QVERIFY(panel->ortho());
+            QVERIFY(!window.viewports().viewport(core::StandardView::Right).construction_grid());
+        }
+        {
+            DocumentController document;
+            MainWindow window(document);
+            auto* panel = window.findChild<CommandPanel*>();
+            auto* gumball = window.findChild<Gumball*>();
+            QVERIFY(panel != nullptr && gumball != nullptr);
+            QVERIFY(!chip(window, u"status_osnap"_s).isChecked());
+            QVERIFY(!chip(window, u"status_gumball"_s).isChecked());
+            QVERIFY(chip(window, u"status_grid_snap"_s).isChecked());
+            QVERIFY(chip(window, u"status_step_0_25"_s).isChecked());
+            QVERIFY(chip(window, u"status_step_0_25"_s).isEnabled());
+            QVERIFY(chip(window, u"status_ortho"_s).isChecked());
+            QVERIFY(panel->snap_kinds() == core::SnapKindSet::none());
+            QVERIFY(!gumball->gumball_enabled());
+            QVERIFY(panel->grid_snap() == core::GridStep::Quarter);
+            QVERIFY(panel->ortho());
+            QAction* show_grid = menu_action(window, u"view"_s, u"show_grid"_s);
+            QVERIFY(show_grid != nullptr);
+            QVERIFY(!show_grid->isChecked());
+            QVERIFY(!window.viewports().viewport(core::StandardView::Front).construction_grid());
+
+            // Back to the defaults, for the tests that follow.
+            chip(window, u"status_osnap"_s).click();
+            chip(window, u"status_gumball"_s).click();
+            chip(window, u"status_step_0_5"_s).click();
+            chip(window, u"status_grid_snap"_s).click();
+            chip(window, u"status_ortho"_s).click();
+            show_grid->trigger();
+            QVERIFY(panel->snap_kinds() == core::SnapKindSet::all());
+            QVERIFY(gumball->gumball_enabled());
+            QVERIFY(!panel->grid_snap().has_value());
+            QVERIFY(!panel->ortho());
+        }
+    }
+
+    // The status bar shows where a click under the cursor would put a
+    // point, Grid Snap included, and nothing once the cursor has left the
+    // views; and the current layer's name, elided when long, after every
+    // change to the document.
+    void status_bar_shows_coordinates_and_layer() {
+        DocumentController document;
+        MainWindow window(document);
+        auto* coordinates = window.findChild<QLabel*>(u"status_coordinates"_s);
+        auto* layer = window.findChild<QLabel*>(u"status_layer"_s);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(coordinates != nullptr && layer != nullptr && panel != nullptr);
+        QVERIFY(coordinates->text().isEmpty());
+        QCOMPARE(layer->text(), u"Default"_s);
+
+        Q_EMIT window.viewports().hovered(top_click(3.2F, 1.7F));
+        QCOMPARE(coordinates->text(), u"x 3.200 y 1.700 z 0.000"_s);
+        // Grid Snap turned on with the cursor still: the readout follows.
+        panel->set_grid_snap(core::GridStep::Half);
+        QCOMPARE(coordinates->text(), u"x 3.000 y 1.500 z 0.000"_s);
+        panel->set_grid_snap(std::nullopt);
+        Q_EMIT window.viewports().hover_left();
+        QVERIFY(coordinates->text().isEmpty());
+
+        // Ortho squares the readout only while a click would answer the
+        // command: a line's second point, not a circle's radius.
+        panel->set_ortho(true);
+        panel->run(u"circle"_s);
+        QVERIFY(panel->take_click(top_click(1.0F, 1.5F)));
+        Q_EMIT window.viewports().hovered(top_click(4.25F, 2.0F));
+        QCOMPARE(coordinates->text(), u"x 4.250 y 2.000 z 0.000"_s);
+        panel->run(u"line"_s);
+        QVERIFY(panel->take_click(top_click(1.0F, 1.5F)));
+        Q_EMIT window.viewports().hovered(top_click(4.25F, 2.0F));
+        QCOMPARE(coordinates->text(), u"x 4.250 y 1.500 z 0.000"_s);
+        panel->set_ortho(false);
+        panel->run(u"select none"_s);  // Cancels the line.
+
+        panel->run(u"layer new Gold"_s);
+        panel->run(u"layer current Gold"_s);
+        QCOMPARE(layer->text(), u"Gold"_s);
+        const QString long_name(60, u'W');
+        panel->run(u"layer new "_s + long_name);
+        panel->run(u"layer current "_s + long_name);
+        QVERIFY(layer->text().endsWith(QChar(0x2026)));
+        QVERIFY(layer->text().size() < long_name.size());
+        QVERIFY(layer->toolTip().contains(long_name));
     }
 };
 

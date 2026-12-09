@@ -94,12 +94,15 @@ namespace lilivy::ui {
 /// line's placeholder; the arguments typed are checked first. The answer
 /// is typed, one argument of its kind, its error marked at its column; or,
 /// for a point that is a place (not a direction or a vector, typed), it
-/// is a click in a view: on the construction plane of that
-/// view (`core::plane_for`), or snapped to the geometry of a shown object
-/// within `kSnapRadius` pixels of the cursor (`core::find_snap`), of the
-/// kinds `set_snap_kinds` turned on. While a point is asked for, the view
-/// under the cursor marks where a click would put it, with the kind's name
-/// when it snaps. A command whose last argument repeats (a polyline's
+/// is a click in a view: snapped to the geometry of a shown object within
+/// `kSnapRadius` pixels of the cursor (`core::find_snap`), of the kinds
+/// `set_snap_kinds` turned on; or else on the construction plane of that
+/// view (`core::plane_for`), rounded to the grid step while Grid Snap is
+/// on (`set_grid_snap`) and then kept square to the plane's axes from the
+/// command's last point while Ortho is on (`set_ortho`). While a point is
+/// asked for, the view under the cursor marks where a click would put it,
+/// with the kind's name when it snaps to an object, else "Grid", "Ortho"
+/// or both when they apply. A command whose last argument repeats (a polyline's
 /// points) asks for more until Enter on an empty line, and draws the run
 /// so far as the views' overlay; Enter on an empty line otherwise takes a
 /// default where the command has one (none has, yet), and else asks again.
@@ -140,9 +143,20 @@ public:
     /// The edges picked so far, in the order they were first picked.
     [[nodiscard]] std::span<const geometry::EdgeId> picked_edges() const noexcept;
 
-    /// The snap kinds a click may snap to.
-    void set_snap_kinds(core::SnapKindSet kinds) noexcept { snap_kinds_ = kinds; }
+    /// The snap kinds a click may snap to. Each of the aids' setters marks
+    /// and reports (`pointed`) again where the cursor last was over a view.
+    void set_snap_kinds(core::SnapKindSet kinds);
     [[nodiscard]] core::SnapKindSet snap_kinds() const noexcept { return snap_kinds_; }
+
+    /// The step a point clicked on a construction plane rounds to, or none
+    /// to leave it where the ray meets the plane ("Grid Snap").
+    void set_grid_snap(std::optional<core::GridStep> step);
+    [[nodiscard]] std::optional<core::GridStep> grid_snap() const noexcept { return grid_step_; }
+
+    /// Whether a point clicked on a construction plane is kept square to
+    /// the plane's axes from the waiting command's last point ("Ortho").
+    void set_ortho(bool on);
+    [[nodiscard]] bool ortho() const noexcept { return ortho_; }
 
 Q_SIGNALS:
     /// A command began or stopped waiting (`waiting`).
@@ -151,6 +165,12 @@ Q_SIGNALS:
     /// A command is about to run or to ask for its arguments, however it
     /// was entered: `name` is its full name ("sweep one").
     void command_started(const QString& name);
+
+    /// The cursor moved over a view, or left them: `point` is where a click
+    /// there would put a point (`clicked_point`, with ortho only while a
+    /// click would answer the command), none if nowhere or off the views.
+    /// Computed once per move, for the marker and for anyone showing it.
+    void pointed(const std::optional<lilivy::core::Point3>& point);
 
 protected:
     /// Takes Up, Down and Tab from the input line, and leaves the undo and
@@ -194,10 +214,13 @@ private:
         bool changed_document;
     };
 
-    /// A point a click gives, and what it snapped to, if anything.
+    /// A point a click gives, and what it snapped to, if anything: an
+    /// object, or else the grid, ortho or both.
     struct ClickedPoint {
         core::Point3 point{};
         std::optional<core::SnapKind> snap;
+        bool on_grid = false;
+        bool ortho = false;
     };
 
     void add_command(const std::string& name, std::vector<core::ArgumentSpec> arguments,
@@ -270,6 +293,7 @@ private:
 
     [[nodiscard]] EdgePrompt* edge_prompt() noexcept;
     [[nodiscard]] ArgumentPrompt* argument_prompt() noexcept;
+    [[nodiscard]] const ArgumentPrompt* argument_prompt() const noexcept;
 
     /// Runs `command` if it has every argument it takes, or starts asking
     /// for the rest.
@@ -283,13 +307,35 @@ private:
     void answer(const QString& line);
     /// The argument asked for next, if any: the next one the command
     /// takes, or one more of a repeating last.
-    [[nodiscard]] std::optional<core::ArgumentSpec> next_argument();
-    /// Where a click described by `request` puts a point: snapped to a
-    /// shown object, or on its view's construction plane; none if it meets
-    /// neither.
+    [[nodiscard]] std::optional<core::ArgumentSpec> next_argument() const;
+    /// Where a click described by `request` puts a point, the aids taken
+    /// in this order:
+    ///
+    /// 1. an object snap (`snap_at`, the kinds `set_snap_kinds` turned on)
+    ///    wins outright, and nothing below applies to it;
+    /// 2. else the point where the ray meets the view's construction plane
+    ///    (`core::plane_for`);
+    /// 3. rounded to the grid step (`core::snap_to_grid`), if Grid Snap is
+    ///    on;
+    /// 4. then kept square to the plane's axes from the waiting command's
+    ///    last point (`core::ortho`, `ortho_base`), if Ortho is on and
+    ///    there is such a point.
+    ///
+    /// None if the ray meets neither an object to snap to nor the plane.
     [[nodiscard]] std::optional<ClickedPoint> clicked_point(const PickRequest& request) const;
-    /// Marks where a click would put a point, while one is asked for.
+    /// The last point the waiting command was given that is a place (not a
+    /// direction or a vector), typed or clicked: where ortho keeps a click
+    /// square from. None with no command waiting for arguments, or while
+    /// the argument it asks for next is not one a click answers.
+    [[nodiscard]] std::optional<core::Point3> ortho_base() const;
+    /// What `clicked` snapped to, for a person: the object snap's kind,
+    /// else "Grid", "Ortho" or both, else nothing.
+    [[nodiscard]] static QString describe(const ClickedPoint& clicked);
+    /// Reports where a click would put a point (`pointed`), and marks it
+    /// while one is asked for.
     void hover(const PickRequest& request);
+    /// `hover` again where the cursor last was, if over a view.
+    void hover_again();
 
     /// The selected object `id`, which the model holds: the selection holds
     /// only objects of the model.
@@ -344,6 +390,10 @@ private:
     /// a command its last argument, and so ran it.
     std::optional<RunByClick> ran_by_click_;
     core::SnapKindSet snap_kinds_ = core::SnapKindSet::all();
+    std::optional<core::GridStep> grid_step_;
+    bool ortho_ = false;
+    /// Where the cursor last was over a view, until it left them.
+    std::optional<PickRequest> last_hover_;
     /// The view the cursor was last over, or last clicked in: whose plane
     /// `rotate` turns in by default.
     core::StandardView last_view_ = core::StandardView::Top;

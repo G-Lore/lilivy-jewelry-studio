@@ -95,7 +95,16 @@ void OsnapBar::toggled(core::SnapKind kind, bool on) {
     kinds_.set(kind, on);
     QSettings settings;
     settings.setValue(setting_of(kind), on);
-    Q_EMIT this->kinds_changed(kinds_);
+    Q_EMIT this->kinds_changed(active_kinds());
+}
+
+void OsnapBar::set_enabled(bool enabled) {
+    enabled_ = enabled;
+    // The buttons alone: the label stays readable, and says what the row is.
+    for (QToolButton* button : findChildren<QToolButton*>(Qt::FindDirectChildrenOnly)) {
+        button->setEnabled(enabled);
+    }
+    Q_EMIT this->kinds_changed(active_kinds());
 }
 
 std::optional<core::Snap> snap_at(const geometry::Document& document, const PickRequest& request,
