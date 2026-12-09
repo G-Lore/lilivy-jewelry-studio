@@ -19,6 +19,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/placement.hpp
     include/lilivy/ui/properties_panel.hpp
     include/lilivy/ui/quick_commands_panel.hpp
+    include/lilivy/ui/recent_commands_panel.hpp
     include/lilivy/ui/ribbon.hpp
     include/lilivy/ui/selection.hpp
     include/lilivy/ui/view_area.hpp
@@ -38,6 +39,7 @@ add_library(lilivy_ui STATIC
     src/placement.cpp
     src/properties_panel.cpp
     src/quick_commands_panel.cpp
+    src/recent_commands_panel.cpp
     src/ribbon.cpp
     src/main_window.cpp
     src/selection.cpp

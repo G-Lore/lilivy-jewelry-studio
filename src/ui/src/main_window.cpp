@@ -38,6 +38,7 @@
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/properties_panel.hpp"
 #include "lilivy/ui/quick_commands_panel.hpp"
+#include "lilivy/ui/recent_commands_panel.hpp"
 #include "lilivy/ui/ribbon.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/view_area.hpp"
@@ -89,6 +90,7 @@ MainWindow::MainWindow(DocumentController& document)
                                            KDDockWidgets::MainWindowOption_HasCentralWidget),
       document_{&document},
       quick_{make_dock(u"quick"_s, tr("Quick Commands"))},
+      recent_{make_dock(u"recent"_s, tr("Recent"))},
       layers_{make_dock(u"layers"_s, tr("Layers"))},
       properties_{make_dock(u"properties"_s, tr("Properties"))},
       command_{make_dock(u"command"_s, tr("Command"))},
@@ -108,6 +110,8 @@ MainWindow::MainWindow(DocumentController& document)
     connect(&actions, &CommandActions::triggered, this, &MainWindow::command_triggered);
     auto& quick = make_child<QuickCommandsPanel>(*quick_, actions);
     quick_->setWidget(&quick);
+    auto& recent = make_child<RecentCommandsPanel>(*recent_, commands, actions);
+    recent_->setWidget(&recent);
     // One fixed tool bar holds the ribbon: not movable, not floatable, and
     // not listed in the tool-bar menu, where it could be closed for good.
     auto& ribbon_bar = make_child<QToolBar>(*this);
@@ -127,13 +131,14 @@ MainWindow::MainWindow(DocumentController& document)
     connect(&osnap, &OsnapBar::kinds_changed, &commands, &CommandPanel::set_snap_kinds);
     // The Command dock goes in first, under the views; Quick and Layers,
     // added after it on either side, then run the window's full height,
-    // and Properties stands under Layers.
+    // Recent stands under Quick Commands and Properties under Layers.
     addDockWidget(command_.get(), KDDockWidgets::Location_OnBottom);
     // KDDockWidgets gives a side dock a share of the window, not its size
     // hint: Quick Commands asks for its own width, and its title bar sets a
     // floor under it.
     addDockWidget(quick_.get(), KDDockWidgets::Location_OnLeft, nullptr,
                   KDDockWidgets::InitialOption(QSize(quick.sizeHint().width(), 0)));
+    addDockWidget(recent_.get(), KDDockWidgets::Location_OnBottom, quick_.get());
     addDockWidget(layers_.get(), KDDockWidgets::Location_OnRight);
     addDockWidget(properties_.get(), KDDockWidgets::Location_OnBottom, layers_.get());
 
@@ -189,6 +194,7 @@ MainWindow::MainWindow(DocumentController& document)
     QMenu* view = menuBar()->addMenu(tr("&View"));
     view->setObjectName(u"view"_s);
     add_toggle(*view, *quick_);
+    add_toggle(*view, *recent_);
     add_toggle(*view, *layers_);
     add_toggle(*view, *properties_);
     add_toggle(*view, *command_);

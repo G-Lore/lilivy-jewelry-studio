@@ -26,10 +26,11 @@ class CommandPanel;
 
 /// The application's main window, showing one document: a KDDockWidgets
 /// main window with the view area (`ViewArea`: the viewport grid over the
-/// view tabs) in its central area and four docks,
-/// whose object names are `quick`, `layers`, `properties` and `command`.
-/// Quick Commands (`QuickCommandsPanel`) runs the full height on the left,
-/// Layers (`LayersPanel`) over Properties on the right, and the Command dock
+/// view tabs) in its central area and five docks,
+/// whose object names are `quick`, `recent`, `layers`, `properties` and
+/// `command`. Quick Commands (`QuickCommandsPanel`) over Recent
+/// (`RecentCommandsPanel`) take the window's full height on the left, Layers
+/// (`LayersPanel`) over Properties (`PropertiesPanel`) on the right, and the Command dock
 /// (`CommandPanel`) stands under the views only. The ribbon (`Ribbon`) is
 /// in one fixed tool bar at the top (`ribbon_bar`).
 ///
@@ -118,6 +119,7 @@ private:
     /// panels that refer to it: it is destroyed after them.
     IconSet icons_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> quick_;
+    std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> recent_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> layers_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> properties_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> command_;

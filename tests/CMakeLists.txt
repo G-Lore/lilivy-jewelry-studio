@@ -74,6 +74,7 @@ add_executable(lilivy_ui_tests
     ui/main_window_test.cpp
     ui/make_child_test.cpp
     ui/properties_panel_test.cpp
+    ui/recent_commands_panel_test.cpp
     ui/ribbon_test.cpp
     ui/selection_test.cpp
     ui/theme_test.cpp

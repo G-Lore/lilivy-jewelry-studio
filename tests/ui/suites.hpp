@@ -13,6 +13,7 @@ int run_icons_tests(int argc, char** argv);
 int run_layers_panel_tests(int argc, char** argv);
 int run_make_child_tests(int argc, char** argv);
 int run_properties_panel_tests(int argc, char** argv);
+int run_recent_commands_panel_tests(int argc, char** argv);
 int run_selection_tests(int argc, char** argv);
 int run_theme_tests(int argc, char** argv);
 int run_main_window_tests(int argc, char** argv);
