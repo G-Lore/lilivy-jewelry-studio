@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mat.hpp"
@@ -34,6 +35,66 @@ struct ConstructionPlane {
 /// it runs along the plane, or the plane lies behind it.
 [[nodiscard]] std::optional<Point3> intersect(const Ray& ray,
                                               const ConstructionPlane& plane) noexcept;
+
+/// The spacing a click on a construction plane rounds to ("Grid Snap"):
+/// one of four, never a free length.
+enum class GridStep : std::uint8_t {
+    Tenth,    ///< 0.1 mm.
+    Quarter,  ///< 0.25 mm.
+    Half,     ///< 0.5 mm.
+    One,      ///< 1 mm.
+};
+
+/// Every step, from the finest.
+inline constexpr std::array<GridStep, 4> kGridSteps{GridStep::Tenth, GridStep::Quarter,
+                                                    GridStep::Half, GridStep::One};
+
+/// `step`'s length, in millimetres.
+[[nodiscard]] double grid_step_length(GridStep step) noexcept;
+
+/// `p` with its two coordinates along `plane` (from its origin, along its
+/// x axis and along the axis square to it and to the normal) each rounded
+/// to the nearest multiple of `step`; its distance off the plane is kept.
+/// A coordinate halfway between two multiples goes to the one farther from
+/// the origin.
+[[nodiscard]] Point3 snap_to_grid(const Point3& p, const ConstructionPlane& plane,
+                                  GridStep step) noexcept;
+
+/// The point nearest `to` on whichever of the two lines through `from`
+/// along `plane`'s axes runs nearer `to` ("Ortho"): a move from `from`
+/// kept horizontal or vertical in the plane. When both are as near, the
+/// line along the x axis.
+[[nodiscard]] Point3 ortho(const Point3& from, const Point3& to,
+                           const ConstructionPlane& plane) noexcept;
+
+/// The construction grid: a square `2 × kGridHalfSize` mm on a side,
+/// centred on the plane's origin, with a line every `kGridMinorSpacing` mm
+/// each way, every `kGridMajorEvery`th of them a major line, and the two
+/// through the origin the plane's axes.
+inline constexpr double kGridHalfSize = 100.0;
+inline constexpr double kGridMinorSpacing = 1.0;
+inline constexpr int kGridMajorEvery = 10;
+
+/// What a grid line is, which says how it is drawn.
+enum class GridLineKind : std::uint8_t {
+    Minor,  ///< Every millimetre.
+    Major,  ///< Every ten millimetres.
+    XAxis,  ///< Through the origin along the plane's x axis.
+    YAxis,  ///< Through the origin along the plane's other axis.
+};
+
+/// One line of the grid, from edge to edge of its square.
+struct GridLine {
+    Point3 from;
+    Point3 to;
+    GridLineKind kind;
+};
+
+/// The lines of the grid on `plane`, grouped by kind in `GridLineKind`
+/// order: every minor line, then every major line, then the x axis and
+/// the y axis, one line each. Of the 201 lines each way, 180 are minor,
+/// 20 major and one an axis.
+[[nodiscard]] std::vector<GridLine> grid_lines(const ConstructionPlane& plane);
 
 /// What a snap is to (object snaps, "Osnap").
 enum class SnapKind : std::uint8_t {

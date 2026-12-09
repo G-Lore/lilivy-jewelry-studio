@@ -3,7 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -201,6 +203,161 @@ TEST(FindSnap, WhatIsOutsideTheViewIsLeftOut) {
     const auto snap = find_snap(shown, query_at(198.0F, 100.0F));
     ASSERT_TRUE(snap.has_value());
     EXPECT_EQ(snap->kind, SnapKind::End);
+}
+
+void expect_point(const Point3& actual, const Point3& expected) {
+    EXPECT_NEAR(actual.x, expected.x, kTolerance);
+    EXPECT_NEAR(actual.y, expected.y, kTolerance);
+    EXPECT_NEAR(actual.z, expected.z, kTolerance);
+}
+
+TEST(GridStep, LengthsAreTheFourSteps) {
+    EXPECT_DOUBLE_EQ(grid_step_length(GridStep::Tenth), 0.1);
+    EXPECT_DOUBLE_EQ(grid_step_length(GridStep::Quarter), 0.25);
+    EXPECT_DOUBLE_EQ(grid_step_length(GridStep::Half), 0.5);
+    EXPECT_DOUBLE_EQ(grid_step_length(GridStep::One), 1.0);
+}
+
+// The same point in plane coordinates, (3.2, 1.7), rounds to (3.0, 1.5) in
+// every view: along the plane's x axis and the axis square to it.
+TEST(SnapToGrid, RoundsInEachViewsPlane) {
+    struct Case {
+        StandardView view;
+        Point3 given;
+        Point3 expected;
+    };
+    const std::array cases{
+        Case{StandardView::Top, {3.2, 1.7, 0.0}, {3.0, 1.5, 0.0}},
+        Case{StandardView::Perspective, {3.2, 1.7, 0.0}, {3.0, 1.5, 0.0}},
+        Case{StandardView::Front, {3.2, 0.0, 1.7}, {3.0, 0.0, 1.5}},
+        Case{StandardView::Right, {0.0, 3.2, 1.7}, {0.0, 3.0, 1.5}},
+    };
+    for (const Case& test : cases) {
+        expect_point(snap_to_grid(test.given, plane_for(test.view), GridStep::Half), test.expected);
+    }
+}
+
+TEST(SnapToGrid, EachStepRoundsToItsOwnMultiple) {
+    const ConstructionPlane top = plane_for(StandardView::Top);
+    const Point3 given{.x = 0.37, .y = 0.0, .z = 0.0};
+    EXPECT_NEAR(snap_to_grid(given, top, GridStep::Tenth).x, 0.4, kTolerance);
+    EXPECT_NEAR(snap_to_grid(given, top, GridStep::Quarter).x, 0.25, kTolerance);
+    EXPECT_NEAR(snap_to_grid(given, top, GridStep::Half).x, 0.5, kTolerance);
+    EXPECT_NEAR(snap_to_grid(given, top, GridStep::One).x, 0.0, kTolerance);
+}
+
+TEST(SnapToGrid, NegativeCoordinatesRoundToTheNearest) {
+    expect_point(snap_to_grid({-3.2, -1.7, 0.0}, plane_for(StandardView::Top), GridStep::Half),
+                 {-3.0, -1.5, 0.0});
+}
+
+// Halfway between two lines goes away from the origin, either side; a
+// point on a line stays.
+TEST(SnapToGrid, HalfwayGoesAwayFromTheOrigin) {
+    const ConstructionPlane top = plane_for(StandardView::Top);
+    expect_point(snap_to_grid({0.25, -0.25, 0.0}, top, GridStep::Half), {0.5, -0.5, 0.0});
+    expect_point(snap_to_grid({0.75, -0.75, 0.0}, top, GridStep::Half), {1.0, -1.0, 0.0});
+    expect_point(snap_to_grid({1.5, -2.0, 0.0}, top, GridStep::Half), {1.5, -2.0, 0.0});
+}
+
+// A decimal halfway that binary cannot hold (0.15 / 0.1 is
+// 1.4999999999999998) is still halfway.
+TEST(SnapToGrid, DecimalHalfwayGoesAwayFromTheOrigin) {
+    const ConstructionPlane top = plane_for(StandardView::Top);
+    expect_point(snap_to_grid({0.15, -0.15, 0.0}, top, GridStep::Tenth), {0.2, -0.2, 0.0});
+    expect_point(snap_to_grid({0.35, -0.35, 0.0}, top, GridStep::Tenth), {0.4, -0.4, 0.0});
+}
+
+TEST(SnapToGrid, KeepsTheDistanceOffThePlane) {
+    expect_point(snap_to_grid({3.2, 1.7, 2.3}, plane_for(StandardView::Top), GridStep::Half),
+                 {3.0, 1.5, 2.3});
+}
+
+// The axes need not be of unit length, and the plane need not pass
+// through the world origin: the grid starts at the plane's own.
+TEST(SnapToGrid, CountsFromThePlanesOriginAlongItsAxes) {
+    const ConstructionPlane plane{.origin = {.x = 0.1, .y = 0.2, .z = 0.0},
+                                  .normal = {.x = 0.0, .y = 0.0, .z = 2.0},
+                                  .x_axis = {.x = 3.0, .y = 0.0, .z = 0.0}};
+    expect_point(snap_to_grid({1.3, 0.9, 0.0}, plane, GridStep::One), {1.1, 1.2, 0.0});
+}
+
+TEST(Ortho, KeepsTheMoveAlongTheNearerAxis) {
+    const ConstructionPlane top = plane_for(StandardView::Top);
+    const Point3 from{.x = 1.0, .y = 1.0, .z = 0.0};
+    expect_point(ortho(from, {4.0, 2.0, 0.0}, top), {4.0, 1.0, 0.0});
+    expect_point(ortho(from, {2.0, 5.0, 0.0}, top), {1.0, 5.0, 0.0});
+    expect_point(ortho(from, {-3.0, 0.0, 0.0}, top), {-3.0, 1.0, 0.0});
+}
+
+TEST(Ortho, WorksInTheViewsOwnPlane) {
+    // Front: the plane's axes are +X and +Z.
+    expect_point(ortho({0.0, 0.0, 0.0}, {1.0, 0.0, 3.0}, plane_for(StandardView::Front)),
+                 {0.0, 0.0, 3.0});
+    // Right: +Y and +Z.
+    expect_point(ortho({0.0, 0.0, 0.0}, {0.0, 4.0, 1.0}, plane_for(StandardView::Right)),
+                 {0.0, 4.0, 0.0});
+}
+
+TEST(Ortho, TieGoesAlongXAndNoMoveStaysPut) {
+    const ConstructionPlane top = plane_for(StandardView::Top);
+    const Point3 from{.x = 1.0, .y = 1.0, .z = 0.0};
+    expect_point(ortho(from, {3.0, 3.0, 0.0}, top), {3.0, 1.0, 0.0});
+    expect_point(ortho(from, from, top), from);
+}
+
+TEST(GridLines, CountsEachKindInOrder) {
+    const std::vector<GridLine> lines = grid_lines(plane_for(StandardView::Top));
+    ASSERT_EQ(lines.size(), 402U);
+    const auto count = [&lines](GridLineKind kind) {
+        return std::ranges::count(lines, kind, &GridLine::kind);
+    };
+    EXPECT_EQ(count(GridLineKind::Minor), 360);
+    EXPECT_EQ(count(GridLineKind::Major), 40);
+    EXPECT_EQ(count(GridLineKind::XAxis), 1);
+    EXPECT_EQ(count(GridLineKind::YAxis), 1);
+    EXPECT_TRUE(std::ranges::is_sorted(lines, {}, &GridLine::kind));
+}
+
+// Every line crosses the 200 mm square edge to edge; a major line lies on
+// a multiple of 10 mm, a minor line on no multiple of 10 mm.
+TEST(GridLines, SpanTheSquareOnTheirSpacing) {
+    for (const GridLine& line : grid_lines(plane_for(StandardView::Top))) {
+        EXPECT_NEAR(line.from.z, 0.0, kTolerance);
+        EXPECT_NEAR(line.to.z, 0.0, kTolerance);
+        const bool along_x = std::abs(line.from.y - line.to.y) < kTolerance;
+        const double run = along_x ? line.to.x - line.from.x : line.to.y - line.from.y;
+        EXPECT_NEAR(run, 2.0 * kGridHalfSize, kTolerance);
+        const double place = along_x ? line.from.y : line.from.x;
+        const double tens = std::remainder(place, 10.0);
+        switch (line.kind) {
+            case GridLineKind::Minor:
+                EXPECT_GT(std::abs(tens), 0.5);
+                break;
+            case GridLineKind::Major:
+                EXPECT_NEAR(tens, 0.0, kTolerance);
+                EXPECT_GT(std::abs(place), 5.0);
+                break;
+            case GridLineKind::XAxis:
+            case GridLineKind::YAxis:
+                EXPECT_NEAR(place, 0.0, kTolerance);
+                break;
+        }
+    }
+}
+
+// The axes are the plane's own: in Front, x along +X and y along +Z.
+TEST(GridLines, AxesFollowThePlane) {
+    const std::vector<GridLine> lines = grid_lines(plane_for(StandardView::Front));
+    ASSERT_GE(lines.size(), 2U);
+    const GridLine& x_axis = lines.at(lines.size() - 2);
+    const GridLine& y_axis = lines.back();
+    ASSERT_EQ(x_axis.kind, GridLineKind::XAxis);
+    ASSERT_EQ(y_axis.kind, GridLineKind::YAxis);
+    expect_point(x_axis.from, {-kGridHalfSize, 0.0, 0.0});
+    expect_point(x_axis.to, {kGridHalfSize, 0.0, 0.0});
+    expect_point(y_axis.from, {0.0, 0.0, -kGridHalfSize});
+    expect_point(y_axis.to, {0.0, 0.0, kGridHalfSize});
 }
 
 }  // namespace

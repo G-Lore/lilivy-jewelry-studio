@@ -32,6 +32,66 @@ double dot(const Vector3& lhs, const Vector3& rhs) noexcept {
     return (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
 }
 
+Vector3 cross(const Vector3& lhs, const Vector3& rhs) noexcept {
+    return {.x = (lhs.y * rhs.z) - (lhs.z * rhs.y),
+            .y = (lhs.z * rhs.x) - (lhs.x * rhs.z),
+            .z = (lhs.x * rhs.y) - (lhs.y * rhs.x)};
+}
+
+/// `vector` scaled to unit length; a zero vector stays zero.
+Vector3 unit(const Vector3& vector) noexcept {
+    const double norm = std::sqrt(dot(vector, vector));
+    if (!(norm > 0.0)) {
+        return {.x = 0.0, .y = 0.0, .z = 0.0};
+    }
+    return {.x = vector.x / norm, .y = vector.y / norm, .z = vector.z / norm};
+}
+
+Vector3 between(const Point3& from, const Point3& to) noexcept {
+    return {.x = to.x - from.x, .y = to.y - from.y, .z = to.z - from.z};
+}
+
+Point3 offset(const Point3& point, const Vector3& along, double distance) noexcept {
+    return {.x = point.x + (along.x * distance),
+            .y = point.y + (along.y * distance),
+            .z = point.z + (along.z * distance)};
+}
+
+/// A construction plane's axes, each of unit length: `x` and `y` in the
+/// plane, `y` square to `x` (the normal crossed with it), and the normal.
+struct Frame {
+    Vector3 x;
+    Vector3 y;
+    Vector3 normal;
+};
+
+Frame frame_of(const ConstructionPlane& plane) noexcept {
+    return {.x = unit(plane.x_axis),
+            .y = unit(cross(plane.normal, plane.x_axis)),
+            .normal = unit(plane.normal)};
+}
+
+/// How far below a half, in steps, still counts as the half: 0.15 / 0.1
+/// is 1.4999999999999998 in binary, and is meant as halfway.
+constexpr double kHalfwaySlack = 1e-9;
+
+/// `coordinate` rounded to the nearest multiple of `spacing`, halfway
+/// (within `kHalfwaySlack` of a step) away from zero.
+double round_to(double coordinate, double spacing) noexcept {
+    const double steps = coordinate / spacing;
+    return std::round(steps + std::copysign(kHalfwaySlack, steps)) * spacing;
+}
+
+/// How many grid lines lie on either side of an axis, each way.
+constexpr int kGridLinesEachSide = 100;
+static_assert(kGridLinesEachSide * kGridMinorSpacing == kGridHalfSize);
+
+/// The kind of a grid line `index` lines from an axis, either side, other
+/// than the axis itself.
+GridLineKind grid_kind(int index) noexcept {
+    return index % kGridMajorEvery == 0 ? GridLineKind::Major : GridLineKind::Minor;
+}
+
 /// The kinds in the order they win a tie.
 constexpr std::array<SnapKind, kSnapKindCount> kPriority{SnapKind::End,    SnapKind::Point,
                                                          SnapKind::Centre, SnapKind::Quad,
@@ -165,6 +225,76 @@ std::optional<Point3> intersect(const Ray& ray, const ConstructionPlane& plane) 
     return Point3{.x = static_cast<double>(ray.origin.x) + (along * direction.x),
                   .y = static_cast<double>(ray.origin.y) + (along * direction.y),
                   .z = static_cast<double>(ray.origin.z) + (along * direction.z)};
+}
+
+double grid_step_length(GridStep step) noexcept {
+    constexpr double kTenth = 0.1;
+    constexpr double kQuarter = 0.25;
+    constexpr double kHalf = 0.5;
+    constexpr double kOne = 1.0;
+    switch (step) {
+        case GridStep::Tenth:
+            return kTenth;
+        case GridStep::Quarter:
+            return kQuarter;
+        case GridStep::Half:
+            return kHalf;
+        case GridStep::One:
+            return kOne;
+    }
+    std::unreachable();
+}
+
+Point3 snap_to_grid(const Point3& p, const ConstructionPlane& plane, GridStep step) noexcept {
+    const Frame frame = frame_of(plane);
+    const Vector3 from_origin = between(plane.origin, p);
+    const double spacing = grid_step_length(step);
+    const double along_x = round_to(dot(from_origin, frame.x), spacing);
+    const double along_y = round_to(dot(from_origin, frame.y), spacing);
+    const double off_plane = dot(from_origin, frame.normal);
+    return offset(offset(offset(plane.origin, frame.x, along_x), frame.y, along_y), frame.normal,
+                  off_plane);
+}
+
+Point3 ortho(const Point3& from, const Point3& to, const ConstructionPlane& plane) noexcept {
+    const Frame frame = frame_of(plane);
+    const Vector3 move = between(from, to);
+    const double along_x = dot(move, frame.x);
+    const double along_y = dot(move, frame.y);
+    // In the plane, the line along x is |along_y| from `to` and the line
+    // along y |along_x|: the nearer is the one the move runs more along.
+    if (std::abs(along_x) >= std::abs(along_y)) {
+        return offset(from, frame.x, along_x);
+    }
+    return offset(from, frame.y, along_y);
+}
+
+std::vector<GridLine> grid_lines(const ConstructionPlane& plane) {
+    const Frame frame = frame_of(plane);
+    constexpr std::size_t kLinesEachWay = (2 * kGridLinesEachSide) + 1;
+    std::vector<GridLine> lines;
+    lines.reserve(2 * kLinesEachWay);
+    // The line `index` lines from the origin along `across`, running along
+    // `along` from edge to edge of the square.
+    const auto line = [&plane](const Vector3& along, const Vector3& across, int index,
+                               GridLineKind kind) {
+        const Point3 middle =
+            offset(plane.origin, across, static_cast<double>(index) * kGridMinorSpacing);
+        return GridLine{.from = offset(middle, along, -kGridHalfSize),
+                        .to = offset(middle, along, kGridHalfSize),
+                        .kind = kind};
+    };
+    for (const GridLineKind kind : {GridLineKind::Minor, GridLineKind::Major}) {
+        for (int index = -kGridLinesEachSide; index <= kGridLinesEachSide; ++index) {
+            if (index != 0 && grid_kind(index) == kind) {
+                lines.push_back(line(frame.x, frame.y, index, kind));
+                lines.push_back(line(frame.y, frame.x, index, kind));
+            }
+        }
+    }
+    lines.push_back(line(frame.x, frame.y, 0, GridLineKind::XAxis));
+    lines.push_back(line(frame.y, frame.x, 0, GridLineKind::YAxis));
+    return lines;
 }
 
 std::optional<Snap> find_snap(std::span<const SnapSource> sources, const SnapQuery& query) {
