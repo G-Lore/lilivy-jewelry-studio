@@ -59,7 +59,8 @@ struct SceneItem {
 /// A view of the scene, drawn with OpenGL 4.5 core (ADR012): each item's
 /// triangles flat-shaded in its colour, and its edges as dark lines over
 /// them; an item with no triangles, a curve, has its edges drawn in its
-/// colour instead. A flat button in the corner (object name `view_title`)
+/// colour instead, all of it over the construction grid when that is shown
+/// (`set_construction_grid`). A flat button in the corner (object name `view_title`)
 /// names the view and opens its menu: Maximise, checked while the view
 /// fills the grid, Zoom Extents and Reset Camera for this view alone, then
 /// any action added with `add_title_action`. A press on the button is
@@ -200,6 +201,26 @@ public:
         return previewed_.contains(id);
     }
 
+    /// Draws the construction grid on the view's construction plane
+    /// (`core::grid_lines` on `core::plane_for`), or not: under everything
+    /// else, never hiding what is behind it, however far the plane lies
+    /// from what the clip planes hold, its minor lines left out while
+    /// a millimetre is under `kMinorGridPixels` pixels at the camera's
+    /// target. The grid is no part of the scene: `zoom_extents` leaves it
+    /// out. Off until set.
+    void set_construction_grid(bool shown);
+
+    /// Whether the construction grid is drawn.
+    [[nodiscard]] bool construction_grid() const noexcept { return construction_grid_; }
+
+    /// Below this many pixels to a millimetre, the grid's minor lines are
+    /// left out: they would merge into a wash.
+    static constexpr float kMinorGridPixels = 4.0F;
+
+    /// Whether the grid's minor lines are drawn at the current zoom and
+    /// size, when the grid is.
+    [[nodiscard]] bool minor_grid_shown() const noexcept;
+
     /// Fits the camera to the whole scene, at the next paint or click,
     /// when the view's size is known. An empty scene keeps the camera where
     /// it is.
@@ -328,6 +349,11 @@ private:
     [[nodiscard]] PickRequest pick_request(QPointF position) noexcept;
     /// Draws the gumball over everything; needs the context current.
     void paint_gumball(QOpenGLFunctions_4_5_Core& gl, const core::Mat4& view);
+    /// Makes the grid's OpenGL objects; needs the context current.
+    void upload_grid(QOpenGLFunctions_4_5_Core& gl);
+    /// Draws the grid, if shown, under everything to come; needs the
+    /// context current and the edge program's matrices set.
+    void paint_grid(QOpenGLFunctions_4_5_Core& gl);
     /// Highlights the handle under the cursor at `request`, if any.
     void hover_handle(const PickRequest& request);
     /// Begins a drag of the gumball handle a left press `event` is on, and
@@ -372,6 +398,13 @@ private:
     /// are uploaded again at every paint.
     GLuint gumball_array_ = 0;
     GLuint gumball_buffer_ = 0;
+    /// The construction grid: whether it is drawn, and its OpenGL objects,
+    /// made with the programs. Its points, two per line, are grouped by
+    /// kind (`core::GridLineKind` order); `grid_points_` counts each kind's.
+    bool construction_grid_ = false;
+    GLuint grid_array_ = 0;
+    GLuint grid_buffer_ = 0;
+    std::array<GLsizei, 4> grid_points_{};
 
     /// The context's OpenGL 4.5 functions, made with each context and let go
     /// with it: Qt counts references to a context's function tables, so one

@@ -13,11 +13,14 @@
 #include <QPoint>
 #include <QPointF>
 #include <QSignalSpy>
+#include <QString>
 #include <QSurfaceFormat>
 #include <QTest>
 #include <QToolButton>
+#include <QWheelEvent>
 #include <QWidget>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -398,6 +401,109 @@ private Q_SLOTS:
         grid.set_overlay({});
         QCOMPARE(front.overlay_lines(), 0U);
         QVERIFY(!centre_picked());
+    }
+
+    // The construction grid is drawn when shown: the Top view, looking at
+    // the origin, has its axes crossing at its centre, which is the clear
+    // colour without the grid. It is no part of the scene: a fit to a unit
+    // cube is the same fit with the grid as without, close to the cube,
+    // though the grid is 200 mm across.
+    void construction_grid_is_drawn_and_left_out_of_a_fit() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& top = grid.viewport(StandardView::Top);
+        static_cast<void>(top.grabFramebuffer());
+        if (!top.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        QVERIFY(!top.construction_grid());
+        QCOMPARE(sample(top).centre, qcolour(Token::ViewBackground));
+        grid.set_construction_grid(true);
+        QVERIFY(top.construction_grid());
+        QVERIFY(sample(top).centre != qcolour(Token::ViewBackground));
+
+        const Cube cube;
+        const std::array scene{cube.item(0, 0, QColor(Qt::yellow))};
+        grid.set_scene(scene);
+        grid.zoom_extents();
+        static_cast<void>(top.grabFramebuffer());
+        const float with_grid = top.camera().distance();
+        grid.set_construction_grid(false);
+        top.reset_camera();
+        top.zoom_extents();
+        static_cast<void>(top.grabFramebuffer());
+        QCOMPARE(top.camera().distance(), with_grid);
+        QVERIFY2(with_grid < 10.0F, qPrintable(QString::number(static_cast<double>(with_grid))));
+    }
+
+    // The grid is drawn however far its plane is from the scene: a unit cube
+    // 50 mm above the Top view's plane, fitted, has the clip planes a few
+    // millimetres around it, and the grid still shows around the cube.
+    void construction_grid_is_drawn_far_from_the_scene() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& top = grid.viewport(StandardView::Top);
+        static_cast<void>(top.grabFramebuffer());
+        if (!top.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        Cube raised;
+        for (core::Point3& point : raised.mesh.positions) {
+            point.z += 50.0;
+        }
+        for (core::Polyline& edge : raised.edges.edges) {
+            for (core::Point3& point : edge.points) {
+                point.z += 50.0;
+            }
+        }
+        const std::array scene{raised.item(0, 0, QColor(Qt::yellow))};
+        grid.set_scene(scene);
+        grid.set_construction_grid(true);
+        grid.zoom_extents();
+        // Whether any pixel is one of the grid's colours, which neither the
+        // yellow faces, the dark edges nor the background is.
+        const QImage image = top.grabFramebuffer();
+        const std::array grid_colours{qcolour(Token::ViewGridMinor), qcolour(Token::ViewGridMajor),
+                                      qcolour(Token::ViewAxisX), qcolour(Token::ViewAxisY)};
+        bool found = false;
+        for (int y = 0; y < image.height() && !found; ++y) {
+            for (int x = 0; x < image.width() && !found; ++x) {
+                found = std::ranges::contains(grid_colours, image.pixelColor(x, y));
+            }
+        }
+        QVERIFY2(found, qPrintable(QString::number(static_cast<double>(top.camera().distance()))));
+    }
+
+    // The grid's minor lines are drawn while a millimetre is at least four
+    // pixels, and left out once the camera zooms out past that.
+    void minor_grid_lines_go_when_zoomed_out() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& top = grid.viewport(StandardView::Top);
+        // From 100 mm, the view's height shows about 54 mm: over four
+        // pixels to a millimetre in a view this size.
+        QVERIFY2(top.minor_grid_shown(), qPrintable(QString::number(top.height())));
+        const QPointF centre(top.width() / 2.0, top.height() / 2.0);
+        // Five wheel steps away: 1.2⁵ ≈ 2.5 times as far.
+        QWheelEvent away(centre, top.mapToGlobal(centre), QPoint(), QPoint(0, -5 * 120),
+                         Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&top, &away);
+        QVERIFY2(!top.minor_grid_shown(),
+                 qPrintable(QString::number(static_cast<double>(top.camera().distance()))));
     }
 
     // Double-clicking a view hides the other three; double-clicking it again
