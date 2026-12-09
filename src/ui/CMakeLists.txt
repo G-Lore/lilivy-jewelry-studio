@@ -20,6 +20,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/quick_commands_panel.hpp
     include/lilivy/ui/ribbon.hpp
     include/lilivy/ui/selection.hpp
+    include/lilivy/ui/view_area.hpp
     include/lilivy/ui/theme.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
@@ -38,6 +39,7 @@ add_library(lilivy_ui STATIC
     src/ribbon.cpp
     src/main_window.cpp
     src/selection.cpp
+    src/view_area.cpp
     src/theme.cpp
     src/viewport.cpp
     src/viewport_grid.cpp)

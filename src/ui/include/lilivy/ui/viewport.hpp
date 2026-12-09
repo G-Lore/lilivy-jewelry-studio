@@ -50,6 +50,9 @@ struct SceneItem {
     QColor colour;
 };
 
+/// The name of `view` for a person: "Top", "Perspective", translated.
+[[nodiscard]] QString view_title(core::StandardView view);
+
 /// A view of the scene, drawn with OpenGL 4.5 core (ADR012): each item's
 /// triangles flat-shaded in its colour, and its edges as dark lines over
 /// them; an item with no triangles, a curve, has its edges drawn in its
