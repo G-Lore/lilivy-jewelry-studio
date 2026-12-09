@@ -166,7 +166,10 @@ them: an object of the document, on a layer, added through the undo stack.
   or with the widget. It draws the objects `set_highlighted` names in the
   highlight colour, without reading or uploading anything again. Over
   everything it draws the lines `set_overlay` gives it, in a colour of
-  their own: what a running command has picked. A move with no button held
+  their own: what a running command has picked. Under everything, when
+  shown, it draws the construction grid on its view's plane
+  (`core::grid_lines`), which writes no depth, so it hides nothing, and is
+  no part of the scene a fit takes in. A move with no button held
   emits `hovered`, in the terms of a click, and `set_marker` puts a small
   square and a word on a model point: where a click would put a point, and
   what it would snap to.

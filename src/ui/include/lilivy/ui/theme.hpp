@@ -42,10 +42,10 @@ enum class Token : std::uint8_t {
     ViewHighlight,   ///< Selected objects.
     ViewPicked,      ///< The overlay: picked edges, point runs.
     ViewSnap,        ///< The snap marker and its label.
-    ViewGridMinor,   ///< 1 mm grid lines. Reserved for the grid to come.
-    ViewGridMajor,   ///< 10 mm grid lines. Reserved, as ViewGridMinor.
-    ViewAxisX,       ///< The grid's x axis. Reserved, as ViewGridMinor.
-    ViewAxisY,       ///< The grid's y axis. Reserved, as ViewGridMinor.
+    ViewGridMinor,   ///< 1 mm grid lines.
+    ViewGridMajor,   ///< 10 mm grid lines.
+    ViewAxisX,       ///< The grid's x axis.
+    ViewAxisY,       ///< The grid's y axis.
 };
 
 /// Every token, in declaration order: for whatever walks the table.

@@ -72,6 +72,10 @@ public:
     /// Fits every view to the scene (`Viewport::zoom_extents`).
     void zoom_extents();
 
+    /// Draws the construction grid in every view, or in none
+    /// (`Viewport::set_construction_grid`).
+    void set_construction_grid(bool shown);
+
     /// The view of `view`, a child of the grid.
     [[nodiscard]] Viewport& viewport(core::StandardView view) const;
 

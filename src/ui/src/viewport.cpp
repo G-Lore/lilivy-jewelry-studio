@@ -30,6 +30,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,7 @@
 #include "lilivy/core/gumball.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/snap.hpp"
 #include "lilivy/core/vec.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -531,6 +533,20 @@ void Viewport::hover_handle(const PickRequest& request) {
     }
 }
 
+void Viewport::set_construction_grid(bool shown) {
+    if (shown != construction_grid_) {
+        construction_grid_ = shown;
+        update();
+    }
+}
+
+bool Viewport::minor_grid_shown() const noexcept {
+    // Half the millimetres the view's height shows at the target, in both
+    // projections (`core::Camera`).
+    const float half_height = camera_.distance() * std::tan(core::Camera::kFieldOfView / 2);
+    return static_cast<float>(height()) >= kMinorGridPixels * 2 * half_height;
+}
+
 void Viewport::zoom_extents() {
     set_marker(std::nullopt, {});  // The fit moves what it marks.
     fit_pending_ = true;
@@ -613,6 +629,7 @@ void Viewport::initializeGL() {
             gl.glVertexArrayAttribFormat(gumball_array_, kPositionAttribute, 3, GL_FLOAT, GL_FALSE,
                                          0);
             gl.glVertexArrayAttribBinding(gumball_array_, kPositionAttribute, kPositionBinding);
+            upload_grid(gl);
         } else {
             title = tr("%1 (the shaders failed; see the log)").arg(title);
         }
@@ -670,6 +687,8 @@ void Viewport::paintGL() {
         gl.glProgramUniformMatrix4fv(program, kProjectionLocation, 1, GL_FALSE,
                                      projection.elements().data());
     }
+
+    paint_grid(gl);
 
     // The faces, pushed back a little so that their borders, drawn at the
     // same depth after them, win the depth test.
@@ -807,6 +826,59 @@ void Viewport::paint_gumball(QOpenGLFunctions_4_5_Core& gl, const core::Mat4& vi
 }
 
 // Needs the context current.
+void Viewport::upload_grid(QOpenGLFunctions_4_5_Core& gl) {
+    const std::vector<core::GridLine> lines = core::grid_lines(core::plane_for(view_));
+    std::vector<float> positions;
+    constexpr std::size_t kFloatsPerLine = 6;  // Two points, x, y, z each.
+    positions.reserve(lines.size() * kFloatsPerLine);
+    grid_points_ = {};
+    // grid_lines groups the lines by kind, as the counts take them.
+    for (const core::GridLine& line : lines) {
+        append(positions, line.from);
+        append(positions, line.to);
+        grid_points_.at(std::to_underlying(line.kind)) += 2;
+    }
+    gl.glCreateVertexArrays(1, &grid_array_);
+    gl.glCreateBuffers(1, &grid_buffer_);
+    gl.glNamedBufferData(grid_buffer_, byte_size(positions), positions.data(), GL_STATIC_DRAW);
+    gl.glVertexArrayVertexBuffer(grid_array_, kPositionBinding, grid_buffer_, 0, 3 * sizeof(float));
+    gl.glEnableVertexArrayAttrib(grid_array_, kPositionAttribute);
+    gl.glVertexArrayAttribFormat(grid_array_, kPositionAttribute, 3, GL_FLOAT, GL_FALSE, 0);
+    gl.glVertexArrayAttribBinding(grid_array_, kPositionAttribute, kPositionBinding);
+}
+
+// Needs the context current, and the edge program's matrices set.
+void Viewport::paint_grid(QOpenGLFunctions_4_5_Core& gl) {
+    if (!construction_grid_ || grid_array_ == 0) {
+        return;
+    }
+    // In core::GridLineKind order, as grid_points_ counts them.
+    constexpr std::array kColours{Token::ViewGridMinor, Token::ViewGridMajor, Token::ViewAxisX,
+                                  Token::ViewAxisY};
+    static_assert(kColours.size() == std::tuple_size_v<decltype(grid_points_)>);
+    const bool minor = minor_grid_shown();
+    // Under everything drawn after it, whatever its depth: it writes none.
+    // The clip planes hold the scene, not the grid, which lies in a fixed
+    // plane: clamped, the grid is drawn however far it is from the target.
+    gl.glDepthMask(GL_FALSE);
+    gl.glEnable(GL_DEPTH_CLAMP);
+    gl.glUseProgram(edge_program_);
+    gl.glBindVertexArray(grid_array_);
+    GLint first = 0;
+    for (std::size_t kind = 0; kind < kColours.size(); ++kind) {
+        const GLsizei count = grid_points_.at(kind);
+        if (kind != std::to_underlying(core::GridLineKind::Minor) || minor) {
+            gl.glProgramUniform3fv(edge_program_, kColourLocation, 1,
+                                   gl_colour(kColours.at(kind)).data());
+            gl.glDrawArrays(GL_LINES, first, count);
+        }
+        first += count;
+    }
+    gl.glDisable(GL_DEPTH_CLAMP);
+    gl.glDepthMask(GL_TRUE);
+}
+
+// Needs the context current.
 void Viewport::upload_missing(QOpenGLFunctions_4_5_Core& gl) {
     for (auto& [id, item] : items_) {
         if (!item.uploaded) {
@@ -872,6 +944,10 @@ void Viewport::release_gl() {
     gl.glDeleteBuffers(1, &gumball_buffer_);
     gumball_array_ = 0;
     gumball_buffer_ = 0;
+    gl.glDeleteVertexArrays(1, &grid_array_);
+    gl.glDeleteBuffers(1, &grid_buffer_);
+    grid_array_ = 0;
+    grid_buffer_ = 0;
     gl_.reset();
     doneCurrent();
 }

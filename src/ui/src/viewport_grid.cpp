@@ -169,6 +169,12 @@ void ViewportGrid::set_maximised(std::optional<StandardView> view) {
     Q_EMIT this->maximised_changed();
 }
 
+void ViewportGrid::set_construction_grid(bool shown) {
+    for (Viewport* view : viewports_) {
+        view->set_construction_grid(shown);
+    }
+}
+
 void ViewportGrid::add_title_action(QAction& action) {
     for (Viewport* view : viewports_) {
         view->add_title_action(action);
