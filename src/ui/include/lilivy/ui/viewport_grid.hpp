@@ -76,10 +76,18 @@ public:
         return maximised_;
     }
 
-    /// Maximises `view`, or restores the grid if `view` is the one maximised.
+    /// Makes `view` fill the grid, hiding the other three, or with no view
+    /// shows all four. Emits `maximised_changed` if that changed anything.
+    void set_maximised(std::optional<core::StandardView> view);
+
+    /// Maximises `view`, or restores the grid if `view` is the one maximised
+    /// (`set_maximised`).
     void toggle_maximised(core::StandardView view);
 
 Q_SIGNALS:
+    /// The view filling the grid changed (`maximised`), by whatever means.
+    void maximised_changed();
+
     /// A click in any of the views (`Viewport::clicked`).
     void clicked(const lilivy::ui::PickRequest& request, Qt::KeyboardModifiers modifiers);
 

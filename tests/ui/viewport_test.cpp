@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
+#include <QSignalSpy>
 #include <QSurfaceFormat>
 #include <QTest>
 #include <QWidget>
@@ -421,6 +422,26 @@ private Q_SLOTS:
         }
         QTRY_VERIFY(front.width() < grid.width());
         QTRY_VERIFY(front.height() < grid.height());
+    }
+
+    // set_maximised shows the one view, or all four, and says so once per
+    // change; asking for the state the grid is in says nothing.
+    void set_maximised_signals_each_change() {
+        ViewportGrid grid;
+        const QSignalSpy changed(&grid, &ViewportGrid::maximised_changed);
+        grid.set_maximised(StandardView::Right);
+        QCOMPARE(grid.maximised(), StandardView::Right);
+        QVERIFY(grid.viewport(StandardView::Top).isHidden());
+        QVERIFY(!grid.viewport(StandardView::Right).isHidden());
+        QCOMPARE(changed.count(), 1);
+        grid.set_maximised(StandardView::Right);
+        QCOMPARE(changed.count(), 1);
+        grid.toggle_maximised(StandardView::Right);
+        QCOMPARE(grid.maximised(), std::nullopt);
+        QVERIFY(!grid.viewport(StandardView::Top).isHidden());
+        QCOMPARE(changed.count(), 2);
+        grid.set_maximised(std::nullopt);
+        QCOMPARE(changed.count(), 2);
     }
 
     // A view moved into another window gets a new context: it builds its
