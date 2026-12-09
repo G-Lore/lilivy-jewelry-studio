@@ -26,9 +26,12 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/selection.hpp"
 
+class QAction;
 class QEvent;
 class QLabel;
+class QMenu;
 class QMouseEvent;
+class QToolButton;
 class QWheelEvent;
 
 namespace lilivy::ui {
@@ -56,7 +59,11 @@ struct SceneItem {
 /// A view of the scene, drawn with OpenGL 4.5 core (ADR012): each item's
 /// triangles flat-shaded in its colour, and its edges as dark lines over
 /// them; an item with no triangles, a curve, has its edges drawn in its
-/// colour instead. A label in the corner names the view.
+/// colour instead. A flat button in the corner (object name `view_title`)
+/// names the view and opens its menu: Maximise, checked while the view
+/// fills the grid, Zoom Extents and Reset Camera for this view alone, then
+/// any action added with `add_title_action`. A press on the button is
+/// never a click in the scene.
 ///
 /// The mouse moves the camera. In the perspective view the middle button
 /// orbits, and Shift with it pans; in the orthographic views the middle
@@ -198,17 +205,37 @@ public:
     /// it is.
     void zoom_extents();
 
+    /// Puts the camera back where it starts (`core::Camera::standard`), its
+    /// clip planes holding the scene.
+    void reset_camera();
+
+    /// Checks the title menu's Maximise, or not: whether the view fills
+    /// the grid. Emits nothing.
+    void show_maximised(bool maximised);
+
+    /// Adds `action` to the end of the title menu, after a separator before
+    /// the first one added. The action is not taken over: one action may
+    /// serve every view.
+    void add_title_action(QAction& action);
+
+    /// The title button, a child of the view.
+    [[nodiscard]] QToolButton& title_button() const noexcept { return *title_; }
+
     [[nodiscard]] core::StandardView view() const noexcept { return view_; }
     [[nodiscard]] const core::Camera& camera() const noexcept { return camera_; }
 
     /// Whether the view got an OpenGL 4.5 core context and built its
     /// shaders. Until it is first shown it has not tried. Without them it
-    /// draws only its background, and its label says which is missing; if
+    /// draws only its background, and its title says which is missing, in
+    /// the danger colour; if
     /// Qt could make no context at all, the view is never asked to draw.
     [[nodiscard]] bool renders() const noexcept { return renders_; }
 
 Q_SIGNALS:
     void double_clicked();
+
+    /// The title menu's Maximise was chosen: `maximised` is its new check.
+    void maximise_toggled(bool maximised);
 
     /// A click with the left button, as `request` describes it, with the
     /// keyboard `modifiers` held at its release.
@@ -246,6 +273,9 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    /// Takes the pointer entering the title button for leaving the view:
+    /// Qt sends a widget no Leave when the pointer enters its own child.
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
 private:
@@ -309,7 +339,10 @@ private:
 
     core::StandardView view_;
     core::Camera camera_;
-    QLabel* label_;  // Owned by this widget, as its child.
+    QToolButton* title_;         // Owned by this widget, as its child.
+    QMenu* title_menu_;          // Owned by the title button.
+    QAction* maximise_;          // Owned by the menu.
+    bool title_extras_ = false;  // Whether add_title_action has added one.
     // The snap marker and its label, children of this widget too.
     QLabel* marker_;
     QLabel* marker_label_;

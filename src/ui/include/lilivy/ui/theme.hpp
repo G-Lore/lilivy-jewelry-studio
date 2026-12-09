@@ -35,8 +35,8 @@ enum class Token : std::uint8_t {
     Accent,          ///< The accent of icons, a selected tab's underline, links (Leaf).
     AccentStrong,    ///< The focus ring; accent on hover and when checked (Leaf light).
     AccentDim,       ///< Pressed accent (Stem).
-    Danger,          ///< Errors. Reserved: nothing is drawn in it yet.
-    Warning,         ///< Warnings (the default layer's gold). Reserved, as Danger.
+    Danger,          ///< Errors: the title of a view that cannot draw.
+    Warning,         ///< Warnings (the default layer's gold). Reserved: nothing is drawn in it yet.
     ViewBackground,  ///< The viewports' clear colour: greyer than the chrome.
     ViewEdge,        ///< The borders of faces.
     ViewHighlight,   ///< Selected objects.
@@ -71,11 +71,9 @@ inline constexpr std::array kTokens{
 
 /// The application style sheet, built in code from the tokens. It says only
 /// what a palette cannot (a checked chip, an icon button, the viewport
-/// labels), and every rule is scoped by an object name (`#view_label`,
+/// titles), and every rule is scoped by an object name (`#view_title`,
 /// `#command_input`, …) or a dynamic property (`QToolButton[chip="true"]`),
-/// never by a bare type, so that it styles only what asks for it. It also
-/// holds the rules for widgets still to come, by the names they will take:
-/// `#ribbon`, `#ribbon_tabs`, `#view_tabs` and `#view_title`.
+/// never by a bare type, so that it styles only what asks for it.
 [[nodiscard]] QString theme_stylesheet();
 
 /// Themes `app`: the Fusion style (the same drawing on every platform), the
