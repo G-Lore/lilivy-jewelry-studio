@@ -85,7 +85,7 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
 
         for (const QString& name :
-             std::array{u"quick"_s, u"layers"_s, u"properties"_s, u"command"_s}) {
+             std::array{u"quick"_s, u"recent"_s, u"layers"_s, u"properties"_s, u"command"_s}) {
             const auto* dock = window.findChild<DockWidget*>(name);
             QVERIFY2(dock != nullptr, qPrintable(name));
             QVERIFY2(dock->isOpen(), qPrintable(name));

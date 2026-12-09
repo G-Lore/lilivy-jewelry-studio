@@ -105,7 +105,7 @@ them: an object of the document, on a layer, added through the undo stack.
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
-  with the Quick Commands, Layers, Properties and Command docks and a
+  with the Quick Commands, Recent, Layers, Properties and Command docks and a
   ribbon, a File menu with Import, Export Selected and
   Export All, and an Edit menu with Undo, Redo, Select All, Select None and
   Delete; `import_file` and
@@ -140,8 +140,10 @@ them: an object of the document, on a layer, added through the undo stack.
   `command_catalogue.hpp`) describes every command the command line
   registers, once: label, tooltip, ribbon tab and group, whether it is on
   Quick Commands, and what enables it (ADR019). `CommandActions` makes one
-  `QAction` per row, which the `Ribbon`, the `QuickCommandsPanel` and
-  Edit > Delete show; triggered, it runs its command by name through
+  `QAction` per row, which the `Ribbon`, the `QuickCommandsPanel`, the
+  View menu's layouts and Edit > Delete show, and the
+  `RecentCommandsPanel` runs again (it lists the last twelve commands from
+  `CommandPanel::command_started`, however they were entered); triggered, it runs its command by name through
   `CommandPanel::run`, so prompts, picks and errors are a typed command's.
   The table, the actions and the widgets are `ui`; the parser that names
   the commands stays in `core` (`CommandRegistry`).

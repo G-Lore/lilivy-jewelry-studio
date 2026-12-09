@@ -369,13 +369,14 @@ private Q_SLOTS:
         QCOMPARE(shown.document.document().model().objects().size(), 0U);
     }
 
-    // The docks stand as plan §1 draws them: Quick Commands runs the full
-    // height on the left and Layers on the right, Properties stands under
-    // Layers, and the Command dock under the views only, between them.
+    // The docks stand as plan §1 draws them: Quick Commands over Recent run
+    // the full height on the left, Layers over Properties on the right, and
+    // the Command dock under the views only, between them.
     void docks_stand_where_the_plan_puts_them() {
         Shown shown;
         QVERIFY(shown.open());
         const QRect quick = shown.rect_of(u"quick"_s);
+        const QRect recent = shown.rect_of(u"recent"_s);
         const QRect layers = shown.rect_of(u"layers"_s);
         const QRect properties = shown.rect_of(u"properties"_s);
         const QRect command = shown.rect_of(u"command"_s);
@@ -386,7 +387,9 @@ private Q_SLOTS:
         QVERIFY(layers.left() > views.right());
         QVERIFY(layers.left() > command.right());
         QVERIFY(command.top() > views.bottom());
-        QVERIFY(quick.bottom() >= command.bottom());
+        QVERIFY(recent.top() > quick.bottom());
+        QVERIFY(recent.right() < views.left());
+        QVERIFY(recent.bottom() >= command.bottom());
         QVERIFY(properties.top() > layers.bottom());
         QVERIFY(properties.bottom() >= command.bottom());
         // Both side docks start where the views do, under a title bar as tall.
