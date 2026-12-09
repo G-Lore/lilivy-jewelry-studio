@@ -306,4 +306,19 @@ jobs:
         run: cmake --build --preset msvc-debug
 
       - name: Unit tests under ASan
+        id: unit-tests
         run: ctest --preset msvc-debug
+
+      # ctest prints none of lilivy_ui_tests' output on this runner, not even
+      # with outputOnFailure (#31): a failing QtTest reads like a crash. Run
+      # the executable again, outside ctest, with QtTest's log forced onto
+      # stderr; its exit code stays the step's, so a flaky pass shows as such.
+      - name: The ui tests' log, when they failed
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        shell: pwsh
+        env:
+          QT_FORCE_STDERR_LOGGING: '1'
+        run: |
+          & build\msvc-debug\tests\Debug\lilivy_ui_tests.exe 2>&1 | Out-Host
+          "exit code: $LASTEXITCODE"
+          exit $LASTEXITCODE
