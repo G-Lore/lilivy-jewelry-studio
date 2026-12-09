@@ -117,8 +117,8 @@ Headings within a section, in this order, omitting any that are empty:
   view, adds no point. Esc cancels, and nothing is
   added until every argument is in. Commands typed in full work as
   before.
-  The **Osnap** buttons in the status bar turn each kind of snap on or
-  off, and Lilivy remembers your choice.
+  The **Osnap** buttons above the command line turn each kind of snap on
+  or off, and Lilivy remembers your choice.
 - **STEP and STL files.** **File > Import** reads a STEP file (`.step`,
   `.stp`) or an STL file (`.stl`) into the document, in one step that
   Ctrl+Z undoes. A STEP file's objects keep their names and go on the
@@ -175,3 +175,15 @@ Headings within a section, in this order, omitting any that are empty:
 - **Recent commands.** A Recent panel under Quick Commands lists the last
   twelve commands run, newest first; click one, or press Enter on it, to
   run it again.
+- **A construction grid, and modeling aids in the status bar.** Each view
+  draws a 200 mm grid on its construction plane, a line every millimetre
+  (left out when zoomed far out) and every ten, with the plane's two axes
+  through the origin, red across the view and green up it; **View > Show
+  Grid**, also in each view's menu, hides it. The status bar's switches:
+  **Osnap** turns every object snap off or back on, keeping the kinds you
+  chose; **Gumball** hides the gumball; **Grid Snap** rounds a point
+  clicked on the plane to 0.1, 0.25, 0.5 or 1 mm; **Ortho** keeps a
+  clicked point in line with the command's last point, along one of the
+  view's two axes. A snap to an object always wins over Grid Snap and
+  Ortho. Beside them, the status bar shows where a click under the cursor
+  would put a point, and the current layer. Lilivy remembers each switch.
