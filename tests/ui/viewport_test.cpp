@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/viewport.hpp"
 
+#include <QAction>
 #include <QColor>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QImage>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPoint>
@@ -13,6 +15,7 @@
 #include <QSignalSpy>
 #include <QSurfaceFormat>
 #include <QTest>
+#include <QToolButton>
 #include <QWidget>
 
 #include <array>
@@ -444,6 +447,81 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 2);
     }
 
+    // Each view's title menu: Maximise is checked in the view that fills
+    // the grid, whoever maximised it, and choosing it maximises its view or
+    // restores the grid. An action added to the grid is in every menu.
+    void title_menu_tracks_maximise() {
+        ViewportGrid grid;
+        const auto maximise = [&grid](StandardView view) {
+            auto* action =
+                grid.viewport(view).title_button().findChild<QAction*>(u"view_maximise"_s);
+            if (action == nullptr) {
+                qFatal("No Maximise in a title menu");
+                std::unreachable();  // qFatal does not return, which MSVC cannot see.
+            }
+            return action;
+        };
+        QCOMPARE(grid.viewport(StandardView::Top).title_button().objectName(), u"view_title"_s);
+        QCOMPARE(grid.viewport(StandardView::Top).title_button().text(), u"Top"_s);
+
+        grid.set_maximised(StandardView::Top);
+        QVERIFY(maximise(StandardView::Top)->isChecked());
+        QVERIFY(!maximise(StandardView::Front)->isChecked());
+
+        maximise(StandardView::Front)->trigger();
+        QCOMPARE(grid.maximised(), StandardView::Front);
+        QVERIFY(!maximise(StandardView::Top)->isChecked());
+        QVERIFY(maximise(StandardView::Front)->isChecked());
+
+        maximise(StandardView::Front)->trigger();
+        QCOMPARE(grid.maximised(), std::nullopt);
+        QVERIFY(!maximise(StandardView::Front)->isChecked());
+
+        QAction shared(u"Shared"_s);
+        grid.add_title_action(shared);
+        for (const StandardView view : {StandardView::Top, StandardView::Front, StandardView::Right,
+                                        StandardView::Perspective}) {
+            QVERIFY(grid.viewport(view).title_button().menu()->actions().contains(&shared));
+        }
+    }
+
+    // The pointer entering the title button leaves the scene: Qt sends the
+    // view no Leave for its own child, so the view says so itself.
+    void entering_the_title_leaves_the_view() {
+        Viewport view(StandardView::Top);
+        const QSignalSpy left(&view, &Viewport::hover_left);
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(&view.title_button(), &enter);
+        QCOMPARE(left.count(), 1);
+    }
+
+    // Reset Camera, from the title menu, puts an orbited camera back where
+    // it started.
+    void reset_camera_undoes_an_orbit() {
+        Viewport view(StandardView::Perspective);
+        view.resize(400, 300);
+        const auto standard = core::Camera::standard(StandardView::Perspective).view().elements();
+        QCOMPARE(view.camera().view().elements(), standard);
+
+        const QPoint from(200, 150);
+        const QPoint to(260, 180);
+        QMouseEvent press(QEvent::MouseButtonPress, from, view.mapToGlobal(from), Qt::MiddleButton,
+                          Qt::MiddleButton, Qt::NoModifier);
+        QMouseEvent move(QEvent::MouseMove, to, view.mapToGlobal(to), Qt::NoButton,
+                         Qt::MiddleButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, to, view.mapToGlobal(to), Qt::MiddleButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&view, &press);
+        QCoreApplication::sendEvent(&view, &move);
+        QCoreApplication::sendEvent(&view, &release);
+        QVERIFY(view.camera().view().elements() != standard);
+
+        auto* reset = view.title_button().findChild<QAction*>(u"view_reset_camera"_s);
+        QVERIFY(reset != nullptr);
+        reset->trigger();
+        QCOMPARE(view.camera().view().elements(), standard);
+    }
+
     // A view moved into another window gets a new context: it builds its
     // renderer again and uploads the scene into it. Under Valgrind and ASan,
     // the old context's function tables must not be kept alive past it.
@@ -573,16 +651,17 @@ private Q_SLOTS:
             QVERIFY(QTest::qWaitForWindowExposed(&view));
             static_cast<void>(view.grabFramebuffer());
             QVERIFY(!view.renders());
-            // The label is set in initializeGL: it proves the context existed
-            // and the connection under test was made.
-            const auto* label = view.findChild<QLabel*>();
-            QVERIFY(label != nullptr);
+            // The title is set in initializeGL: it proves the context existed
+            // and the connection under test was made. It is marked as an
+            // error, which the theme draws in the danger colour.
+            const QToolButton& title = view.title_button();
 #ifdef Q_OS_WIN
-            if (!label->text().contains(u"OpenGL 4.5"_s)) {
+            if (!title.text().contains(u"OpenGL 4.5"_s)) {
                 QSKIP("Qt made no OpenGL ES context here, so initializeGL never ran");
             }
 #endif
-            QVERIFY2(label->text().contains(u"needs OpenGL 4.5"_s), qPrintable(label->text()));
+            QVERIFY2(title.text().contains(u"needs OpenGL 4.5"_s), qPrintable(title.text()));
+            QVERIFY(title.property("error").toBool());
         }
         // Reaching here, with the view gone, is the test: a context left
         // connected to it calls into the destroyed view and Qt aborts.

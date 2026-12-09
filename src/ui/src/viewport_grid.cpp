@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/viewport_grid.hpp"
 
+#include <QAction>
 #include <QSplitter>
 #include <QString>
 
@@ -65,6 +66,9 @@ ViewportGrid::ViewportGrid()
     for (const StandardView view : kViews) {
         connect(&viewport(view), &Viewport::double_clicked, this,
                 [this, view] { toggle_maximised(view); });
+        connect(&viewport(view), &Viewport::maximise_toggled, this, [this, view](bool maximised) {
+            set_maximised(maximised ? std::optional{view} : std::nullopt);
+        });
         connect(&viewport(view), &Viewport::clicked, this, &ViewportGrid::clicked);
         connect(&viewport(view), &Viewport::click_withdrawn, this, &ViewportGrid::click_withdrawn);
         connect(&viewport(view), &Viewport::hovered, this, &ViewportGrid::hovered);
@@ -159,7 +163,16 @@ void ViewportGrid::set_maximised(std::optional<StandardView> view) {
         bottom_row_->setVisible(row == bottom_row_);
     }
     maximised_ = view;
+    for (Viewport* each : viewports_) {
+        each->show_maximised(each->view() == view);
+    }
     Q_EMIT this->maximised_changed();
+}
+
+void ViewportGrid::add_title_action(QAction& action) {
+    for (Viewport* view : viewports_) {
+        view->add_title_action(action);
+    }
 }
 
 void ViewportGrid::toggle_maximised(StandardView view) {

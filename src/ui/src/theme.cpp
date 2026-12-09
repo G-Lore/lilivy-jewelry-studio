@@ -6,6 +6,7 @@
 #include <kddockwidgets/qtwidgets/ViewFactory.h>
 
 #include <QApplication>
+#include <QColor>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -95,12 +96,15 @@ QString token_name(Token token) {
     std::unreachable();
 }
 
+/// The alpha of the view titles' plate, of 255: 60%.
+constexpr int kPlateAlpha = 153;
+
 /// The style sheet, with each colour written as `@<token name>@`.
 /// `theme_stylesheet` puts the token's hex in its place; `@fixed@` is the
-/// system's fixed-pitch family.
+/// system's fixed-pitch family. `@bg.panel.60@` is the panel colour at
+/// 60% (`kPlateAlpha`).
 constexpr std::u16string_view kStyleSheet =
     uR"(
-#view_label { color: @text.secondary@; font-size: 11px; }
 #snap_marker { border: 2px solid @view.snap@; background: transparent; }
 #snap_label { color: @view.snap@; background: @bg.window@; padding: 1px 3px; }
 
@@ -147,8 +151,11 @@ QToolButton[icon_button="true"]:focus { border-color: @accent.strong@; }
     color: @text.primary@; border-bottom-color: @accent@;
 }
 #view_title {
-    color: @text.secondary@; font-size: 11px; background: transparent; border: none;
+    color: @text.secondary@; font-size: 11px; background: @bg.panel.60@;
+    border: none; border-radius: 3px; padding: 1px 14px 1px 5px;
 }
+#view_title:hover { color: @text.primary@; }
+#view_title[error="true"] { color: @danger@; }
 
 #command_log, #command_input { font-family: "@fixed@"; font-size: 12px; }
 #command_input {
@@ -275,6 +282,13 @@ QPalette theme_palette() {
 
 QString theme_stylesheet() {
     QString sheet = QStringView(kStyleSheet).toString();
+    // The view titles' plate: the panel colour at 60%, so a title reads over
+    // a model behind it.
+    const QColor plate = qcolour(Token::BgPanel);
+    sheet.replace(u"@bg.panel.60@"_s, u"rgba(%1, %2, %3, %4)"_s.arg(plate.red())
+                                          .arg(plate.green())
+                                          .arg(plate.blue())
+                                          .arg(kPlateAlpha));
     for (const Token token : kTokens) {
         sheet.replace(u'@' + token_name(token) + u'@', qcolour(token).name());
     }

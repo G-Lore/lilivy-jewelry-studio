@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/viewport.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QByteArray>
 #include <QEvent>
 #include <QFile>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
@@ -13,7 +15,9 @@
 #include <QPointF>
 #include <QResizeEvent>
 #include <QString>
+#include <QStyle>
 #include <QSurfaceFormat>
+#include <QToolButton>
 #include <QWheelEvent>
 #include <QtLogging>
 
@@ -79,8 +83,8 @@ constexpr float kOrbitPerPixel = 0.01F;
 constexpr float kZoomPerStep = 1.2F;
 constexpr float kWheelUnitsPerStep = 120.0F;
 
-/// Where the view's name sits, from the top-left corner, in pixels.
-constexpr int kLabelMargin = 6;
+/// Where the view's title button sits, from the top-left corner, in pixels.
+constexpr int kTitleMargin = 6;
 
 /// The snap marker's side, in pixels, and how far its label sits from it.
 constexpr int kMarkerSide = 9;
@@ -229,7 +233,9 @@ void merge_into(std::optional<core::Aabb>& into, const std::optional<core::Aabb>
 Viewport::Viewport(core::StandardView view)
     : view_{view},
       camera_{core::Camera::standard(view)},
-      label_{&make_child<QLabel>(*this, view_title(view))},
+      title_{&make_child<QToolButton>(*this)},
+      title_menu_{&make_child<QMenu>(*title_)},
+      maximise_{title_menu_->addAction(tr("Maximise"))},
       marker_{&make_child<QLabel>(*this)},
       marker_label_{&make_child<QLabel>(*this)} {
     QSurfaceFormat format;
@@ -238,11 +244,25 @@ Viewport::Viewport(core::StandardView view)
     format.setDepthBufferSize(kDepthBits);
     setFormat(format);
 
-    // The three labels' colours are the theme's (`theme_stylesheet`), which
-    // finds them by these object names.
-    label_->setObjectName(u"view_label"_s);
-    label_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    label_->move(kLabelMargin, kLabelMargin);
+    // The title's and the marker's looks are the theme's (`theme_stylesheet`),
+    // which finds them by these object names.
+    title_->setObjectName(u"view_title"_s);
+    title_->setText(view_title(view));
+    title_->setPopupMode(QToolButton::InstantPopup);
+    title_->setFocusPolicy(Qt::NoFocus);
+    title_->setMenu(title_menu_);
+    title_->move(kTitleMargin, kTitleMargin);
+    title_->adjustSize();
+    maximise_->setObjectName(u"view_maximise"_s);
+    maximise_->setCheckable(true);
+    connect(maximise_, &QAction::triggered, this, &Viewport::maximise_toggled);
+    QAction* zoom = title_menu_->addAction(tr("Zoom Extents"));
+    zoom->setObjectName(u"view_zoom_extents"_s);
+    connect(zoom, &QAction::triggered, this, &Viewport::zoom_extents);
+    QAction* reset = title_menu_->addAction(tr("Reset Camera"));
+    reset->setObjectName(u"view_reset_camera"_s);
+    connect(reset, &QAction::triggered, this, &Viewport::reset_camera);
+    title_->installEventFilter(this);
 
     // Moves with no button held are what `hovered` reports.
     setMouseTracking(true);
@@ -517,6 +537,26 @@ void Viewport::zoom_extents() {
     update();
 }
 
+void Viewport::reset_camera() {
+    set_marker(std::nullopt, {});  // The new camera moves what it marks.
+    camera_ = core::Camera::standard(view_);
+    fit_pending_ = false;  // A fit still to come would move it again.
+    if (scene_bounds_) {
+        camera_.hold(*scene_bounds_);
+    }
+    update();
+}
+
+void Viewport::show_maximised(bool maximised) { maximise_->setChecked(maximised); }
+
+void Viewport::add_title_action(QAction& action) {
+    if (!title_extras_) {
+        title_menu_->addSeparator();
+        title_extras_ = true;
+    }
+    title_menu_->addAction(&action);
+}
+
 float Viewport::aspect() const noexcept {
     return height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0F;
 }
@@ -582,8 +622,13 @@ void Viewport::initializeGL() {
         gl_.reset();
         title = tr("%1 (needs OpenGL 4.5)").arg(title);
     }
-    label_->setText(title);
-    label_->adjustSize();
+    title_->setText(title);
+    // An error is drawn in the danger colour (`#view_title[error="true"]`):
+    // the style sheet reads the property again only when re-polished.
+    title_->setProperty("error", !renders_);
+    title_->style()->unpolish(title_);
+    title_->style()->polish(title_);
+    title_->adjustSize();
 }
 
 void Viewport::paintGL() {
@@ -989,6 +1034,17 @@ void Viewport::leaveEvent(QEvent* event) {
     }
     Q_EMIT this->hover_left();
     QOpenGLWidget::leaveEvent(event);
+}
+
+bool Viewport::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == title_ && event->type() == QEvent::Enter) {
+        if (gumball_drag_ == GumballDrag::None && hovered_handle_) {
+            hovered_handle_.reset();
+            update();
+        }
+        Q_EMIT this->hover_left();
+    }
+    return QOpenGLWidget::eventFilter(watched, event);
 }
 
 void Viewport::resizeEvent(QResizeEvent* event) {

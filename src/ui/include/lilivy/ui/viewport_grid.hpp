@@ -17,12 +17,16 @@
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 
+class QAction;
+
 namespace lilivy::ui {
 
 /// The four standard views in a 2×2 grid, Top and Perspective above, Front
 /// and Right below, with splitters between them. The two rows keep their
 /// columns aligned. Double-clicking a view maximises it, hiding the other
-/// three; double-clicking it again restores the grid.
+/// three; double-clicking it again restores the grid. Each view's title
+/// menu does the same with its Maximise, which is checked in the view that
+/// fills the grid.
 class ViewportGrid final : public QSplitter {
     Q_OBJECT
 
@@ -79,6 +83,10 @@ public:
     /// Makes `view` fill the grid, hiding the other three, or with no view
     /// shows all four. Emits `maximised_changed` if that changed anything.
     void set_maximised(std::optional<core::StandardView> view);
+
+    /// Adds `action` to every view's title menu (`Viewport::add_title_action`):
+    /// one action shared by the four, which the grid does not take over.
+    void add_title_action(QAction& action);
 
     /// Maximises `view`, or restores the grid if `view` is the one maximised
     /// (`set_maximised`).
