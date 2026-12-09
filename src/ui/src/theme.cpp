@@ -157,6 +157,9 @@ QToolButton[icon_button="true"]:focus { border-color: @accent.strong@; }
 #view_title:hover { color: @text.primary@; }
 #view_title[error="true"] { color: @danger@; }
 
+#properties_label { color: @text.secondary@; }
+#properties_heading { color: @text.primary@; font-weight: 600; }
+
 #command_log, #command_input { font-family: "@fixed@"; font-size: 12px; }
 #command_input {
     background: @bg.input@; border: 1px solid @border.control@; border-radius: 4px;

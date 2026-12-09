@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/ui/properties_panel.hpp"
+
+#include <QColor>
+#include <QComboBox>
+#include <QEvent>
+#include <QFormLayout>
+#include <QIcon>
+#include <QLabel>
+#include <QLocale>
+#include <QObject>
+#include <QPixmap>
+#include <QSignalBlocker>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QWidget>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "lilivy/core/colour.hpp"
+#include "lilivy/core/layer.hpp"
+#include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/sweep.hpp"
+#include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/placement.hpp"
+
+namespace lilivy::ui {
+namespace {
+
+using namespace Qt::StringLiterals;
+
+/// The label column's width and a row's height, in pixels.
+constexpr int kLabelWidth = 72;
+constexpr int kRowHeight = 24;
+/// A layer swatch's side, in pixels.
+constexpr int kSwatchSide = 12;
+/// Lengths and volumes are written with this many decimals.
+constexpr int kDecimals = 3;
+
+constexpr std::array kKinds{ObjectKind::Solid, ObjectKind::ClosedCurve, ObjectKind::Curve,
+                            ObjectKind::Surface};
+
+QColor to_qcolor(core::Rgb colour) { return {colour.red, colour.green, colour.blue}; }
+
+QIcon swatch(core::Rgb colour) {
+    QPixmap pixmap(kSwatchSide, kSwatchSide);
+    pixmap.fill(to_qcolor(colour));
+    return {pixmap};
+}
+
+QString kind_name(ObjectKind kind) {
+    switch (kind) {
+        case ObjectKind::Solid:
+            return PropertiesPanel::tr("Solid");
+        case ObjectKind::ClosedCurve:
+            return PropertiesPanel::tr("Closed curve");
+        case ObjectKind::Curve:
+            return PropertiesPanel::tr("Curve");
+        case ObjectKind::Surface:
+            return PropertiesPanel::tr("Surface");
+    }
+    return {};
+}
+
+/// "3 solids", "1 curve": a count of one kind.
+QString kind_count(ObjectKind kind, std::size_t count) {
+    const auto n = static_cast<qulonglong>(count);
+    switch (kind) {
+        case ObjectKind::Solid:
+            return count == 1 ? PropertiesPanel::tr("1 solid")
+                              : PropertiesPanel::tr("%1 solids").arg(n);
+        case ObjectKind::ClosedCurve:
+            return count == 1 ? PropertiesPanel::tr("1 closed curve")
+                              : PropertiesPanel::tr("%1 closed curves").arg(n);
+        case ObjectKind::Curve:
+            return count == 1 ? PropertiesPanel::tr("1 curve")
+                              : PropertiesPanel::tr("%1 curves").arg(n);
+        case ObjectKind::Surface:
+            return count == 1 ? PropertiesPanel::tr("1 surface")
+                              : PropertiesPanel::tr("%1 surfaces").arg(n);
+    }
+    return {};
+}
+
+/// "3 solids, 2 curves": a count of each kind there is, `counts` by kind.
+QString kinds_text(const std::array<std::size_t, kKinds.size()>& counts) {
+    QStringList parts;
+    for (const ObjectKind kind : kKinds) {
+        if (const std::size_t n = counts.at(static_cast<std::size_t>(kind)); n > 0) {
+            parts.append(kind_count(kind, n));
+        }
+    }
+    return parts.join(u", "_s);
+}
+
+QString number(double value) { return QLocale().toString(value, 'f', kDecimals); }
+
+QString count(std::size_t value) { return QLocale().toString(static_cast<qulonglong>(value)); }
+
+/// The label of a form row: right aligned in its column, in the secondary
+/// text colour (`#properties_label`).
+QLabel& row_label(QWidget& parent, const QString& text) {
+    auto& label = make_child<QLabel>(parent, text);
+    label.setObjectName(u"properties_label"_s);
+    label.setMinimumWidth(kLabelWidth);
+    label.setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    return label;
+}
+
+/// A value of a form row, named `name`.
+QLabel& value_label(QWidget& parent, const QString& name) {
+    auto& value = make_child<QLabel>(parent);
+    value.setObjectName(name);
+    // Names come from the document, and from imported files: never markup.
+    value.setTextFormat(Qt::PlainText);
+    value.setMinimumHeight(kRowHeight);
+    value.setTextInteractionFlags(Qt::TextSelectableByMouse);
+    return value;
+}
+
+}  // namespace
+
+PropertiesPanel::PropertiesPanel(DocumentController& document)
+    : document_{&document},
+      form_{&make_child<QFormLayout>(*this)},
+      heading_{&make_child<QLabel>(*this)},
+      name_{&value_label(*this, u"properties_name"_s)},
+      kind_{&value_label(*this, u"properties_type"_s)},
+      layer_{&make_child<QComboBox>(*this)},
+      current_layer_{&value_label(*this, u"properties_current_layer"_s)},
+      size_{&value_label(*this, u"properties_size"_s)},
+      volume_{&value_label(*this, u"properties_volume"_s)},
+      mesh_{&value_label(*this, u"properties_mesh"_s)},
+      objects_{&value_label(*this, u"properties_objects"_s)},
+      layers_{&value_label(*this, u"properties_layers"_s)},
+      units_{&value_label(*this, u"properties_units"_s)} {
+    // Installed at once: a layout not yet on its widget takes the widget
+    // for a parent layout.
+    setLayout(form_);
+    heading_->setObjectName(u"properties_heading"_s);
+    heading_->setTextFormat(Qt::PlainText);
+    current_layer_->setTextFormat(Qt::RichText);  // The swatch; the name escaped.
+    heading_->setMinimumHeight(kRowHeight);
+    layer_->setObjectName(u"properties_layer"_s);
+    layer_->setMinimumHeight(kRowHeight);
+
+    form_->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    form_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form_->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+    form_->addRow(heading_);
+    form_->addRow(&row_label(*this, tr("Name")), name_);
+    form_->addRow(&row_label(*this, tr("Type")), kind_);
+    form_->addRow(&row_label(*this, tr("Layer")), layer_);
+    form_->addRow(&row_label(*this, tr("Layer")), current_layer_);
+    form_->addRow(&row_label(*this, tr("Size")), size_);
+    form_->addRow(&row_label(*this, tr("Volume")), volume_);
+    form_->addRow(&row_label(*this, tr("Mesh")), mesh_);
+    form_->addRow(&row_label(*this, tr("Objects")), objects_);
+    form_->addRow(&row_label(*this, tr("Layers")), layers_);
+    form_->addRow(&row_label(*this, tr("Units")), units_);
+
+    // A choice, not any change of index; and the wheel over the combo,
+    // which Qt takes for a choice, is not one here (`eventFilter`).
+    connect(layer_, &QComboBox::activated, this, &PropertiesPanel::layer_chosen);
+    layer_->installEventFilter(this);
+    connect(document_, &DocumentController::changed, this, &PropertiesPanel::refresh);
+    connect(document_, &DocumentController::selection_changed, this, &PropertiesPanel::refresh);
+    refresh();
+}
+
+void PropertiesPanel::refresh() {
+    prune_cache();
+    if (document_->selection().ids().empty()) {
+        show_nothing();
+    } else {
+        show_objects();
+    }
+}
+
+void PropertiesPanel::show_nothing() {
+    const geometry::Document& document = document_->document();
+    heading_->setText(tr("Nothing selected"));
+    for (QWidget* field : std::array<QWidget*, 6>{name_, kind_, layer_, size_, volume_, mesh_}) {
+        set_row_visible(*field, false);
+    }
+    for (QWidget* field : std::array<QWidget*, 4>{current_layer_, objects_, layers_, units_}) {
+        set_row_visible(*field, true);
+    }
+    const core::LayerTable& layers = document.layers();
+    if (const auto current = layers.layer(layers.current()); current) {
+        current_layer_->setText(u"<span style=\"color:%1\">&#9632;</span> %2"_s.arg(
+            to_qcolor(current->get().colour).name(),
+            QString::fromStdString(current->get().name).toHtmlEscaped()));
+    }
+    objects_->setText(count(document.model().objects().size()));
+    layers_->setText(count(layers.layers().size()));
+    units_->setText(tr("Millimetres"));
+}
+
+void PropertiesPanel::show_objects() {
+    const geometry::Model& model = document_->document().model();
+    const auto ids = document_->selection().ids();
+    for (QWidget* field : std::array<QWidget*, 4>{current_layer_, objects_, layers_, units_}) {
+        set_row_visible(*field, false);
+    }
+
+    std::vector<const geometry::Object*> objects;
+    objects.reserve(ids.size());
+    for (const geometry::ObjectId id : ids) {
+        // The selection holds only objects of the model.
+        if (const auto object = model.object(id); object) {
+            objects.push_back(&object->get());
+        }
+    }
+    if (objects.empty()) {
+        show_nothing();
+        return;
+    }
+
+    std::array<std::size_t, kKinds.size()> kinds{};
+    double volume = 0.0;
+    std::size_t solids = 0;
+    std::optional<QString> refused;
+    std::size_t triangles = 0;
+    std::size_t edges = 0;
+    std::optional<core::LayerId> shared = objects.front()->layer;
+    for (const geometry::Object* object : objects) {
+        const Facts& facts = facts_of(*object);
+        ++kinds.at(static_cast<std::size_t>(facts.kind));
+        if (facts.kind == ObjectKind::Solid) {
+            ++solids;
+            if (facts.volume) {
+                volume += *facts.volume;
+            } else if (!refused) {
+                refused = facts.volume.error();
+            }
+        }
+        triangles += object->mesh.triangles.size();
+        edges += object->edges.edges.size();
+        if (shared && *shared != object->layer) {
+            shared.reset();
+        }
+    }
+
+    const bool one = objects.size() == 1;
+    heading_->setText(one ? QString::fromStdString(objects.front()->name)
+                          : tr("%1 objects").arg(count(objects.size())));
+    set_row_visible(*name_, one);
+    name_->setText(QString::fromStdString(objects.front()->name));
+
+    set_row_visible(*kind_, true);
+    kind_->setText(one ? kind_name(facts_of(*objects.front()).kind) : kinds_text(kinds));
+
+    set_row_visible(*layer_, true);
+    fill_layers(shared);
+
+    const auto box = bounds_of(model, ids);
+    set_row_visible(*size_, box.has_value());
+    if (box) {
+        size_->setText(tr("%1 × %2 × %3 mm")
+                           .arg(number(box->max.x - box->min.x), number(box->max.y - box->min.y),
+                                number(box->max.z - box->min.z)));
+    }
+
+    set_row_visible(*volume_, solids > 0);
+    if (refused) {
+        volume_->setText(u"—"_s);
+        volume_->setToolTip(*refused);
+    } else {
+        volume_->setText(tr("%1 mm³").arg(number(volume)));
+        volume_->setToolTip({});
+    }
+
+    set_row_visible(*mesh_, true);
+    mesh_->setText(tr("%1 triangles, %2 edges").arg(count(triangles), count(edges)));
+}
+
+const PropertiesPanel::Facts& PropertiesPanel::facts_of(const geometry::Object& object) {
+    if (const auto found = cache_.find(object.id);
+        found != cache_.end() && found->second.revision == object.revision) {
+        return found->second.facts;
+    }
+    ++kernel_reads_;
+    Facts facts;
+    if (geometry::is_solids(object.shape)) {
+        facts.kind = ObjectKind::Solid;
+        if (auto volume = geometry::volume(object.shape); volume) {
+            facts.volume = *volume;
+        } else {
+            facts.volume = std::unexpected(QString::fromStdString(volume.error().message));
+        }
+    } else if (geometry::is_flat_closed_curve(object.shape)) {
+        facts.kind = ObjectKind::ClosedCurve;
+    } else if (object.mesh.triangles.empty()) {
+        facts.kind = ObjectKind::Curve;
+    } else {
+        facts.kind = ObjectKind::Surface;
+    }
+    CacheEntry& entry = cache_[object.id];
+    entry = CacheEntry{.revision = object.revision, .facts = std::move(facts)};
+    return entry.facts;
+}
+
+void PropertiesPanel::prune_cache() {
+    const geometry::Model& model = document_->document().model();
+    std::erase_if(cache_, [&model](const auto& entry) { return !model.object(entry.first); });
+}
+
+void PropertiesPanel::fill_layers(std::optional<core::LayerId> shared) {
+    // Filling the combo is not a choice.
+    const QSignalBlocker quiet(layer_);
+    layer_->clear();
+    if (!shared) {
+        layer_->addItem(tr("Varies"));
+    }
+    for (const core::Layer& layer : document_->document().layers().layers()) {
+        layer_->addItem(swatch(layer.colour), QString::fromStdString(layer.name),
+                        QVariant::fromValue(layer.id.value()));
+        if (shared && layer.id == *shared) {
+            layer_->setCurrentIndex(layer_->count() - 1);
+        }
+    }
+    if (!shared) {
+        layer_->setCurrentIndex(0);
+    }
+}
+
+void PropertiesPanel::layer_chosen(int index) {
+    const QVariant chosen = layer_->itemData(index);
+    if (!chosen.isValid()) {
+        return;  // "Varies" is no layer.
+    }
+    const core::LayerId target{chosen.value<std::uint32_t>()};
+    const geometry::Model& model = document_->document().model();
+    std::vector<geometry::Edit> moves;
+    for (const geometry::ObjectId id : document_->selection().ids()) {
+        if (const auto object = model.object(id); object && object->get().layer != target) {
+            moves.push_back(geometry::Edit::move_to_layer(id, target));
+        }
+    }
+    if (moves.empty()) {
+        return;
+    }
+    geometry::Edit edit =
+        moves.size() == 1 ? std::move(moves.front()) : geometry::Edit::group(std::move(moves));
+    if (!document_->push(std::move(edit))) {
+        // The controller has said why (`rejected`); the document did not
+        // change, so nothing else puts the combo back.
+        refresh();
+    }
+}
+
+bool PropertiesPanel::eventFilter(QObject* watched, QEvent* event) {
+    // A wheel turned over the panel, to scroll past it, must not move the
+    // selection between layers; the open list still scrolls.
+    if (watched == layer_ && event->type() == QEvent::Wheel) {
+        event->ignore();
+        return true;
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void PropertiesPanel::set_row_visible(QWidget& field, bool visible) {
+    form_->setRowVisible(&field, visible);
+}
+
+}  // namespace lilivy::ui

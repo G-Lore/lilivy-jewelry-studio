@@ -105,8 +105,8 @@ them: an object of the document, on a layer, added through the undo stack.
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
-  with the Quick Commands, Layers, Properties and Command docks (Properties
-  a placeholder) and a ribbon, a File menu with Import, Export Selected and
+  with the Quick Commands, Layers, Properties and Command docks and a
+  ribbon, a File menu with Import, Export Selected and
   Export All, and an Edit menu with Undo, Redo, Select All, Select None and
   Delete; `import_file` and
   `export_file` (`interchange.hpp`), what the File menu runs once its
@@ -114,7 +114,12 @@ them: an object of the document, on a layer, added through the undo stack.
   `DocumentController`, which holds the `geometry::Document`, takes every
   edit, undo and redo, and signals each change, and holds the `Selection`;
   `LayersPanel`, the Layers dock's table, whose every edit is a
-  `geometry::Edit`; `CommandPanel`, the Command dock's line and log, which
+  `geometry::Edit`; `PropertiesPanel`, the Properties dock: what the
+  selection is (kind, layer, size, volume, mesh counts) or a summary of the
+  document, read only through `geometry`'s public API (`is_solids`,
+  `volume`, `is_flat_closed_curve`, the model) and kept by object id and
+  revision, since those kernel calls run on the UI thread; its layer combo
+  pushes `Edit::move_to_layer`, several as one group; `CommandPanel`, the Command dock's line and log, which
   runs each parsed command through the same controller; `ViewArea`, the
   central area: `ViewportGrid`, with the Top, Front, Right and Perspective
   views in a 2×2 grid of splitters, over a tab bar (Four Views, Perspective,
