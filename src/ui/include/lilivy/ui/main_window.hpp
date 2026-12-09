@@ -51,9 +51,14 @@ class CommandPanel;
 /// action (`cmd_delete`, Del).
 /// The View menu (`view`) holds an action per dock, `show_<name>`, that
 /// closes the dock and opens it again where it was, and the actions of the
-/// five `view …` commands, which set the view area's layout. An edit the document
-/// refuses is reported in the status bar, which also holds the Osnap bar
-/// (`OsnapBar`): the snap kinds a clicked point may snap to.
+/// five `view …` commands, which set the view area's layout, then Show Grid
+/// (`show_grid`), which every view's title menu shares: whether the views
+/// draw the construction grid, kept in `QSettings` (`grid/visible`, on at
+/// first). The Command dock holds the object snaps' row (`OsnapBar`: the
+/// kinds a clicked point may snap to) over the command line. An edit the
+/// document refuses is reported in the status bar, which also holds the
+/// modeling aids' switches, the cursor's coordinates and the current layer
+/// (`StatusToggles`).
 ///
 /// The viewports draw the document's visible objects. After every change to
 /// it they are given the scene again, and read only the objects new to them

@@ -76,6 +76,9 @@ private Q_SLOTS:
             geometry::Edit::add_object("Box", LayerTable::kDefaultLayer, *box, Millimetres{0.05});
         QVERIFY(add.has_value());
         QVERIFY(document.push(*std::move(add)));
+        // Without the construction grid, whose lines could cross the centre
+        // or the corner: the test is of the box alone.
+        window.viewports().set_construction_grid(false);
         window.resize(1280, 800);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));

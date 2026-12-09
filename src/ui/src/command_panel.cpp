@@ -428,6 +428,10 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     });
     connect(viewports_, &ViewportGrid::hovered, this, &CommandPanel::hover);
     connect(viewports_, &ViewportGrid::hover_left, viewports_, &ViewportGrid::clear_marker);
+    connect(viewports_, &ViewportGrid::hover_left, this, [this] {
+        last_hover_.reset();
+        Q_EMIT this->pointed(std::nullopt);
+    });
 }
 
 bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
@@ -592,7 +596,7 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
     ask_next();
 }
 
-std::optional<core::ArgumentSpec> CommandPanel::next_argument() {
+std::optional<core::ArgumentSpec> CommandPanel::next_argument() const {
     const ArgumentPrompt* asking = argument_prompt();
     if (asking == nullptr) {
         return std::nullopt;
@@ -693,32 +697,101 @@ CommandPanel::ArgumentPrompt* CommandPanel::argument_prompt() noexcept {
     return prompt_ ? std::get_if<ArgumentPrompt>(&*prompt_) : nullptr;
 }
 
+const CommandPanel::ArgumentPrompt* CommandPanel::argument_prompt() const noexcept {
+    return prompt_ ? std::get_if<ArgumentPrompt>(&*prompt_) : nullptr;
+}
+
 std::optional<CommandPanel::ClickedPoint> CommandPanel::clicked_point(
     const PickRequest& request) const {
+    // The order is clicked_point's doc comment, and ARCHITECTURE.md's.
     if (const auto snap = snap_at(document_->document(), request, snap_kinds_)) {
         return ClickedPoint{.point = snap->point, .snap = snap->kind};
     }
-    const auto on_plane = core::intersect(request.ray, core::plane_for(request.view));
+    const core::ConstructionPlane plane = core::plane_for(request.view);
+    const auto on_plane = core::intersect(request.ray, plane);
     if (!on_plane) {
         return std::nullopt;
     }
-    return ClickedPoint{.point = *on_plane, .snap = std::nullopt};
+    ClickedPoint clicked{.point = *on_plane, .snap = std::nullopt};
+    if (grid_step_) {
+        clicked.point = core::snap_to_grid(clicked.point, plane, *grid_step_);
+        clicked.on_grid = true;
+    }
+    if (ortho_) {
+        if (const std::optional<core::Point3> base = ortho_base()) {
+            clicked.point = core::ortho(*base, clicked.point, plane);
+            clicked.ortho = true;
+        }
+    }
+    return clicked;
+}
+
+std::optional<core::Point3> CommandPanel::ortho_base() const {
+    const ArgumentPrompt* asking = argument_prompt();
+    const std::optional<core::ArgumentSpec> next = next_argument();
+    // No click answers what comes next: there is no clicked point to square.
+    if (asking == nullptr || asking->arguments.empty() || !next || !takes_a_click(*next)) {
+        return std::nullopt;
+    }
+    const std::vector<core::Argument>& given = asking->command.arguments;
+    for (std::size_t index = given.size(); index > 0; --index) {
+        // Past the last spec, the arguments are more of a repeating last.
+        const core::ArgumentSpec& spec =
+            asking->arguments.at(std::min(index - 1, asking->arguments.size() - 1));
+        const auto* point = std::get_if<core::Point3>(&given.at(index - 1).value);
+        if (point != nullptr && takes_a_click(spec)) {
+            return *point;
+        }
+    }
+    return std::nullopt;
+}
+
+QString CommandPanel::describe(const ClickedPoint& clicked) {
+    if (clicked.snap) {
+        return snap_kind_name(*clicked.snap);
+    }
+    if (clicked.on_grid && clicked.ortho) {
+        return tr("Grid, Ortho");
+    }
+    if (clicked.on_grid) {
+        return tr("Grid");
+    }
+    return clicked.ortho ? tr("Ortho") : QString{};
 }
 
 void CommandPanel::hover(const PickRequest& request) {
     last_view_ = request.view;
-    const std::optional<core::ArgumentSpec> next = next_argument();
-    if (!next || !takes_a_click(*next)) {
-        viewports_->clear_marker();
-        return;
-    }
+    last_hover_ = request;
+    // One snap search per move, for the marker and the status bar alike.
     const std::optional<ClickedPoint> clicked = clicked_point(request);
-    if (!clicked) {
+    Q_EMIT this->pointed(clicked ? std::optional{clicked->point} : std::nullopt);
+    const std::optional<core::ArgumentSpec> next = next_argument();
+    if (!next || !takes_a_click(*next) || !clicked) {
         viewports_->clear_marker();
         return;
     }
-    viewports_->set_marker(request.view, clicked->point,
-                           clicked->snap ? snap_kind_name(*clicked->snap) : QString{});
+    viewports_->set_marker(request.view, clicked->point, describe(*clicked));
+}
+
+void CommandPanel::hover_again() {
+    if (last_hover_) {
+        hover(*last_hover_);
+    }
+}
+
+void CommandPanel::set_snap_kinds(core::SnapKindSet kinds) {
+    snap_kinds_ = kinds;
+    hover_again();
+}
+
+void CommandPanel::set_grid_snap(std::optional<core::GridStep> step) {
+    grid_step_ = step;
+    hover_again();
+}
+
+void CommandPanel::set_ortho(bool on) {
+    ortho_ = on;
+    hover_again();
 }
 
 void CommandPanel::recall(bool older) {
@@ -1186,8 +1259,8 @@ bool CommandPanel::take_click(const PickRequest& request) {
         // digits), with what it snapped to.
         QString echo =
             u"%1,%2,%3"_s.arg(clicked->point.x).arg(clicked->point.y).arg(clicked->point.z);
-        if (clicked->snap) {
-            echo += u" (%1)"_s.arg(snap_kind_name(*clicked->snap));
+        if (const QString what = describe(*clicked); !what.isEmpty()) {
+            echo += u" (%1)"_s.arg(what);
         }
         report(kPrompt.toString() + echo);
         asking->command.arguments.push_back(core::Argument{.value = clicked->point, .column = 1});

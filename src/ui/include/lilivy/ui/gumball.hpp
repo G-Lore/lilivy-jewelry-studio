@@ -48,6 +48,13 @@ public:
     /// Whether a drag is going on.
     [[nodiscard]] bool dragging() const noexcept { return drag_.has_value(); }
 
+    /// Shows the gumball where it belongs, or never (the status bar's
+    /// Gumball chip). Turning it off ends a drag going on, as Esc does.
+    void set_enabled(bool enabled);
+
+    /// Whether the gumball is shown where it belongs.
+    [[nodiscard]] bool gumball_enabled() const noexcept { return enabled_; }
+
 Q_SIGNALS:
     /// The drag's edit could not be made; `reason` is for a person to read.
     void refused(const QString& reason);
@@ -83,6 +90,7 @@ private:
     CommandPanel* commands_;
     std::optional<core::Point3> centre_;
     std::optional<Drag> drag_;
+    bool enabled_ = true;
 };
 
 }  // namespace lilivy::ui

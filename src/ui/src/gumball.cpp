@@ -44,11 +44,19 @@ Gumball::Gumball(DocumentController& document, ViewportGrid& viewports, CommandP
     place();
 }
 
+void Gumball::set_enabled(bool enabled) {
+    enabled_ = enabled;
+    if (!enabled && drag_) {
+        cancel();
+    }
+    place();
+}
+
 void Gumball::place() {
     const auto ids = document_->selection().ids();
     centre_.reset();
     // While a command waits, a click is the command's.
-    if (!ids.empty() && !commands_->waiting()) {
+    if (enabled_ && !ids.empty() && !commands_->waiting()) {
         if (const auto box = bounds_of(document_->document().model(), ids)) {
             centre_ = centre_of(*box);
         }

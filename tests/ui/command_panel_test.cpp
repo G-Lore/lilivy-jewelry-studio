@@ -11,9 +11,11 @@
 #include <QPlainTextEdit>
 #include <QPoint>
 #include <QPointF>
+#include <QSettings>
 #include <QString>
 #include <QStringList>
 #include <QTest>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -25,6 +27,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -44,6 +47,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/main_window.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
@@ -97,6 +101,38 @@ core::Point3 centre_of(const geometry::Object& circle) {
     return found->point;
 }
 
+// A click in the Top view straight down onto its plane at (`x`, `y`): what
+// the view would report, short of a projection, which only object snaps
+// read, and a document with no objects has none.
+PickRequest top_click(float x, float y) {
+    return {.view = core::StandardView::Top,
+            .ray = {.origin = {.x = x, .y = y, .z = 10.0F}, .direction = {.x = 0, .y = 0, .z = -1}},
+            .view_projection = core::Mat4::identity(),
+            .width = 100.0F,
+            .height = 100.0F,
+            .x = 50.0F,
+            .y = 50.0F};
+}
+
+// Whether `actual` is (`x`, `y`, `z`), to `tolerance`; says where it is if not.
+bool is_at(const core::Point3& actual, double x, double y, double z, double tolerance = 1e-9) {
+    const bool close = std::abs(actual.x - x) < tolerance && std::abs(actual.y - y) < tolerance &&
+                       std::abs(actual.z - z) < tolerance;
+    if (!close) {
+        qWarning("At %g, %g, %g", actual.x, actual.y, actual.z);
+    }
+    return close;
+}
+
+// The two ends of the line object `line`, from and to.
+std::pair<core::Point3, core::Point3> ends_of(const geometry::Object& line) {
+    if (line.edges.edges.empty() || line.edges.edges.front().points.size() < 2) {
+        qFatal("The object is not a line");
+    }
+    const std::vector<core::Point3>& points = line.edges.edges.front().points;
+    return {points.front(), points.back()};
+}
+
 // A main window, shown and active, holding a 10 mm cube from the origin,
 // selected, with a command waiting for its edges once `start` has typed it.
 struct CubeToRound {
@@ -146,6 +182,11 @@ class CommandPanelTest final : public QObject {
     Q_OBJECT
 
 private Q_SLOTS:
+    // Every test starts from the default settings (all ui tests share one
+    // file): a test that fails before it restores a switch it turned off
+    // must not take the tests after it down too.
+    void init() { QSettings{}.clear(); }
+
     // A typed box goes through the undo stack: it is in the model, and a
     // typed undo takes it away again.
     void box_and_undo() {
@@ -251,7 +292,7 @@ private Q_SLOTS:
         QCOMPARE(log_of(panel).last(), u"The axis direction has no length"_s);
         type_line(panel, u"move 2000,0,0"_s);
         QVERIFY2(log_of(panel).last().contains(u"beyond"_s), qPrintable(log_of(panel).last()));
-        QVERIFY(near(bounds().min, 0.0, 0.0, 0.0));
+        QVERIFY(is_at(bounds().min, 0.0, 0.0, 0.0));
     }
 
     // Ctrl+Z and Ctrl+Y typed in the command line reach Edit > Undo and
@@ -1084,6 +1125,104 @@ private Q_SLOTS:
         QVERIFY2(
             std::abs(centre.x - 10.0) < 0.25 && std::abs(centre.y - 10.0) < 0.25 && centre.z == 0.0,
             qPrintable(u"%1, %2, %3"_s.arg(centre.x).arg(centre.y).arg(centre.z)));
+    }
+
+    // Grid Snap at 0.5 mm: a click on the plane at 3.2, 1.7 puts the
+    // circle's centre at 3.0, 1.5, and the log says it snapped to the grid.
+    // Off again, the same click lands where it is.
+    void grid_snap_rounds_a_click_on_the_plane() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        panel.set_grid_snap(core::GridStep::Half);
+        type_line(panel, u"circle"_s);
+        QVERIFY(panel.take_click(top_click(3.2F, 1.7F)));
+        QVERIFY2(log_of(panel).at(log_of(panel).size() - 2).endsWith(u"(Grid)"_s),
+                 qPrintable(log_of(panel).join(u'\n')));
+        type_line(panel, u"2"_s);
+        QVERIFY(is_at(centre_of(document.document().model().objects().back()), 3.0, 1.5, 0.0));
+
+        panel.set_grid_snap(std::nullopt);
+        type_line(panel, u"circle"_s);
+        QVERIFY(panel.take_click(top_click(3.2F, 1.7F)));
+        QVERIFY(!log_of(panel).at(log_of(panel).size() - 2).contains(u'('));
+        type_line(panel, u"2"_s);
+        QVERIFY(
+            is_at(centre_of(document.document().model().objects().back()), 3.2, 1.7, 0.0, 1e-6));
+    }
+
+    // An object snap in range wins over Grid Snap: the click near the
+    // cube's corner gives the corner, not a grid point on the plane.
+    void object_snap_wins_over_grid_snap() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        panel.set_grid_snap(core::GridStep::One);
+        type_line(panel, u"circle"_s);
+        scene.click(10, 10, QPoint(3, 2));
+        QVERIFY2(log_of(panel).at(log_of(panel).size() - 2).endsWith(u"(End)"_s),
+                 qPrintable(log_of(panel).join(u'\n')));
+        type_line(panel, u"2"_s);
+        QVERIFY(
+            is_at(centre_of(scene.document.document().model().objects().back()), 10.0, 10.0, 10.0));
+        panel.set_grid_snap(std::nullopt);
+    }
+
+    // Ortho keeps a clicked point on the nearer axis line through the
+    // command's last point; with no point yet, a click stays where it is.
+    // With Grid Snap on too, the point is rounded first, then kept square:
+    // from a typed 0.4, 0.4 a click at 3.2, 0.9 rounds to 3, 1 and ends at
+    // 3, 0.4 (ortho first would give 3, 0).
+    void ortho_keeps_a_click_square_to_the_last_point() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        panel.set_ortho(true);
+        type_line(panel, u"line"_s);
+        QVERIFY(panel.take_click(top_click(1.0F, 1.5F)));
+        QVERIFY(!log_of(panel).at(log_of(panel).size() - 2).contains(u'('));
+        QVERIFY(panel.take_click(top_click(4.25F, 2.0F)));
+        QVERIFY2(log_of(panel).at(log_of(panel).size() - 2).endsWith(u"(Ortho)"_s),
+                 qPrintable(log_of(panel).join(u'\n')));
+        auto [from, to] = ends_of(document.document().model().objects().back());
+        QVERIFY(is_at(from, 1.0, 1.5, 0.0));
+        QVERIFY(is_at(to, 4.25, 1.5, 0.0));
+
+        panel.set_grid_snap(core::GridStep::One);
+        type_line(panel, u"line 0.4,0.4,0"_s);
+        QVERIFY(panel.take_click(top_click(3.2F, 0.9F)));
+        QVERIFY2(log_of(panel).at(log_of(panel).size() - 2).endsWith(u"(Grid, Ortho)"_s),
+                 qPrintable(log_of(panel).join(u'\n')));
+        std::tie(from, to) = ends_of(document.document().model().objects().back());
+        QVERIFY(is_at(to, 3.0, 0.4, 0.0));
+    }
+
+    // The status bar's Osnap chip off: the click near the cube's corner
+    // lands on the plane, and the kinds' row is greyed; on again, every
+    // kind is back as it was.
+    void osnap_off_puts_a_click_on_the_plane() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        auto* chip = scene.window.findChild<QToolButton*>(u"status_osnap"_s);
+        auto* end = scene.window.findChild<QToolButton*>(u"osnap_end"_s);
+        QVERIFY(chip != nullptr && end != nullptr);
+        QVERIFY(chip->isChecked());
+        chip->click();
+        QVERIFY(panel.snap_kinds() == core::SnapKindSet::none());
+        QVERIFY(!end->isEnabled());
+        QVERIFY(end->isChecked());
+
+        type_line(panel, u"circle"_s);
+        scene.click(10, 10, QPoint(3, 2));
+        QVERIFY(!log_of(panel).at(log_of(panel).size() - 2).contains(u'('));
+        type_line(panel, u"2"_s);
+        const core::Point3 centre = centre_of(scene.document.document().model().objects().back());
+        QCOMPARE(centre.z, 0.0);
+
+        chip->click();  // Back on, for the tests that follow.
+        QVERIFY(panel.snap_kinds() == core::SnapKindSet::all());
+        QVERIFY(end->isEnabled());
     }
 
     // A point typed while the command asks for it is taken as a click

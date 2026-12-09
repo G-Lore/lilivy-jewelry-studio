@@ -7,9 +7,11 @@
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QString>
 #include <QTest>
+#include <QToolButton>
 
 #include <array>
 #include <cmath>
@@ -146,6 +148,11 @@ class GumballTest final : public QObject {
     Q_OBJECT
 
 private Q_SLOTS:
+    // Every test starts from the default settings (all ui tests share one
+    // file): a test that fails before it restores a switch it turned off
+    // must not take the tests after it down too.
+    void init() { QSettings{}.clear(); }
+
     // The gumball sits at the selection's centre, and only while something
     // is selected.
     void sits_at_the_selection_centre() {
@@ -289,6 +296,38 @@ private Q_SLOTS:
         QCOMPARE(scene.document.selection().ids().size(), std::size_t{1});
         scene.document.undo();
         QVERIFY(scene.document.document().model().objects().empty());
+    }
+
+    // The status bar's Gumball chip off: no view draws it, with the cube
+    // still selected, and a drag going on ends, moving nothing; on again,
+    // it is back at the selection's centre.
+    void gumball_off_draws_none_and_ends_a_drag() {
+        Cube scene;
+        QVERIFY(scene.open());
+        Viewport& top = scene.top();
+        auto* chip = scene.window.findChild<QToolButton*>(u"status_gumball"_s);
+        QVERIFY(chip != nullptr);
+        QVERIFY(chip->isChecked());
+        const QPoint press = scene.on_x_arrow(0.85);
+        QTest::mousePress(&top, Qt::LeftButton, Qt::NoModifier, press);
+        move_to(top, press + QPoint(40, 0), Qt::LeftButton);
+        QVERIFY(top.previewed(scene.cube));
+
+        chip->click();
+        for (const StandardView view : {StandardView::Top, StandardView::Front, StandardView::Right,
+                                        StandardView::Perspective}) {
+            QVERIFY(!scene.window.viewports().viewport(view).gumball().has_value());
+        }
+        QVERIFY(!top.previewed(scene.cube));
+        QTest::mouseRelease(&top, Qt::LeftButton, Qt::NoModifier, press + QPoint(80, 0));
+        QVERIFY(std::abs(scene.bounds().min.x) < 1e-9);
+        QCOMPARE(scene.document.selection().ids().size(), std::size_t{1});
+        QVERIFY(!top.gumball().has_value());
+
+        chip->click();  // Back on, for the tests that follow.
+        const auto centre = top.gumball();
+        QVERIFY(centre.has_value());
+        QCOMPARE(centre->x, 5.0);
     }
 };
 
