@@ -49,7 +49,8 @@ class CommandPanel;
 /// buttons, which narrate in the log. Delete is the `delete` command's own
 /// action (`cmd_delete`, Del).
 /// The View menu (`view`) holds an action per dock, `show_<name>`, that
-/// closes the dock and opens it again where it was. An edit the document
+/// closes the dock and opens it again where it was, and the actions of the
+/// five `view …` commands, which set the view area's layout. An edit the document
 /// refuses is reported in the status bar, which also holds the Osnap bar
 /// (`OsnapBar`): the snap kinds a clicked point may snap to.
 ///

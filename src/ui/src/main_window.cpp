@@ -29,6 +29,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/command_actions.hpp"
+#include "lilivy/ui/command_catalogue.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/gumball.hpp"
@@ -197,6 +198,14 @@ MainWindow::MainWindow(DocumentController& document)
     add_toggle(*view, *layers_);
     add_toggle(*view, *properties_);
     add_toggle(*view, *command_);
+    // The layouts of the view area, as the tabs under it choose them.
+    view->addSeparator();
+    for (const CommandDescriptor& command : kCommands) {
+        if (QAction* layout = actions.action(command.name);
+            command.name.starts_with("view ") && layout != nullptr) {
+            view->addAction(layout);
+        }
+    }
 
     connect(document_, &DocumentController::changed, this, &MainWindow::document_changed);
     connect(document_, &DocumentController::selection_changed, this,

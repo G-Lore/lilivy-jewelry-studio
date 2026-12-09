@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/view_area.hpp"
 
+#include <QLineEdit>
 #include <QObject>
 #include <QSignalSpy>
 #include <QString>
@@ -11,6 +12,8 @@
 #include <optional>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/ui/command_panel.hpp"
+#include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
@@ -64,6 +67,24 @@ private Q_SLOTS:
         QCOMPARE(tab_changed.count(), 0);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(area.grid().maximised(), StandardView::Right);
+    }
+
+    // `view front` typed in the command line does what the Front tab
+    // does, and `view four` what Four Views does.
+    void typed_command_moves_the_tab() {
+        ViewArea area;
+        DocumentController document;
+        CommandPanel panel(document, area.grid());
+        auto* input = panel.findChild<QLineEdit*>(u"command_input"_s);
+        QVERIFY(input != nullptr);
+        QTest::keyClicks(input, u"view front"_s);
+        QTest::keyClick(input, Qt::Key_Return);
+        QCOMPARE(area.grid().maximised(), StandardView::Front);
+        QCOMPARE(area.tabs().currentIndex(), ViewArea::tab_of(StandardView::Front));
+        QTest::keyClicks(input, u"view four"_s);
+        QTest::keyClick(input, Qt::Key_Return);
+        QCOMPARE(area.grid().maximised(), std::nullopt);
+        QCOMPARE(area.tabs().currentIndex(), 0);
     }
 
     // A double-click in the maximised view restores the grid and selects

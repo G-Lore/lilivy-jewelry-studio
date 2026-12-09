@@ -49,7 +49,9 @@ namespace lilivy::ui {
 /// column.
 ///
 /// The commands: `box <x> <y> <z>`, `undo`, `redo`, `layer new <name>`,
-/// `layer current <name>`, `zoom extents`, `delete` (the selected objects,
+/// `layer current <name>`, `zoom extents`, `view four`, `view perspective`,
+/// `view top`, `view front` and `view right` (the layout of the view area:
+/// `ViewportGrid::set_maximised`), `delete` (the selected objects,
 /// as one undo step), `select all` and `select none`. A unique prefix of each word
 /// will do (`z e`), and lengths are in millimetres, with an optional `mm`.
 ///
@@ -215,6 +217,8 @@ private:
     void run_layer_new(const core::ParsedCommand& command);
     void run_layer_current(const core::ParsedCommand& command);
     void run_zoom_extents(const core::ParsedCommand& command);
+    /// `view four`, `view perspective`, `view top`, `view front`, `view right`.
+    void run_view(const core::ParsedCommand& command);
     void run_delete(const core::ParsedCommand& command);
     void run_select_all(const core::ParsedCommand& command);
     void run_select_none(const core::ParsedCommand& command);

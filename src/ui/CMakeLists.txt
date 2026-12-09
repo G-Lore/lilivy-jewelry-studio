@@ -103,6 +103,11 @@ qt_add_resources(lilivy_ui "icons"
         icons/torus.svg
         icons/undo.svg
         icons/union.svg
+        icons/view-four.svg
+        icons/view-front.svg
+        icons/view-perspective.svg
+        icons/view-right.svg
+        icons/view-top.svg
         icons/zoom-extents.svg)
 
 target_include_directories(lilivy_ui PUBLIC
