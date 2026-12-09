@@ -140,23 +140,30 @@ void ViewportGrid::zoom_extents() {
 
 Viewport& ViewportGrid::viewport(StandardView view) const { return *viewports_.at(index_of(view)); }
 
-void ViewportGrid::toggle_maximised(StandardView view) {
+void ViewportGrid::set_maximised(std::optional<StandardView> view) {
     if (maximised_ == view) {
+        return;
+    }
+    if (!view) {
         for (Viewport* other : viewports_) {
             other->show();
         }
         top_row_->show();
         bottom_row_->show();
-        maximised_.reset();
-        return;
+    } else {
+        for (Viewport* other : viewports_) {
+            other->setVisible(other->view() == *view);
+        }
+        const QWidget* row = viewport(*view).parentWidget();
+        top_row_->setVisible(row == top_row_);
+        bottom_row_->setVisible(row == bottom_row_);
     }
-    for (Viewport* other : viewports_) {
-        other->setVisible(other->view() == view);
-    }
-    const QWidget* row = viewport(view).parentWidget();
-    top_row_->setVisible(row == top_row_);
-    bottom_row_->setVisible(row == bottom_row_);
     maximised_ = view;
+    Q_EMIT this->maximised_changed();
+}
+
+void ViewportGrid::toggle_maximised(StandardView view) {
+    set_maximised(maximised_ == view ? std::nullopt : std::optional{view});
 }
 
 }  // namespace lilivy::ui
