@@ -60,9 +60,9 @@ on:
   schedule:
     - cron: '17 5 * * 1'   # Mondays 05:17 UTC; off the hour, when runners queue
   # By hand, from the Actions tab or `gh workflow run ci.yml --ref <branch>`.
-  # track_origins brings back the Valgrind option the memcheck gate leaves
-  # out, for an uninitialised-value report that does not reproduce locally:
-  # `-f track_origins=true`.
+  # track_origins brings back the Valgrind option the memcheck gate leaves out
+  # (ADR020), for an uninitialised-value report that does not reproduce
+  # locally: `-f track_origins=true`.
   workflow_dispatch:
     inputs:
       track_origins:
@@ -199,6 +199,11 @@ jobs:
       # which Valgrind sees. MMGT_OPT=0 matters only if a build selects OCCT's
       # FLEXIBLE memory manager, whose pooling would hide the kernel's memory.
       # The geometry tests set it too (a CTest property), for local runs.
+      #
+      # Memcheck runs only here: it is not in the local gate list (ADR020),
+      # so what makes it a merge gate is the `master` ruleset requiring this
+      # job's `gates` check. Moving this step to a job of its own, or renaming
+      # the job, un-requires it unless the ruleset names the new check.
       # VALGRIND_OPTS is empty except on a dispatched run that asks for
       # origins; Valgrind reads it on top of MEMORYCHECK_COMMAND_OPTIONS.
       - name: Valgrind memcheck

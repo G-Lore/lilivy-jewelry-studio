@@ -154,7 +154,9 @@ run · `convention` = discipline, not machine-checked.
   [CONTRIBUTING.md](../CONTRIBUTING.md) §Local hooks
 - **The gate list is run before every merge**, in the order
   [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates gives. CI runs the same list; if
-  the two disagree the doc is the contract and CI is the bug. `CI`/`convention`
+  the two disagree the doc is the contract and CI is the bug. Valgrind
+  memcheck is the one line only CI runs, required through the `gates` job
+  (ADR020). `CI`/`convention`
 - **Repository text is English.** Commits, PRs, issues, code comments and
   docs, so the project can be opened to outside contributors. `convention` ·
   [CONTRIBUTING.md](../CONTRIBUTING.md) (top)
@@ -199,7 +201,9 @@ run · `convention` = discipline, not machine-checked.
   on the GCC `debug` build (errors and definite/indirect leaks fail the
   test), the sanitizers on the Clang `asan` build — never both in one build.
   The one exception is UBSan's alignment check in OpenCASCADE's headers,
-  which its mesher trips (`tests/ubsan.supp`, ADR015).
+  which its mesher trips (`tests/ubsan.supp`, ADR015). Valgrind runs in
+  CI, not in the local gate list, except to reproduce a CI failure or to
+  change the memcheck run itself (ADR020).
   `CI` · [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates
 - **One CTest test per GoogleTest executable, one per ui suite, and
   `ctest -j`.** Valgrind then starts one process per executable or suite

@@ -79,7 +79,7 @@ because Valgrind is one of the gates and it does not run on Windows.
 
 cmake --preset debug && cmake --build --preset debug     # GCC
 ctest --preset debug -j "$(nproc)"                       # unit tests
-ctest --test-dir build/debug -T memcheck -j 4            # Valgrind
+ctest --test-dir build/debug -T memcheck -j 4            # Valgrind (CI runs it)
 
 cmake --preset asan && cmake --build --preset asan       # Clang 19
 ctest --preset asan -j "$(nproc)"                        # ASan + UBSan

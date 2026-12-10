@@ -51,7 +51,7 @@ set(LILIVY_SANITIZERS "" CACHE STRING
 # No --track-origins=yes: it doubles the run and finds nothing more; it only
 # says where an uninitialised value was created. To reproduce such a report,
 # add it through the environment, which Valgrind reads on top of these:
-# `VALGRIND_OPTS=--track-origins=yes ctest -T memcheck -R <test>`.
+# `VALGRIND_OPTS=--track-origins=yes ctest -T memcheck -R <test>` (ADR020).
 find_program(MEMORYCHECK_COMMAND valgrind)
 set(MEMORYCHECK_COMMAND_OPTIONS
     "--leak-check=full --show-leak-kinds=definite,indirect --errors-for-leak-kinds=definite,indirect --error-exitcode=1")
