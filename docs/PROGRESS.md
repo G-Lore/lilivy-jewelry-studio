@@ -138,7 +138,7 @@ and stable in real use).
 - [x] Main window with dockable Quick Commands, Recent, Layers, Properties
       and Command panels, and an action per panel in the View menu that closes it and reopens it in place
 - [x] `make_child`: Qt parent ownership through one checked function
-- [x] Headless ui tests under Valgrind and the sanitizers (`xvfb-run`)
+- [x] Headless ui tests under Valgrind and the sanitizers (Xvfb)
 - [x] Viewports: four OpenGL 4.5 views with a camera, maximise and restore;
       state kept per object, reading only the objects new to a view or
       changed, and the shapes' B-rep edges drawn as lines

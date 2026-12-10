@@ -9,6 +9,9 @@
 //
 // Settings (`QSettings`, the Osnap bar's) go to an INI file in a temporary
 // folder, removed at exit: a test run neither reads nor writes the user's.
+//
+// On Linux, under CTest, each run has an X display of its own
+// (own_display.hpp).
 #include <kddockwidgets/KDDockWidgets.h>
 
 #include <QApplication>
@@ -16,11 +19,14 @@
 #include <QTemporaryDir>
 
 #include "lilivy/ui/theme.hpp"
+#include "own_display.hpp"
 #include "suites.hpp"
 
 int main(int argc, char** argv) {
     using namespace Qt::StringLiterals;
 
+    // Before the application, which connects to it, and gone after it.
+    const lilivy::ui::test::OwnDisplay display;
     QApplication application(argc, argv);
     QApplication::setOrganizationName(u"Lilivy Tests"_s);
     QApplication::setApplicationName(u"lilivy_ui_tests"_s);
