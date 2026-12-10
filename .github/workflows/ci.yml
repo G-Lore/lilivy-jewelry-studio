@@ -59,14 +59,25 @@ on:
     branches: [master]
   schedule:
     - cron: '17 5 * * 1'   # Mondays 05:17 UTC; off the hour, when runners queue
+  # By hand, from the Actions tab or `gh workflow run ci.yml --ref <branch>`.
+  # track_origins brings back the Valgrind option the memcheck gate leaves
+  # out, for an uninitialised-value report that does not reproduce locally:
+  # `-f track_origins=true`.
   workflow_dispatch:
+    inputs:
+      track_origins:
+        description: Run Valgrind memcheck with --track-origins=yes
+        type: boolean
+        default: false
 
 # A newer run supersedes an older one on a pull request only. Every other run
-# gets a group of its own (its commit): a group holds one pending run, and a
-# newly queued one cancels it even without cancel-in-progress, so a shared
-# master group would drop the run of a merge that landed between two others.
+# gets a group of its own (its event and commit): a group holds one pending
+# run, and a newly queued one cancels it even without cancel-in-progress, so
+# a shared master group would drop the run of a merge that landed between
+# two others, and a dispatched run in its commit's group would drop, or be
+# dropped by, that commit's push run.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -188,9 +199,12 @@ jobs:
       # which Valgrind sees. MMGT_OPT=0 matters only if a build selects OCCT's
       # FLEXIBLE memory manager, whose pooling would hide the kernel's memory.
       # The geometry tests set it too (a CTest property), for local runs.
+      # VALGRIND_OPTS is empty except on a dispatched run that asks for
+      # origins; Valgrind reads it on top of MEMORYCHECK_COMMAND_OPTIONS.
       - name: Valgrind memcheck
         env:
           MMGT_OPT: '0'
+          VALGRIND_OPTS: ${{ inputs.track_origins && '--track-origins=yes' || '' }}
         run: ctest --test-dir build/debug -T memcheck --output-on-failure -j 4
 
       - name: Build (Clang, ASan + UBSan)
