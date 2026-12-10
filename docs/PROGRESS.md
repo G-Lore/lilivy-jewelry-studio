@@ -4,7 +4,8 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-09** — M2, the modeling core, has landed.
+> Snapshot: **2026-12-10** — M2, the modeling core, has landed, and so
+> has the themed shell that M3's jewelry tools will stand in.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
 > runs over the three layers, the `ui` tests headless. `lilivy` opens a
