@@ -85,7 +85,7 @@ The ordered gate list, and the exact commands, are CONTRIBUTING.md §Gates.
 | Format | `scripts/check-format.sh` (clang-format 19) | CI, pre-push, locally |
 | Warnings as errors | GCC and Clang `-Werror`, MSVC `/W4 /WX` | every build |
 | Unit tests | GoogleTest via CTest | CI + locally |
-| Valgrind memcheck | `ctest --test-dir build/debug -T memcheck` | CI + WSL2 |
+| Valgrind memcheck | `ctest --test-dir build/debug -T memcheck -j 4` | CI + WSL2 |
 | ASan + UBSan | `asan` preset (Clang 19) | CI + WSL2 |
 | clang-tidy + cppcheck | `scripts/lint.sh`, `.clang-tidy` profile | CI + WSL2 |
 | MSVC + ASan | `msvc-debug` preset with `-DLILIVY_SANITIZERS=address` | CI (`msvc` job) + Windows |

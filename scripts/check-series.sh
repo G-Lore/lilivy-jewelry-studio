@@ -166,7 +166,7 @@ build_one() {
 }
 
 test_one() {
-	(cd "$wt" && ctest --preset debug >/dev/null)
+	(cd "$wt" && ctest --preset debug -j "$(nproc)" >/dev/null)
 }
 
 if [ "$quick" = 1 ]; then

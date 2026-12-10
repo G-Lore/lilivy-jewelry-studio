@@ -78,11 +78,11 @@ because Valgrind is one of the gates and it does not run on Windows.
 # the packages, vcpkg and VCPKG_ROOT: CONTRIBUTING.md, Prerequisites
 
 cmake --preset debug && cmake --build --preset debug     # GCC
-ctest --preset debug                                     # unit tests
-ctest --test-dir build/debug -T memcheck                 # Valgrind
+ctest --preset debug -j "$(nproc)"                       # unit tests
+ctest --test-dir build/debug -T memcheck -j 4            # Valgrind
 
 cmake --preset asan && cmake --build --preset asan       # Clang 19
-ctest --preset asan                                      # ASan + UBSan
+ctest --preset asan -j "$(nproc)"                        # ASan + UBSan
 scripts/lint.sh                                          # clang-tidy + cppcheck
 
 build/debug/src/app/lilivy                               # run it (needs a display)

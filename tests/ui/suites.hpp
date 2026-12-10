@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// One QtTest class per source file, all run by one executable (tests/ui/
-// main.cpp): one process keeps a Valgrind run to a single Qt start-up. Each
+// One QtTest class per source file, all in one executable (tests/ui/main.cpp),
+// which runs one of them, named with `--suite`, or every one. CTest runs each
+// in a process of its own, so `ctest -j` runs them side by side. Each
 // returns QTest::qExec's count of failed test functions.
 
 namespace lilivy::ui::test {
