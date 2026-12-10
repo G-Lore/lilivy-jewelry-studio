@@ -25,7 +25,7 @@ Everything in the repository — commits, PRs, issues, comments, docs — is in
 scripts/check-format.sh            # format check (--fix rewrites)
 cmake --preset debug && cmake --build --preset debug     # GCC build
 ctest --preset debug -j "$(nproc)"   # unit tests (the ui tests start their own Xvfb)
-ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind (-j 4: memory)
+ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind: CI only, locally in two cases (ADR020)
 cmake --preset asan && cmake --build --preset asan       # Clang 19, ASan+UBSan
 ctest --preset asan -j "$(nproc)"    # tests under sanitizers
 scripts/lint.sh                    # clang-tidy + cppcheck (needs the asan build)
@@ -64,7 +64,8 @@ indexed in [docs/HOUSE-RULES.md](docs/HOUSE-RULES.md).
    Enforced by CI (the build steps).
 2. **Memory-clean under Valgrind and ASan/UBSan.** Every test passes under
    `ctest -T memcheck` (errors and definite/indirect leaks fail) and under the
-   `asan` preset. Enforced by CI.
+   `asan` preset. Enforced by CI; memcheck runs only there, not in the local
+   gate list (ADR020, CONTRIBUTING.md §Gates).
 3. **The safe C++ subset** — no owning raw pointers, no casts that bypass the
    type system, errors as `std::expected` values, no exceptions out of our
    code. Enforced by clang-tidy with `WarningsAsErrors: '*'` and cppcheck in

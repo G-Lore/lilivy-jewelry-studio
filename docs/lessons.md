@@ -65,9 +65,12 @@ starts as one still leaks (#40). No Valgrind suppression was added: each
 leak also happens in the application, where a suppression hides nothing
 from the user.
 
-**Lesson.** Run a new kernel API under memcheck on its own, one test at a
-time (`valgrind --leak-check=full build/debug/tests/... --gtest_filter=...`),
-before building on it. The full run takes about eleven minutes and mixes
-every test's leaks into one log. Before suppressing a third-party leak, ask
-whether the application pays for it too. If it does, the fix is to avoid
-the leaking path.
+**Lesson.** Run a new kernel API under a leak checker on its own, one test
+at a time, before building on it: the `asan` build's tests
+(`build/asan/tests/... --gtest_filter=...`), whose LeakSanitizer reports
+all four of these leaks when each fix is reverted. What only memcheck
+sees is left to CI, and reproduced one test at a time when it reports
+(ADR020, CONTRIBUTING.md §Gates). A run of every test mixes every test's
+leaks into one log. Before suppressing a third-party leak, ask whether the
+application pays for it too. If it does, the fix is to avoid the leaking
+path.
