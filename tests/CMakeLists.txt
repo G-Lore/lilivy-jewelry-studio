@@ -120,10 +120,11 @@ list(LENGTH lilivy_ui_suites cost)
 foreach(suite IN LISTS lilivy_ui_suites)
     set(test lilivy_ui_tests.${suite})
     add_test(NAME ${test} COMMAND lilivy_ui_tests --suite ${suite})
-    # Under Valgrind the longest suite, Command Panel, takes twelve to
-    # fourteen minutes on a fast machine and more on CI's runner, close
-    # enough to CTest's default of 1500 s to fail on a slow day. An hour,
-    # well inside the CI job's limit; a test that hangs still fails.
+    # Under Valgrind the longest suite, Command Panel, took 1185 s on CI's
+    # runner with --track-origins=yes, which a reproduction adds back
+    # (VALGRIND_OPTS), close enough to CTest's default of 1500 s to fail on
+    # a slow day. An hour, well inside the CI job's limit; a test that hangs
+    # still fails.
     set_tests_properties(${test} PROPERTIES COST ${cost} TIMEOUT 3600)
     math(EXPR cost "${cost} - 1")
     # On Linux the test needs an X display, and starts an Xvfb server of its
