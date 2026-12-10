@@ -158,14 +158,15 @@ no_build_inputs() {
 # incremental build. No affected-tests lister exists yet, so test_one ignores
 # its arguments and runs the whole suite; a lister added later must come with
 # a test_one that honours them, or the walk reports a narrowing it never did.
-# The ui tests open windows, so ctest runs under its own virtual X display
-# (xvfb-run -a), as in §Gates: never on the desktop's display, if any.
+# The ui tests open windows, each on a virtual X display of its own that the
+# test starts (tests/ui/own_display.hpp), as in §Gates: never on the
+# desktop's display, if any.
 build_one() {
 	(cd "$wt" && cmake --preset debug >/dev/null && cmake --build --preset debug >/dev/null)
 }
 
 test_one() {
-	(cd "$wt" && xvfb-run -a ctest --preset debug >/dev/null)
+	(cd "$wt" && ctest --preset debug >/dev/null)
 }
 
 if [ "$quick" = 1 ]; then

@@ -53,8 +53,8 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
   what vcpkg's Qt takes from the system for its X11 platform plugin, and the
   autotools build `gperf`, a build tool of vcpkg's fontconfig.
 - **A display for the ui tests:** `xvfb` (with `xauth` and Mesa's DRI
-  drivers) gives them a virtual one, and §Gates runs every `ctest` under
-  `xvfb-run -a`. `QT_QPA_PLATFORM=xcb xvfb-run -a build/debug/tests/lilivy_ui_tests`
+  drivers) gives them a virtual one: under CTest each ui test starts its own
+  (§Gates). `QT_QPA_PLATFORM=xcb xvfb-run -a build/debug/tests/lilivy_ui_tests`
   runs them directly, with QtTest's full report. The application itself is
   `build/debug/src/app/lilivy`, and needs a real display (WSLg provides one
   on Windows 11).
@@ -508,18 +508,20 @@ every push to `master` and weekly.
 ```sh
 scripts/check-format.sh                          # clang-format, no rewrite
 cmake --preset debug && cmake --build --preset debug   # GCC, -Werror
-xvfb-run -a ctest --preset debug                 # unit tests
-xvfb-run -a ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
+ctest --preset debug                             # unit tests
+ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
 cmake --preset asan && cmake --build --preset asan     # Clang, ASan + UBSan
-xvfb-run -a ctest --preset asan                  # unit tests under sanitizers
+ctest --preset asan                              # unit tests under sanitizers
 scripts/lint.sh                                  # clang-tidy + cppcheck
 ```
 
-Every `ctest` runs under `xvfb-run -a`, a virtual X display of its own: the ui
-tests open windows, and need a display even where there is no desktop (CI,
-a plain SSH session), and they should not open on the desktop where there is
-one (WSLg). Wrapping `ctest`, rather than setting a launcher on the test, keeps
-Valgrind on the test itself instead of on the `xvfb-run` script.
+The ui tests open windows. Under CTest each test process on Linux starts a
+virtual X display of its own, an Xvfb server ([`tests/ui/own_display.hpp`](tests/ui/own_display.hpp)):
+they need a display even where there is no desktop (CI, a plain SSH
+session), they should not open on the desktop where there is one (WSLg),
+and tests run side by side must not share one, whose input focus and
+pointer they would take from each other. Started by the test, the server is
+a child Valgrind does not trace, so memcheck stays on the test itself.
 
 Valgrind and the sanitizers are never combined in one build: they instrument
 memory in incompatible ways, so Valgrind runs on the plain GCC `debug` build

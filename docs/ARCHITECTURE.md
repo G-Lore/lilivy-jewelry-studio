@@ -258,7 +258,7 @@ holds nothing a test would want to reach.
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
-| `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless under `xvfb-run` |
+| `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless, each on an Xvfb server it starts |
 
 ## Key data flow
 

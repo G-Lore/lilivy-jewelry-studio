@@ -39,3 +39,18 @@
    fun:loadu128*
    fun:*aeshash128_lt16*
 }
+
+# Qt's forkfd, the first time a QProcess starts a child, asks whether the
+# kernel supports pidfd waits by calling waitid(P_PIDFD) with a null infop,
+# on purpose: the answer is in the error code, and nothing is written.
+# Valgrind checks the null pointer as a buffer the call would fill. Seen at
+# QProcess::start in tests/ui/own_display_xvfb.cpp (the ui tests' Xvfb
+# server). Matched on that probe function alone, which takes no input.
+{
+   qt-forkfd-pidfd-probe-null-waitid-infop
+   Memcheck:Param
+   waitid(infop)
+   fun:syscall
+   fun:sys_waitid
+   fun:detect_clone_pidfd_support
+}

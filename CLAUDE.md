@@ -24,10 +24,10 @@ Everything in the repository — commits, PRs, issues, comments, docs — is in
 # every configure needs VCPKG_ROOT (CONTRIBUTING.md §Prerequisites)
 scripts/check-format.sh            # format check (--fix rewrites)
 cmake --preset debug && cmake --build --preset debug     # GCC build
-xvfb-run -a ctest --preset debug   # unit tests (the ui tests need a display)
-xvfb-run -a ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
+ctest --preset debug               # unit tests (the ui tests start their own Xvfb)
+ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
 cmake --preset asan && cmake --build --preset asan       # Clang 19, ASan+UBSan
-xvfb-run -a ctest --preset asan    # tests under sanitizers
+ctest --preset asan                # tests under sanitizers
 scripts/lint.sh                    # clang-tidy + cppcheck (needs the asan build)
 
 # focused: one GoogleTest case, directly
