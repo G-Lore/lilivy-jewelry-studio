@@ -24,14 +24,16 @@ Everything in the repository — commits, PRs, issues, comments, docs — is in
 # every configure needs VCPKG_ROOT (CONTRIBUTING.md §Prerequisites)
 scripts/check-format.sh            # format check (--fix rewrites)
 cmake --preset debug && cmake --build --preset debug     # GCC build
-ctest --preset debug               # unit tests (the ui tests start their own Xvfb)
-ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
+ctest --preset debug -j "$(nproc)"   # unit tests (the ui tests start their own Xvfb)
+ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind (-j 4: memory)
 cmake --preset asan && cmake --build --preset asan       # Clang 19, ASan+UBSan
-ctest --preset asan                # tests under sanitizers
+ctest --preset asan -j "$(nproc)"    # tests under sanitizers
 scripts/lint.sh                    # clang-tidy + cppcheck (needs the asan build)
 
 # focused: one GoogleTest case, directly
 build/debug/tests/lilivy_core_tests --gtest_filter='UsRingSize.*'
+# focused: one ui suite, or one test function of it
+QT_QPA_PLATFORM=xcb xvfb-run -a build/debug/tests/lilivy_ui_tests --suite viewport box_is_drawn
 
 # run the application (needs a display: WSLg on Windows 11)
 build/debug/src/app/lilivy

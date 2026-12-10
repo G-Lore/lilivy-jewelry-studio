@@ -201,9 +201,12 @@ run · `convention` = discipline, not machine-checked.
   The one exception is UBSan's alignment check in OpenCASCADE's headers,
   which its mesher trips (`tests/ubsan.supp`, ADR015).
   `CI` · [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates
-- **One CTest test per test executable.** Valgrind then starts one process
-  per executable rather than one per GoogleTest case, which keeps the memcheck
-  gate affordable. `convention` · [`tests/CMakeLists.txt`](../tests/CMakeLists.txt)
+- **One CTest test per GoogleTest executable, one per ui suite, and
+  `ctest -j`.** Valgrind then starts one process per executable or suite
+  rather than one per test case, which keeps the memcheck gate affordable;
+  it gives each process one core, so `-j` runs the ui suites side by side,
+  from the one `lilivy_ui_tests` executable (`--suite <name>`).
+  `convention` · [`tests/CMakeLists.txt`](../tests/CMakeLists.txt)
 - **A factory's tests cover its rejections**, not only the happy path — the
   rejection is what makes "valid by construction" true. `convention`
 

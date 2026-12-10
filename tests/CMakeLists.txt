@@ -62,24 +62,37 @@ add_test(NAME lilivy_geometry_tests COMMAND lilivy_geometry_tests)
 # manager, whose pooling would hide the kernel's memory: set here, as a guard
 # against that, so every run of the test gets it, a local memcheck included.
 set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
+# Under Valgrind it runs a little longer than the Ribbon suite and less than
+# Main Window: its COST ranks it between them in the ui suites' order
+# (below), so a fresh tree starts it early rather than last.
+set_tests_properties(lilivy_geometry_tests PROPERTIES COST 11.5)
 
 # QtTest rather than GoogleTest: it drives the event loop and the widgets.
-# One executable, one CTest test, as above (tests/ui/main.cpp runs every suite).
-add_executable(lilivy_ui_tests
-    ui/command_panel_test.cpp
-    ui/gumball_test.cpp
-    ui/icons_test.cpp
-    ui/layers_panel_test.cpp
-    ui/main.cpp
-    ui/main_window_test.cpp
-    ui/make_child_test.cpp
-    ui/properties_panel_test.cpp
-    ui/recent_commands_panel_test.cpp
-    ui/ribbon_test.cpp
-    ui/selection_test.cpp
-    ui/theme_test.cpp
-    ui/view_area_test.cpp
-    ui/viewport_test.cpp)
+# One executable for every suite: Qt and OpenCASCADE are linked statically,
+# so each ui test executable is a link of several GB of memory and close to
+# a GB of disk, too much to repeat per suite.
+#
+# The suites, one per ui/<suite>_test.cpp, from the longest under Valgrind to
+# the shortest. This list is the one source of both the executable's test
+# files and its CTest tests (below): a suite in ui/main.cpp's table but not
+# here is not compiled, and its entry does not link; one here but not in the
+# table fails its test.
+set(lilivy_ui_suites
+    command_panel
+    main_window
+    ribbon
+    gumball
+    selection
+    viewport
+    layers_panel
+    recent_commands_panel
+    view_area
+    properties_panel
+    make_child
+    icons
+    theme)
+list(TRANSFORM lilivy_ui_suites REPLACE "(.+)" "ui/\\1_test.cpp" OUTPUT_VARIABLE lilivy_ui_sources)
+add_executable(lilivy_ui_tests ui/main.cpp ${lilivy_ui_sources})
 # Each test process starts its own X server on Linux (ui/own_display.hpp).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(lilivy_ui_tests PRIVATE ui/own_display_xvfb.cpp)
@@ -90,35 +103,57 @@ set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
 lilivy_set_warnings(lilivy_ui_tests)
 # The same qt.conf as the application (cmake/QtRuntime.cmake), so the msvc
-# job's run of this test is also the check that the program finds its plugins.
+# job's run of these tests is also the check that the program finds its
+# plugins.
 lilivy_qt_runtime(lilivy_ui_tests)
 
-add_test(NAME lilivy_ui_tests COMMAND lilivy_ui_tests)
-# Every suite runs in this one process, and under Valgrind each main window a
-# test opens costs tens of seconds, most of it styling widgets and rendering
-# icons: past CTest's default of 1500 s once the ribbon came. An hour, well
-# inside the CI job's limit; a test that hangs still fails.
-set_tests_properties(lilivy_ui_tests PROPERTIES TIMEOUT 3600)
-# On Linux the test needs an X display, and starts an Xvfb server of its own
-# (LILIVY_UI_TESTS_OWN_DISPLAY, ui/own_display.hpp), so ctest needs no
-# xvfb-run, and ui tests run side by side never share a display, whose input
-# focus and pointer they would take from each other. The X11 platform is
-# named, so that a Wayland session (WSLg sets WAYLAND_DISPLAY) does not send
-# Qt looking for a plugin it lacks.
-# On Windows, the platform plugin is found through qt.conf (above). Qt also
-# searches QT_PLUGIN_PATH, so a value left by another Qt install could load
-# a foreign qwindows.dll: the test runs without it.
-if(WIN32)
-    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT_MODIFICATION
-        "QT_PLUGIN_PATH=unset:")
-else()
-    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=xcb;LILIVY_UI_TESTS_OWN_DISPLAY=1")
-    # libxkbcommon-x11 copies X atom names with strndup(name, length) out of
-    # replies that are not NUL-terminated, which is valid; ASan's
-    # strict_string_checks (the asan preset's ASAN_OPTIONS) wants the NUL and
-    # reports it as an overflow. Appended for this test alone, so it wins over
-    # the preset's value: every other test keeps the strict check.
-    set_tests_properties(lilivy_ui_tests PROPERTIES ENVIRONMENT_MODIFICATION
-        "ASAN_OPTIONS=string_append::strict_string_checks=0")
-endif()
+# One CTest test per suite, each running the executable with `--suite`
+# (ui/main.cpp). Under Valgrind a process runs on one core, and a main
+# window costs tens of seconds in it, most of it styling widgets and
+# rendering icons: in one process the suites ran one after the other, while
+# apart `ctest -j` runs them side by side.
+# Each test's COST follows its place in the list, longest first: CTest
+# starts the costliest tests first, so the longest suite never starts last.
+# An explicit COST also overrides the timings CTest records
+# (CTestCostData.txt), so this is the order on every run.
+list(LENGTH lilivy_ui_suites cost)
+foreach(suite IN LISTS lilivy_ui_suites)
+    set(test lilivy_ui_tests.${suite})
+    add_test(NAME ${test} COMMAND lilivy_ui_tests --suite ${suite})
+    # Under Valgrind the longest suite, Command Panel, takes twelve to
+    # fourteen minutes on a fast machine and more on CI's runner, close
+    # enough to CTest's default of 1500 s to fail on a slow day. An hour,
+    # well inside the CI job's limit; a test that hangs still fails.
+    set_tests_properties(${test} PROPERTIES COST ${cost} TIMEOUT 3600)
+    math(EXPR cost "${cost} - 1")
+    # On Linux the test needs an X display, and starts an Xvfb server of its
+    # own (LILIVY_UI_TESTS_OWN_DISPLAY, ui/own_display.hpp), so ctest needs
+    # no xvfb-run, and suites run side by side never share a display, whose
+    # input focus and pointer they would take from each other. The X11
+    # platform is named, so that a Wayland session (WSLg sets
+    # WAYLAND_DISPLAY) does not send Qt looking for a plugin it lacks.
+    # On Windows, the platform plugin is found through qt.conf (above). Qt
+    # also searches QT_PLUGIN_PATH, so a value left by another Qt install
+    # could load a foreign qwindows.dll: the test runs without it.
+    if(WIN32)
+        set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION
+            "QT_PLUGIN_PATH=unset:")
+    else()
+        set_tests_properties(${test} PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=xcb;LILIVY_UI_TESTS_OWN_DISPLAY=1")
+        # libxkbcommon-x11 copies X atom names with strndup(name, length)
+        # out of replies that are not NUL-terminated, which is valid; ASan's
+        # strict_string_checks (the asan preset's ASAN_OPTIONS) wants the
+        # NUL and reports it as an overflow. Appended for the ui tests alone,
+        # so it wins over the preset's value: every other test keeps the
+        # strict check.
+        set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION
+            "ASAN_OPTIONS=string_append::strict_string_checks=0")
+    endif()
+    # Elsewhere than on Linux there is no display of the test's own: every
+    # process shares the desktop and its focus, so the suites hold a lock
+    # and run one at a time.
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set_tests_properties(${test} PROPERTIES RESOURCE_LOCK desktop)
+    endif()
+endforeach()

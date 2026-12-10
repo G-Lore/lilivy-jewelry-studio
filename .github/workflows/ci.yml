@@ -176,9 +176,13 @@ jobs:
         run: cmake --preset debug && cmake --build --preset debug
 
       # The ui tests open windows: each starts an Xvfb server of its own
-      # (tests/ui/own_display.hpp), an untraced child under Valgrind.
+      # (tests/ui/own_display.hpp), an untraced child under Valgrind. `-j`
+      # runs the tests side by side, each ui suite a test of its own: Valgrind
+      # gives a process one core. Memcheck's -j is fixed at 4, this runner's
+      # cores: a process under Valgrind takes up to about 2 GB, so a machine
+      # with more cores than memory for them runs out at -j "$(nproc)".
       - name: Unit tests
-        run: ctest --preset debug
+        run: ctest --preset debug -j "$(nproc)"
 
       # A guard, not a fix: OCCT from vcpkg allocates with calloc and free,
       # which Valgrind sees. MMGT_OPT=0 matters only if a build selects OCCT's
@@ -187,13 +191,13 @@ jobs:
       - name: Valgrind memcheck
         env:
           MMGT_OPT: '0'
-        run: ctest --test-dir build/debug -T memcheck --output-on-failure
+        run: ctest --test-dir build/debug -T memcheck --output-on-failure -j 4
 
       - name: Build (Clang, ASan + UBSan)
         run: cmake --preset asan && cmake --build --preset asan
 
       - name: Unit tests under sanitizers
-        run: ctest --preset asan
+        run: ctest --preset asan -j "$(nproc)"
 
       - name: clang-tidy and cppcheck
         run: scripts/lint.sh

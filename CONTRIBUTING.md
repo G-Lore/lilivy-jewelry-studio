@@ -55,9 +55,10 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
 - **A display for the ui tests:** `xvfb` (with `xauth` and Mesa's DRI
   drivers) gives them a virtual one: under CTest each ui test starts its own
   (§Gates). `QT_QPA_PLATFORM=xcb xvfb-run -a build/debug/tests/lilivy_ui_tests`
-  runs them directly, with QtTest's full report. The application itself is
-  `build/debug/src/app/lilivy`, and needs a real display (WSLg provides one
-  on Windows 11).
+  runs them directly, with QtTest's full report; `--suite viewport` first
+  runs one suite, and a test function named after it only that one. The
+  application itself is `build/debug/src/app/lilivy`, and needs a real
+  display (WSLg provides one on Windows 11).
 - **The first configure builds OpenCASCADE and Qt from source**, which takes a long
   time (CI's measured figure is in ADR011). vcpkg keeps the result in its
   binary cache (`~/.cache/vcpkg/archives`), and the `debug` and `asan`
@@ -508,10 +509,10 @@ every push to `master` and weekly.
 ```sh
 scripts/check-format.sh                          # clang-format, no rewrite
 cmake --preset debug && cmake --build --preset debug   # GCC, -Werror
-ctest --preset debug                             # unit tests
-ctest --test-dir build/debug -T memcheck --output-on-failure   # Valgrind
+ctest --preset debug -j "$(nproc)"               # unit tests
+ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind
 cmake --preset asan && cmake --build --preset asan     # Clang, ASan + UBSan
-ctest --preset asan                              # unit tests under sanitizers
+ctest --preset asan -j "$(nproc)"                # unit tests under sanitizers
 scripts/lint.sh                                  # clang-tidy + cppcheck
 ```
 
@@ -522,6 +523,13 @@ session), they should not open on the desktop where there is one (WSLg),
 and tests run side by side must not share one, whose input focus and
 pointer they would take from each other. Started by the test, the server is
 a child Valgrind does not trace, so memcheck stays on the test itself.
+
+`-j` runs the tests side by side; it matters most under Valgrind, which gives
+each process one core, and is why each ui suite is a CTest test of its own
+(`lilivy_ui_tests.<suite>`, the one executable run with `--suite <suite>`).
+Memcheck's `-j` is fixed at 4: a process under Valgrind takes up to about
+2 GB, so a machine with more cores than memory for them runs out of memory at
+`-j "$(nproc)"`.
 
 Valgrind and the sanitizers are never combined in one build: they instrument
 memory in incompatible ways, so Valgrind runs on the plain GCC `debug` build
