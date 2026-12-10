@@ -47,9 +47,14 @@ set(LILIVY_SANITIZERS "" CACHE STRING
 
 # Valgrind settings used by `ctest -T memcheck`. Any error or definite leak
 # makes the test process exit non-zero, so the test fails.
+#
+# No --track-origins=yes: it doubles the run and finds nothing more; it only
+# says where an uninitialised value was created. To reproduce such a report,
+# add it through the environment, which Valgrind reads on top of these:
+# `VALGRIND_OPTS=--track-origins=yes ctest -T memcheck -R <test>`.
 find_program(MEMORYCHECK_COMMAND valgrind)
 set(MEMORYCHECK_COMMAND_OPTIONS
-    "--leak-check=full --show-leak-kinds=definite,indirect --errors-for-leak-kinds=definite,indirect --track-origins=yes --error-exitcode=1")
+    "--leak-check=full --show-leak-kinds=definite,indirect --errors-for-leak-kinds=definite,indirect --error-exitcode=1")
 # Third-party findings only (Qt's platform libraries: fontconfig, Mesa, X11),
 # one commented stanza each. Nothing in our own code is ever suppressed.
 set(MEMORYCHECK_SUPPRESSIONS_FILE "${PROJECT_SOURCE_DIR}/tests/valgrind.supp")
