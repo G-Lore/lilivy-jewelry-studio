@@ -36,17 +36,26 @@ yet be modeled has nothing to render.
 
 ## Current position
 
-**2026-12-08** — M0, M1 and M2 have landed. M2's work came in nine pull
+**2026-12-10** — M0, M1 and M2 have landed. M2's work came in nine pull
 requests: the scene kept per object, selection, curves and curved solids,
 sweeps, booleans, fillets, STEP and STL, object snaps with clicked points,
 and the gumball. The application now models: curves drawn from typed or
 snapped points become solids by sweeps, solids are combined by booleans
 and rounded by fillets, the selection moves, turns and scales on a
 gumball, and a design leaves and returns as STEP, with STL for printing.
+Four more pull requests, between M2 and M3, then dressed M1's shell as a
+themed one: a dark theme with icons of its own, every command on a ribbon
+and a Quick Commands dock, view tabs, title menus, Properties and Recent
+docks, and a construction grid with a status bar of modeling aids.
 Next is M3, the jewelry tools.
 
 ### Path history
 
+- **2026-12-08** — Built the themed shell — ribbon, Quick Commands, panels,
+  view tabs, status-bar toggles — before M3, so the jewelry tools land in
+  it: our own SVG icons through Qt Svg (ADR017), the theme from one table
+  of colour tokens (ADR018), and every button a command run by name through
+  the command line (ADR019).
 - **2026-12-07** — Kept a design as STEP, with names, layers and colours,
   until a native format exists, and imported STL as a polyhedral B-rep
   rather than as display-only meshes (ADR016).
