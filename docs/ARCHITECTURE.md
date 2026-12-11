@@ -13,8 +13,9 @@ reference-counted handles, and is slow to start, so everything outside
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
 All three layers exist. `ui` holds the main window, its docks, the Layers
-panel and the four viewports, and the `lilivy` executable shows a box in
-them: an object of the document, on a layer, added through the undo stack.
+panel and the four viewports, and the `lilivy` executable opens them on an
+empty document, which the File menu replaces with a new one or one read
+from a `.lilivy` file.
 
 ## Layers
 
@@ -256,9 +257,9 @@ them: an object of the document, on a layer, added through the undo stack.
 
 The application's entry point, `src/app/main.cpp` (the `lilivy`
 executable), starts Qt and KDDockWidgets, themes the application,
-creates the `DocumentController` and the `MainWindow` on it, and pushes an
-edit that adds a box to the current layer, so that Ctrl+Z takes it away; it
-holds nothing a test would want to reach.
+creates the `DocumentController`, which holds an empty document, and the
+`MainWindow` on it, and shows the window; it holds nothing a test would
+want to reach.
 
 ## Components
 

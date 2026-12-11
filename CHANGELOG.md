@@ -18,8 +18,8 @@ Headings within a section, in this order, omitting any that are empty:
   area surrounded by three dockable panels, Layers, Properties and Command;
   **View** closes a panel, and reopens a closed one where it was.
 - **Four viewports.** The central area shows the model from the Top, Front,
-  Right and in Perspective, shaded with the edges of its shapes drawn; for
-  now the model is a 20 × 20 × 10 mm box. Drag with the middle mouse button
+  Right and in Perspective, shaded with the edges of its shapes drawn. Lilivy
+  starts with an empty document. Drag with the middle mouse button
   to orbit the Perspective view, or with Shift held to pan it; in the other
   views the middle button pans. The wheel zooms. Double-click a view to fill
   the area with it, and again to bring the four back. The viewports need a
@@ -30,8 +30,8 @@ Headings within a section, in this order, omitting any that are empty:
   or press Space on it), and make it the current layer, where new objects go
   (the tick button above the list, or a double-click on its tick cell). Objects,
   curves included, are drawn in their layer's colour, and a hidden layer's
-  objects are not drawn. Every change, the box at start-up included, can be
-  undone with **Edit > Undo** (Ctrl+Z) and redone with **Edit > Redo**
+  objects are not drawn. Every change can be undone with **Edit > Undo**
+  (Ctrl+Z) and redone with **Edit > Redo**
   (Ctrl+Y or Ctrl+Shift+Z). A change that cannot be made, such as removing a
   layer with objects on it, says why in the status bar.
 - **The command line.** Type commands in the Command panel and press Enter:
