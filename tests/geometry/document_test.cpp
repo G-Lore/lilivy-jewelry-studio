@@ -511,5 +511,36 @@ TEST(DocumentGroup, EmptyGroupDoesNothing) {
     EXPECT_EQ(snapshot(document), empty);
 }
 
+TEST(DocumentHistory, CleanFollowsTheHistory) {
+    Document document;
+    EXPECT_FALSE(document.is_clean());
+    ASSERT_TRUE(document.push(add_box("Shank", LayerTable::kDefaultLayer)));
+    document.mark_clean();
+    EXPECT_TRUE(document.is_clean());
+    ASSERT_TRUE(document.undo());
+    EXPECT_FALSE(document.is_clean());
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_TRUE(document.is_clean());
+}
+
+// What a document read from a file needs: the design stays, with nothing to
+// undo or redo and no saved mark until one is set.
+TEST(DocumentHistory, ClearHistoryKeepsTheDesign) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Shank", LayerTable::kDefaultLayer)));
+    ASSERT_TRUE(document.push(add_box("Head", LayerTable::kDefaultLayer)));
+    ASSERT_TRUE(document.undo());
+    document.mark_clean();
+    const Snapshot before = snapshot(document);
+
+    document.clear_history();
+    EXPECT_FALSE(document.can_undo());
+    EXPECT_FALSE(document.can_redo());
+    EXPECT_FALSE(document.is_clean());
+    EXPECT_EQ(snapshot(document), before);
+    document.mark_clean();
+    EXPECT_TRUE(document.is_clean());
+}
+
 }  // namespace
 }  // namespace lilivy::geometry
