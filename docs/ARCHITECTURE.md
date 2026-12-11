@@ -36,9 +36,13 @@ from a `.lilivy` file.
   and what a drag of it does), a
   document's layers (`LayerTable`), the undo stack (`UndoStack`) and the
   command-line parser (`CommandRegistry`), and —
-  as they land — gem cuts and their proportions, metal alloys and
-  densities, setting rules. The camera is here rather than in `ui` because
-  it is plain arithmetic, tested without a GPU. The undo stack is a template
+  the casting alloys (`alloy.hpp`: each alloy's fineness and density,
+  its source cited, and `casting_weight`), what an object is in the jewel
+  (`role.hpp`: `ObjectRole`, plain or metal, and `BodyRole`, the roles a
+  modelling edit may give, which will never hold a gem), and — as they
+  land — gem cuts and their proportions, setting rules. The camera is
+  here rather than in `ui` because it is plain arithmetic, tested without
+  a GPU. The undo stack is a template
   over its records: the records of a document hold shapes, so they live in
   `geometry`, and `core` knows none of them. The parser maps a typed line
   to a handler id and its arguments, and runs nothing: what a command does
