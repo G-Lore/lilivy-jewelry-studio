@@ -12,6 +12,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -46,7 +47,8 @@ private:
 /// revision its model has never handed out, and its undo gives back the
 /// one before, so a revision is never reused for other geometry. Its layer,
 /// and with it its colour and whether it shows, is not geometry and leaves
-/// `revision` alone.
+/// `revision` alone; nor is its role, what it is in the jewel
+/// (`core::ObjectRole`), which an edit of its shape keeps.
 struct Object {
     ObjectId id;
     std::string name;
@@ -56,6 +58,7 @@ struct Object {
     core::Wireframe edges;
     std::vector<core::SnapCandidate> snaps;
     std::uint32_t revision = 0;
+    core::ObjectRole role = core::Plain{};
 };
 
 /// Why an edit of the model's objects was rejected.

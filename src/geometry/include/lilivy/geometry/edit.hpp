@@ -9,10 +9,13 @@
 #include <variant>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
+#include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -41,6 +44,7 @@ struct AddObject {
     core::Mesh mesh;
     core::Wireframe edges;
     std::vector<core::SnapCandidate> snaps;
+    core::BodyRole role;
     std::optional<ObjectId> id;  // Minted at the first apply, kept for a redo.
 };
 
@@ -54,6 +58,13 @@ struct ReplaceShape {
     std::vector<core::SnapCandidate> snaps;
     std::optional<std::uint32_t> revision;  // Minted at the first apply, kept for a redo.
     std::uint32_t previous = 0;
+};
+
+/// Swaps its role with the object's at each apply and revert, as
+/// `ReplaceShape` swaps geometry, so it holds whichever the object does not.
+struct SetRole {
+    ObjectId id;
+    core::ObjectRole role;
 };
 
 struct RemoveObject {
@@ -125,22 +136,35 @@ struct SetCurrentLayer {
 /// last, on the state that apply left (the undo stack's order guarantees
 /// both). Rules the records keep, beyond the layer table's own:
 /// - an object cannot be added to, removed from, moved onto or off, or
-///   given a new shape on a locked layer (`ModelError::LayerLocked`);
+///   given a new shape or role on a locked layer (`ModelError::LayerLocked`);
 /// - a layer that holds objects cannot be removed (`LayerError::InUse`).
 class Edit final {
 public:
     /// Adds a shape to `layer`, meshed for display now (`display`, faces and
     /// edges) to within `deflection`, so that a failure of the kernel is
-    /// reported before the edit exists.
+    /// reported before the edit exists. The object takes `role`, a body
+    /// role, which holds no gem: no modelling edit makes one.
     [[nodiscard]] static std::expected<Edit, GeometryError> add_object(
-        std::string name, core::LayerId layer, const Shape& shape, core::Millimetres deflection);
+        std::string name, core::LayerId layer, const Shape& shape, core::Millimetres deflection,
+        core::BodyRole role = core::Plain{});
     /// Gives object `id` `shape` in place of its own, meshed for display now
     /// as `add_object` meshes it, so that a failure of the kernel is reported
     /// before the edit exists. The object keeps its id, name, layer and place
     /// among the objects, and takes a new revision (`Object`); undo gives
     /// back its shape, mesh, edges and revision. Rejected on a locked layer.
+    /// The object keeps its role.
     [[nodiscard]] static std::expected<Edit, GeometryError> replace_shape(
         ObjectId id, const Shape& shape, core::Millimetres deflection);
+    /// `object` placed by `placement`: its shape (`geometry::transform`,
+    /// meshed for display now as `replace_shape` meshes it) and its role
+    /// together, so that no caller can move a shape and leave behind what
+    /// its role says of its place. A plain or a metal role says nothing of
+    /// a place, and stays as it is. Rejected as `replace_shape` is.
+    [[nodiscard]] static std::expected<Edit, GeometryError> transform_object(
+        const Object& object, const core::Transform& placement, core::Millimetres deflection);
+    /// Makes object `id` metal of `alloy`, or plain if `alloy` is none. Not
+    /// geometry: its revision stays (`Object`). Rejected on a locked layer.
+    [[nodiscard]] static Edit set_metal(ObjectId id, std::optional<core::Alloy> alloy);
     [[nodiscard]] static Edit remove_object(ObjectId id);
     [[nodiscard]] static Edit move_to_layer(ObjectId id, core::LayerId layer);
 
@@ -168,9 +192,10 @@ public:
 
 private:
     using Record =
-        std::variant<edits::AddObject, edits::ReplaceShape, edits::RemoveObject, edits::MoveToLayer,
-                     edits::AddLayer, edits::RenameLayer, edits::RemoveLayer, edits::SetLayerColour,
-                     edits::SetLayerVisible, edits::SetLayerLocked, edits::SetCurrentLayer>;
+        std::variant<edits::AddObject, edits::ReplaceShape, edits::SetRole, edits::RemoveObject,
+                     edits::MoveToLayer, edits::AddLayer, edits::RenameLayer, edits::RemoveLayer,
+                     edits::SetLayerColour, edits::SetLayerVisible, edits::SetLayerLocked,
+                     edits::SetCurrentLayer>;
 
     Edit() = default;
     explicit Edit(Record record);

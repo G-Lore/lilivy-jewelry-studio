@@ -8,16 +8,20 @@
 #include <cstdint>
 #include <expected>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
+#include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/display.hpp"
@@ -59,8 +63,8 @@ LayerId add_layer(Document& document, std::string name, core::Rgb colour) {
 /// Everything an edit can change, in a form that compares whole.
 using LayerRow =
     std::tuple<std::uint32_t, std::string, std::uint8_t, std::uint8_t, std::uint8_t, bool, bool>;
-using ObjectRow =
-    std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t, std::size_t, std::uint32_t>;
+using ObjectRow = std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t, std::size_t,
+                             std::uint32_t, core::ObjectRole>;
 struct Snapshot {
     std::vector<LayerRow> layers;
     std::uint32_t current;
@@ -79,7 +83,7 @@ Snapshot snapshot(const Document& document) {
     for (const Object& object : document.model().objects()) {
         result.objects.emplace_back(object.id.value(), object.name, object.layer.value(),
                                     object.mesh.triangles.size(), object.edges.edges.size(),
-                                    object.revision);
+                                    object.revision, object.role);
     }
     return result;
 }
@@ -227,7 +231,8 @@ TEST(Document, RevisionCountsGeometryOnly) {
 
     for (Edit edit : {Edit::rename_layer(stones, "Gems"), Edit::set_layer_colour(stones, kBlue),
                       Edit::set_layer_visible(stones, false), Edit::set_current_layer(stones),
-                      Edit::move_to_layer(ruby, LayerTable::kDefaultLayer)}) {
+                      Edit::move_to_layer(ruby, LayerTable::kDefaultLayer),
+                      Edit::set_metal(ruby, core::Alloy::Platinum950)}) {
         ASSERT_TRUE(document.push(std::move(edit)));
         EXPECT_EQ(revision(), 0U);
         ASSERT_TRUE(document.undo());
@@ -337,6 +342,125 @@ TEST(Document, ReplaceShapeIsRejectedOnALockedLayerOrNoObject) {
               std::unexpected(EditError{ModelError::NoSuchObject}));
 }
 
+constexpr core::ObjectRole kPlain{core::Plain{}};
+constexpr core::ObjectRole kRoseGold{core::Metal{.alloy = core::Alloy::Gold18kRose}};
+
+core::ObjectRole role_of(const Document& document, ObjectId id) {
+    const auto object = document.model().object(id);
+    EXPECT_TRUE(object.has_value());
+    return object ? object->get().role : kPlain;
+}
+
+// An object is plain unless it is added with a role, which undo takes away
+// with it and redo brings back.
+TEST(DocumentRole, AnAddedObjectTakesItsRole) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Plain", LayerTable::kDefaultLayer)));
+    auto metal = Edit::add_object("Shank", LayerTable::kDefaultLayer, box(), kDeflection,
+                                  core::Metal{.alloy = core::Alloy::Gold18kRose});
+    ASSERT_TRUE(metal.has_value());
+    ASSERT_TRUE(document.push(*std::move(metal)));
+    const ObjectId plain = document.model().objects()[0].id;
+    const ObjectId shank = document.model().objects()[1].id;
+    EXPECT_EQ(role_of(document, plain), kPlain);
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_FALSE(document.model().object(shank).has_value());
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+}
+
+// A role is not geometry: setting it leaves the revision alone, so a view
+// keeps the mesh it holds.
+TEST(DocumentRole, SetMetalUndoesAndKeepsTheRevision) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Shank", LayerTable::kDefaultLayer)));
+    const ObjectId shank = document.model().objects().front().id;
+
+    ASSERT_TRUE(document.push(Edit::set_metal(shank, core::Alloy::Gold18kRose)));
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+    EXPECT_EQ(document.model().objects().front().revision, 0U);
+    ASSERT_TRUE(document.push(Edit::set_metal(shank, core::Alloy::Sterling925)));
+    EXPECT_EQ(role_of(document, shank),
+              core::ObjectRole{core::Metal{.alloy = core::Alloy::Sterling925}});
+    ASSERT_TRUE(document.push(Edit::set_metal(shank, std::nullopt)));
+    EXPECT_EQ(role_of(document, shank), kPlain);
+
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(role_of(document, shank),
+              core::ObjectRole{core::Metal{.alloy = core::Alloy::Sterling925}});
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(role_of(document, shank), kPlain);
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+    EXPECT_EQ(document.model().objects().front().revision, 0U);
+}
+
+TEST(DocumentRole, SetMetalIsRejectedOnALockedLayerOrNoObject) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Shank", LayerTable::kDefaultLayer)));
+    const ObjectId shank = document.model().objects().front().id;
+    ASSERT_TRUE(document.push(Edit::set_layer_locked(LayerTable::kDefaultLayer, true)));
+    const Snapshot locked = snapshot(document);
+    EXPECT_EQ(document.push(Edit::set_metal(shank, core::Alloy::Gold18kRose)),
+              std::unexpected(EditError{ModelError::LayerLocked}));
+    EXPECT_EQ(snapshot(document), locked);
+    EXPECT_EQ(document.push(Edit::set_metal(ObjectId{99}, core::Alloy::Gold18kRose)),
+              std::unexpected(EditError{ModelError::NoSuchObject}));
+}
+
+// A new shape is the same object made again: it keeps what it is made of,
+// through undo and redo.
+TEST(DocumentRole, ReplaceShapeKeepsTheRole) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Shank", LayerTable::kDefaultLayer)));
+    const ObjectId shank = document.model().objects().front().id;
+    ASSERT_TRUE(document.push(Edit::set_metal(shank, core::Alloy::Gold18kRose)));
+    ASSERT_TRUE(document.push(replace_with_cylinder(shank)));
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+    ASSERT_EQ(document.redo(), true);
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+}
+
+// The shape moves and the role comes with it; undo puts the shape back.
+TEST(DocumentRole, TransformObjectPlacesTheShapeAndKeepsTheRole) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Shank", LayerTable::kDefaultLayer)));
+    const ObjectId shank = document.model().objects().front().id;
+    ASSERT_TRUE(document.push(Edit::set_metal(shank, core::Alloy::Gold18kRose)));
+    const auto placement = core::Transform::scale(core::Point3{0.0, 0.0, 0.0}, 2.0);
+    ASSERT_TRUE(placement.has_value());
+
+    auto edit = Edit::transform_object(document.model().objects().front(), *placement, kDeflection);
+    ASSERT_TRUE(edit.has_value()) << edit.error().message;
+    ASSERT_TRUE(document.push(*std::move(edit)));
+    EXPECT_NEAR(volume_of(document, shank), 24.0 * 8.0, 1e-6);
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+    EXPECT_NE(document.model().objects().front().revision, 0U);
+    ASSERT_TRUE(document.undo());
+    EXPECT_NEAR(volume_of(document, shank), 24.0, 1e-9);
+    EXPECT_EQ(role_of(document, shank), kRoseGold);
+}
+
+// Rejected as `replace_shape` is, before the shape changes.
+TEST(DocumentRole, TransformObjectIsRejectedOnALockedLayer) {
+    Document document;
+    ASSERT_TRUE(document.push(add_box("Shank", LayerTable::kDefaultLayer)));
+    ASSERT_TRUE(document.push(Edit::set_layer_locked(LayerTable::kDefaultLayer, true)));
+    const auto placement = core::Transform::translation(core::Vector3{1.0, 0.0, 0.0});
+    ASSERT_TRUE(placement.has_value());
+    auto edit = Edit::transform_object(document.model().objects().front(), *placement, kDeflection);
+    ASSERT_TRUE(edit.has_value()) << edit.error().message;
+    const Snapshot locked = snapshot(document);
+    EXPECT_EQ(document.push(*std::move(edit)), std::unexpected(EditError{ModelError::LayerLocked}));
+    EXPECT_EQ(snapshot(document), locked);
+}
+
 // Every kind of edit, then undo to the start and redo to the end: each state
 // on the way back matches the one on the way forward, ids included.
 TEST(Document, EveryEditRoundTrips) {
@@ -360,7 +484,9 @@ TEST(Document, EveryEditRoundTrips) {
     push(Edit::set_layer_visible(stones, false));
     push(Edit::set_layer_locked(LayerTable::kDefaultLayer, true));
     push(Edit::set_current_layer(stones));
+    push(Edit::set_metal(ruby, core::Alloy::Gold18kWhite));
     push(Edit::move_to_layer(ruby, spare));
+    push(Edit::set_metal(ruby, std::nullopt));
     push(Edit::remove_object(ruby));
     push(Edit::set_layer_locked(LayerTable::kDefaultLayer, false));
     push(Edit::remove_layer(spare));

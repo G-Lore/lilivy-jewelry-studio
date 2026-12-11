@@ -90,7 +90,11 @@ from a `.lilivy` file.
   snap candidates `display` made when it was added, and a revision that
   changes with them: `Edit::replace_shape` gives
   an object a new shape in place, under a revision the model has never
-  handed out, so one id and revision always name one geometry), `Edit` (the
+  handed out, so one id and revision always name one geometry; and its
+  role, `core::ObjectRole`, which is not geometry: `Edit::set_metal`
+  changes it without a new revision, a new shape keeps it, and
+  `Edit::transform_object` places an object's shape and role together, so
+  no caller moves a shape and leaves its role behind), `Edit` (the
   edit records, a closed `std::variant`, each applying and reverting itself;
   `Edit::group` makes several one, rejected whole and undone whole) and
   `Document` (the layers, the model and their `core::UndoStack`). The model
