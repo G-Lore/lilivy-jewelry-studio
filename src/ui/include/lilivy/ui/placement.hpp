@@ -24,9 +24,9 @@ namespace lilivy::ui {
 /// `scale` turn and scale about by default.
 [[nodiscard]] core::Point3 centre_of(const core::Aabb& box) noexcept;
 
-/// One edit that gives every object `ids` names in `model` its shape placed
-/// by `placement` (`geometry::transform`), in place (`Edit::replace_shape`,
-/// so each keeps its id, name and layer): one group, one undo step, which
+/// One edit that places every object `ids` names in `model` by `placement`,
+/// shape and role together (`Edit::transform_object`), in place, so each
+/// keeps its id, name and layer: one group, one undo step, which
 /// the document refuses whole if one of them is on a locked layer. What a
 /// gumball drag pushes on release, and `move`, `rotate` and `scale`. If the
 /// geometry refuses one of the shapes, gives why, for a person to read,

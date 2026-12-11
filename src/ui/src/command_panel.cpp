@@ -1461,7 +1461,8 @@ void CommandPanel::replace_selection(
     }
     const geometry::Object& first = selected_object(ids.front());
     auto addition = shape.and_then([&first](const geometry::Shape& made) {
-        return Edit::add_object(first.name, first.layer, made, kDisplayDeflection);
+        // The first input's role: a metal plate with a hole cut is metal.
+        return Edit::add_object(first.name, first.layer, made, kDisplayDeflection, first.role);
     });
     if (!addition) {
         report(QString::fromStdString(addition.error().message));
