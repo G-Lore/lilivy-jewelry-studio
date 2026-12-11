@@ -25,6 +25,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/file_path.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -47,10 +48,6 @@ std::expected<FileKind, QString> kind_of(const QString& path) {
     }
     return std::unexpected{
         tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
-}
-
-std::filesystem::path to_path(const QString& path) {
-    return std::filesystem::path{path.toStdU16String()};
 }
 
 QString reason(const geometry::GeometryError& error) {
