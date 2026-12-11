@@ -113,13 +113,20 @@ them: an object of the document, on a layer, added through the undo stack.
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
   with the Quick Commands, Recent, Layers, Properties and Command docks and a
-  ribbon, a File menu with Import, Export Selected and
-  Export All, and an Edit menu with Undo, Redo, Select All, Select None and
-  Delete; `import_file` and
+  ribbon, a File menu with New, Open, Save and Save As (`.lilivy` files,
+  through `geometry::save_document` and `load_document`), Import, Export
+  Selected and Export All, and an Edit menu with Undo, Redo, Select All,
+  Select None and Delete; `import_file` and
   `export_file` (`interchange.hpp`), what the File menu runs once its
   dialog has a file;
   `DocumentController`, which holds the `geometry::Document`, takes every
   edit, undo and redo, and signals each change, and holds the `Selection`;
+  `replace_document` puts another document in its place and signals
+  `document_replaced` before `changed`, on which the views and Properties
+  drop what they keep by object id and revision, since a new model's ids
+  and revisions start again at 0, and a waiting command or a gumball drag
+  ends; `to_path` (`file_path.hpp`), the one conversion of a Qt file name
+  for `geometry`'s file calls;
   `LayersPanel`, the Layers dock's table, whose every edit is a
   `geometry::Edit`; `PropertiesPanel`, the Properties dock: what the
   selection is (kind, layer, size, volume, mesh counts) or a summary of the

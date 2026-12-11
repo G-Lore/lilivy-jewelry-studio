@@ -52,6 +52,11 @@ public:
     /// Gumball chip). Turning it off ends a drag going on, as Esc does.
     void set_enabled(bool enabled);
 
+    /// Ends a drag going on, if any, pushing nothing, as Esc does: before
+    /// something that takes the mouse from the views, such as a modal
+    /// question, which would get the release.
+    void cancel_drag();
+
     /// Whether the gumball is shown where it belongs.
     [[nodiscard]] bool gumball_enabled() const noexcept { return enabled_; }
 

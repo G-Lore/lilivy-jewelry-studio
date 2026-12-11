@@ -5,6 +5,7 @@
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 
 #include <QAction>
+#include <QCloseEvent>
 #include <QColor>
 #include <QDialog>
 #include <QFileDialog>
@@ -13,6 +14,7 @@
 #include <QList>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QSettings>
 #include <QSize>
 #include <QStatusBar>
@@ -25,15 +27,19 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "lilivy/core/colour.hpp"
+#include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/native.hpp"
 #include "lilivy/ui/command_actions.hpp"
 #include "lilivy/ui/command_catalogue.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/gumball.hpp"
 #include "lilivy/ui/interchange.hpp"
 #include "lilivy/ui/layers_panel.hpp"
@@ -77,6 +83,15 @@ void add_toggle(QMenu& menu, const DockWidget& dock) {
     menu.addAction(toggle);
 }
 
+/// Why `path` cannot name a design's file, if its extension is not
+/// `.lilivy` (in any case): the one name Open lists and Save writes.
+std::optional<QString> not_a_design(const QString& path) {
+    if (QFileInfo(path).suffix().compare(u"lilivy", Qt::CaseInsensitive) == 0) {
+        return std::nullopt;
+    }
+    return MainWindow::tr("%1: a design is a .lilivy file").arg(QFileInfo(path).fileName());
+}
+
 /// The platform's redo keys, with Ctrl+Y and Ctrl+Shift+Z added where the
 /// platform lacks either: both are what CAD users expect, on every system.
 QList<QKeySequence> redo_keys() {
@@ -103,7 +118,6 @@ MainWindow::MainWindow(DocumentController& document)
       command_{make_dock(u"command"_s, tr("Command"))},
       area_{&make_child<ViewArea>(*this)},
       grid_{&area_->grid()} {
-    setWindowTitle(tr("Lilivy Jewelry Studio"));
     setPersistentCentralWidget(area_);
 
     auto& panel = make_child<LayersPanel>(*layers_, document, icons_);
@@ -141,6 +155,7 @@ MainWindow::MainWindow(DocumentController& document)
     addToolBar(Qt::TopToolBarArea, &ribbon_bar);
     // The window owns the gumball (Qt parent ownership).
     auto& gumball = make_child<Gumball>(*this, document, *grid_, commands);
+    gumball_ = &gumball;
     connect(&gumball, &Gumball::refused, this, &MainWindow::report);
     // The status bar holds the toggles, and takes them over (Qt parent
     // ownership); they apply what the settings say at once.
@@ -163,6 +178,25 @@ MainWindow::MainWindow(DocumentController& document)
     // ownership, inside Qt).
     QMenu* file = menuBar()->addMenu(tr("&File"));
     file->setObjectName(u"file"_s);
+    QAction* new_action = file->addAction(tr("&New"));
+    new_action->setObjectName(u"new"_s);
+    new_action->setShortcuts(QKeySequence::New);
+    connect(new_action, &QAction::triggered, this, &MainWindow::choose_new);
+    QAction* open_action = file->addAction(tr("&Open..."));
+    open_action->setObjectName(u"open"_s);
+    open_action->setShortcuts(QKeySequence::Open);
+    connect(open_action, &QAction::triggered, this, &MainWindow::choose_open);
+    QAction* save_action = file->addAction(tr("&Save"));
+    save_action->setObjectName(u"save"_s);
+    save_action->setShortcuts(QKeySequence::Save);
+    connect(save_action, &QAction::triggered, this, &MainWindow::save);
+    QAction* save_as_action = file->addAction(tr("Save &As..."));
+    save_as_action->setObjectName(u"save_as"_s);
+    // Shift+Ctrl+S on every platform: `QKeySequence::SaveAs` has no key on
+    // some.
+    save_as_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    connect(save_as_action, &QAction::triggered, this, &MainWindow::choose_save_as);
+    file->addSeparator();
     QAction* import_action = file->addAction(tr("&Import..."));
     import_action->setObjectName(u"import"_s);
     connect(import_action, &QAction::triggered, this, &MainWindow::choose_import);
@@ -237,6 +271,10 @@ MainWindow::MainWindow(DocumentController& document)
     });
     grid_->add_title_action(*show_grid);
 
+    // Another document's ids and revisions start again at 0: the views let
+    // go of all they hold, so that `changed` reads the new one whole.
+    connect(document_, &DocumentController::document_replaced, grid_,
+            [this] { grid_->set_scene({}); });
     connect(document_, &DocumentController::changed, this, &MainWindow::document_changed);
     connect(document_, &DocumentController::selection_changed, this,
             [this] { grid_->set_highlighted(document_->selection().ids()); });
@@ -285,6 +323,130 @@ void MainWindow::document_changed() {
     grid_->set_scene(scene);
     undo_->setEnabled(document.can_undo());
     redo_->setEnabled(document.can_redo());
+    update_title();
+}
+
+void MainWindow::update_title() {
+    const QString name = path_.isEmpty() ? tr("Untitled") : QFileInfo(path_).fileName();
+    // Qt shows the placeholder as a `*` while the window is modified, and
+    // the platform its own mark too (a dot in the close button on macOS).
+    setWindowTitle(tr("%1[*] — Lilivy").arg(name));
+    setWindowModified(!document_->document().is_clean());
+}
+
+bool MainWindow::may_discard() {
+    // The question, and the file dialog New or Open may show next, take the
+    // mouse: a drag going on would never see its release, and run on,
+    // unheld, after a Cancel.
+    gumball_->cancel_drag();
+    if (document_->document().is_clean()) {
+        return true;
+    }
+    const QString name = path_.isEmpty() ? tr("Untitled") : QFileInfo(path_).fileName();
+    QMessageBox question(QMessageBox::Warning, tr("Unsaved changes"),
+                         tr("Save the changes to %1?").arg(name),
+                         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+    question.setObjectName(u"unsaved_changes"_s);
+    question.setInformativeText(tr("Changes not saved are lost."));
+    question.setDefaultButton(QMessageBox::Save);
+    question.setEscapeButton(QMessageBox::Cancel);
+    switch (question.exec()) {
+        case QMessageBox::Save:
+            return save();
+        case QMessageBox::Discard:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (may_discard()) {
+        KDDockWidgets::QtWidgets::MainWindow::closeEvent(event);
+    } else {
+        event->ignore();
+    }
+}
+
+void MainWindow::choose_new() {
+    if (!may_discard()) {
+        return;
+    }
+    geometry::Document empty;
+    empty.mark_clean();  // Nothing in it to lose.
+    // Before the replacement, whose `changed` sets the title.
+    path_.clear();
+    document_->replace_document(std::move(empty));
+}
+
+void MainWindow::choose_open() {
+    if (!may_discard()) {
+        return;
+    }
+    const QString path =
+        QFileDialog::getOpenFileName(this, tr("Open"), {}, tr("Lilivy design (*.lilivy)"));
+    if (!path.isEmpty()) {
+        open_from(path);
+    }
+}
+
+bool MainWindow::open_from(const QString& path) {
+    // A design opened under another name could never be saved back to it.
+    if (const auto refused = not_a_design(path)) {
+        report(*refused);
+        return false;
+    }
+    auto loaded = geometry::load_document(to_path(path), kDisplayDeflection);
+    if (!loaded) {
+        report(QString::fromStdString(loaded.error().message));
+        return false;
+    }
+    path_ = path;  // Before the replacement, whose `changed` sets the title.
+    document_->replace_document(*std::move(loaded));
+    grid_->zoom_extents();
+    report(tr("Opened %1").arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+bool MainWindow::save() { return path_.isEmpty() ? choose_save_as() : save_to(path_); }
+
+bool MainWindow::choose_save_as() {
+    gumball_->cancel_drag();  // The dialog takes the mouse (`may_discard`).
+    QFileDialog dialog(this, tr("Save As"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setNameFilter(tr("Lilivy design (*.lilivy)"));
+    // Appended to a name typed without it, before the dialog asks about
+    // overwriting, so the question is about the file really written.
+    dialog.setDefaultSuffix(u"lilivy"_s);
+    if (!path_.isEmpty()) {
+        dialog.selectFile(path_);
+    }
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) {
+        return false;
+    }
+    return save_to(dialog.selectedFiles().constFirst());
+}
+
+bool MainWindow::save_to(const QString& path) {
+    // The dialog appends `.lilivy` only to a name with no extension: a
+    // design written as `ring.step` would be hidden from Open and misread
+    // by Import.
+    if (const auto refused = not_a_design(path)) {
+        report(*refused);
+        return false;
+    }
+    // The message names the file, and says why: an I/O failure, or a
+    // document the format cannot hold (a name or a count past its caps).
+    if (auto saved = geometry::save_document(to_path(path), document_->document()); !saved) {
+        report(QString::fromStdString(saved.error().message));
+        return false;
+    }
+    document_->mark_clean();
+    path_ = path;
+    update_title();
+    report(tr("Saved to %1").arg(QFileInfo(path).fileName()));
+    return true;
 }
 
 bool MainWindow::import_from(const QString& path) {

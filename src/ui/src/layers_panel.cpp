@@ -122,6 +122,14 @@ std::vector<LayerId> layer_ids(const DocumentController& document) {
 
 LayerListModel::LayerListModel(DocumentController& document, const IconSet& icons)
     : document_{&document}, icons_{&icons}, ids_{layer_ids(document)} {
+    // Another document's layers may have the ids of the old one's: the
+    // views start over, and a name being edited is let go of, rather than
+    // given to the new document's layer of the same id.
+    connect(document_, &DocumentController::document_replaced, this, [this] {
+        beginResetModel();
+        ids_ = layer_ids(*document_);
+        endResetModel();
+    });
     connect(document_, &DocumentController::changed, this, &LayerListModel::document_changed);
 }
 
@@ -391,6 +399,11 @@ LayersPanel::LayersPanel(DocumentController& document, const IconSet& icons)
             table_->selectRow(*row_index);
         }
     });
+    // After the model's own reset (connected first, in its constructor),
+    // which kept the old document's selected layer id: in another document
+    // that id names another layer, which nobody chose.
+    connect(document_, &DocumentController::document_replaced, table_,
+            [this] { table_->clearSelection(); });
 }
 
 std::optional<LayerId> LayersPanel::selected() const {

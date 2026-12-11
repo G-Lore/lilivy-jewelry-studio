@@ -35,6 +35,9 @@ Gumball::Gumball(DocumentController& document, ViewportGrid& viewports, CommandP
         }
         place();
     };
+    // A drag of the old document's objects ends before anyone hears of the
+    // new one.
+    connect(document_, &DocumentController::document_replaced, this, &Gumball::cancel_drag);
     connect(document_, &DocumentController::changed, this, refresh);
     connect(document_, &DocumentController::selection_changed, this, refresh);
     connect(commands_, &CommandPanel::waiting_changed, this, refresh);
@@ -42,6 +45,12 @@ Gumball::Gumball(DocumentController& document, ViewportGrid& viewports, CommandP
     connect(viewports_, &ViewportGrid::gumball_dragged, this, &Gumball::dragged);
     connect(viewports_, &ViewportGrid::gumball_released, this, &Gumball::released);
     place();
+}
+
+void Gumball::cancel_drag() {
+    if (drag_) {
+        cancel();
+    }
 }
 
 void Gumball::set_enabled(bool enabled) {

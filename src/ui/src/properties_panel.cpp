@@ -173,6 +173,9 @@ PropertiesPanel::PropertiesPanel(DocumentController& document)
     // which Qt takes for a choice, is not one here (`eventFilter`).
     connect(layer_, &QComboBox::activated, this, &PropertiesPanel::layer_chosen);
     layer_->installEventFilter(this);
+    // Another document's (id, revision) may name other geometry: what was
+    // learnt of the old one goes, before `changed` shows the new one.
+    connect(document_, &DocumentController::document_replaced, this, [this] { cache_.clear(); });
     connect(document_, &DocumentController::changed, this, &PropertiesPanel::refresh);
     connect(document_, &DocumentController::selection_changed, this, &PropertiesPanel::refresh);
     refresh();

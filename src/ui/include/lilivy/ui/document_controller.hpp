@@ -35,6 +35,10 @@ class DocumentController final : public QObject {
     Q_OBJECT
 
 public:
+    /// Holds an empty document, marked saved (`mark_clean`): it has nothing
+    /// in it to lose, so nothing asks to save it until it is edited.
+    DocumentController();
+
     [[nodiscard]] const geometry::Document& document() const noexcept { return document_; }
     [[nodiscard]] const Selection& selection() const noexcept { return selection_; }
 
@@ -64,7 +68,26 @@ public:
     /// `rejected` if the document now refuses it.
     void redo();
 
+    /// Makes `document` the open document, in place of the one held (File >
+    /// New and Open): empties the selection, emits `document_replaced`, then
+    /// `changed`, then `selection_changed` if anything was selected.
+    void replace_document(geometry::Document document);
+
+    /// Marks the document's present state as the one saved
+    /// (`geometry::Document::mark_clean`), after a save. Emits nothing:
+    /// neither the document's content nor its history changes.
+    void mark_clean() noexcept { document_.mark_clean(); }
+
 Q_SIGNALS:
+    /// Another document took the place of the one held
+    /// (`replace_document`), before `changed` says so. Ids and revisions
+    /// start again at 0 in every model, so one (id, revision) now may name
+    /// other geometry than before: whoever keeps anything under them drops
+    /// it here (the views, Properties), and whoever is part-way through an
+    /// operation on the old document's objects ends it (a command that
+    /// waits, a gumball drag).
+    void document_replaced();
+
     /// The document's layers, objects or history changed.
     void changed();
 

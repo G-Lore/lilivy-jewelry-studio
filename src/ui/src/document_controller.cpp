@@ -51,6 +51,8 @@ QString describe_one(geometry::ModelError error) {
 
 }  // namespace
 
+DocumentController::DocumentController() { document_.mark_clean(); }
+
 bool DocumentController::push(geometry::Edit edit) {
     if (auto pushed = document_.push(std::move(edit)); !pushed) {
         Q_EMIT this->rejected(describe(pushed.error()));
@@ -72,6 +74,18 @@ void DocumentController::redo() {
         Q_EMIT this->rejected(describe(redone.error()));
     } else if (*redone) {
         document_changed();
+    }
+}
+
+void DocumentController::replace_document(geometry::Document document) {
+    document_ = std::move(document);
+    // Empty before anyone hears of the new document: the ids held name
+    // objects of the old one.
+    const bool let_go = selection_.clear();
+    Q_EMIT this->document_replaced();
+    Q_EMIT this->changed();
+    if (let_go) {
+        Q_EMIT selection_changed();
     }
 }
 

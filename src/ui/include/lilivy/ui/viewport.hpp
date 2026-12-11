@@ -185,7 +185,10 @@ public:
     }
 
     /// Ends the gumball drag going on, if one is, without its release: the
-    /// rest of it, to the release, does nothing (Esc cancels a drag).
+    /// rest of it, to the release, does nothing (Esc cancels a drag). If
+    /// the release goes elsewhere (to a modal dialog opened meanwhile), the
+    /// next move with the left button up, or the next left press, ends the
+    /// wait for it: the view picks and hovers again.
     void end_gumball_drag() noexcept;
 
     /// Draws the objects `ids` names placed by `placement` (a model matrix,
@@ -359,6 +362,9 @@ private:
     /// Begins a drag of the gumball handle a left press `event` is on, and
     /// says whether it was on one.
     bool press_gumball(QMouseEvent* event);
+    /// Stops waiting for the release of a drag ended early once the left
+    /// button is not `held`: its release went to another window.
+    void forget_lost_release(Qt::MouseButtons held) noexcept;
     void upload_missing(QOpenGLFunctions_4_5_Core& gl);
     void release_retired(QOpenGLFunctions_4_5_Core& gl);
     void release_gl();
