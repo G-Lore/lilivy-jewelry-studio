@@ -22,14 +22,18 @@
 #include <expected>
 #include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/sweep.hpp"
+#include "lilivy/ui/alloy_title.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/placement.hpp"
@@ -46,6 +50,9 @@ constexpr int kRowHeight = 24;
 constexpr int kSwatchSide = 12;
 /// Lengths and volumes are written with this many decimals.
 constexpr int kDecimals = 3;
+/// Weights are written with this many: a hundredth of a gram, as a
+/// jeweller's scale shows.
+constexpr int kWeightDecimals = 2;
 
 constexpr std::array kKinds{ObjectKind::Solid, ObjectKind::ClosedCurve, ObjectKind::Curve,
                             ObjectKind::Surface};
@@ -105,6 +112,8 @@ QString kinds_text(const std::array<std::size_t, kKinds.size()>& counts) {
 
 QString number(double value) { return QLocale().toString(value, 'f', kDecimals); }
 
+QString grams(double value) { return QLocale().toString(value, 'f', kWeightDecimals); }
+
 QString count(std::size_t value) { return QLocale().toString(static_cast<qulonglong>(value)); }
 
 /// The label of a form row: right aligned in its column, in the secondary
@@ -140,6 +149,8 @@ PropertiesPanel::PropertiesPanel(DocumentController& document)
       current_layer_{&value_label(*this, u"properties_current_layer"_s)},
       size_{&value_label(*this, u"properties_size"_s)},
       volume_{&value_label(*this, u"properties_volume"_s)},
+      metal_{&value_label(*this, u"properties_metal"_s)},
+      weight_{&value_label(*this, u"properties_weight"_s)},
       mesh_{&value_label(*this, u"properties_mesh"_s)},
       objects_{&value_label(*this, u"properties_objects"_s)},
       layers_{&value_label(*this, u"properties_layers"_s)},
@@ -164,6 +175,8 @@ PropertiesPanel::PropertiesPanel(DocumentController& document)
     form_->addRow(&row_label(*this, tr("Layer")), current_layer_);
     form_->addRow(&row_label(*this, tr("Size")), size_);
     form_->addRow(&row_label(*this, tr("Volume")), volume_);
+    form_->addRow(&row_label(*this, tr("Metal")), metal_);
+    form_->addRow(&row_label(*this, tr("Weight")), weight_);
     form_->addRow(&row_label(*this, tr("Mesh")), mesh_);
     form_->addRow(&row_label(*this, tr("Objects")), objects_);
     form_->addRow(&row_label(*this, tr("Layers")), layers_);
@@ -193,7 +206,8 @@ void PropertiesPanel::refresh() {
 void PropertiesPanel::show_nothing() {
     const geometry::Document& document = document_->document();
     heading_->setText(tr("Nothing selected"));
-    for (QWidget* field : std::array<QWidget*, 6>{name_, kind_, layer_, size_, volume_, mesh_}) {
+    for (QWidget* field :
+         std::array<QWidget*, 8>{name_, kind_, layer_, size_, volume_, metal_, weight_, mesh_}) {
         set_row_visible(*field, false);
     }
     for (QWidget* field : std::array<QWidget*, 4>{current_layer_, objects_, layers_, units_}) {
@@ -237,8 +251,10 @@ void PropertiesPanel::show_objects() {
     std::size_t triangles = 0;
     std::size_t edges = 0;
     std::optional<core::LayerId> shared = objects.front()->layer;
+    Metals metals;
     for (const geometry::Object* object : objects) {
         const Facts& facts = facts_of(*object);
+        count_metal(metals, *object, facts);
         ++kinds.at(static_cast<std::size_t>(facts.kind));
         if (facts.kind == ObjectKind::Solid) {
             ++solids;
@@ -284,8 +300,49 @@ void PropertiesPanel::show_objects() {
         volume_->setToolTip({});
     }
 
+    show_metals(metals);
+
     set_row_visible(*mesh_, true);
     mesh_->setText(tr("%1 triangles, %2 edges").arg(count(triangles), count(edges)));
+}
+
+void PropertiesPanel::count_metal(Metals& metals, const geometry::Object& object,
+                                  const Facts& facts) {
+    const auto* metal = std::get_if<core::Metal>(&object.role);
+    if (metal == nullptr) {
+        metals.any_plain = true;
+        return;
+    }
+    if (!metals.alloy) {
+        metals.alloy = metal->alloy;
+    } else if (*metals.alloy != metal->alloy) {
+        metals.mixed = true;
+    }
+    if (facts.kind != ObjectKind::Solid) {
+        return;
+    }
+    ++metals.solids;
+    if (facts.volume) {
+        metals.weight += core::casting_weight(*facts.volume, metal->alloy).value();
+    } else if (!metals.refused) {
+        metals.refused = facts.volume.error();
+    }
+}
+
+void PropertiesPanel::show_metals(const Metals& metals) {
+    set_row_visible(*metal_, metals.alloy.has_value());
+    if (metals.alloy) {
+        metal_->setText(metals.mixed || metals.any_plain ? tr("Varies")
+                                                         : alloy_title(*metals.alloy));
+    }
+    set_row_visible(*weight_, metals.solids > 0);
+    if (metals.refused) {
+        weight_->setText(u"—"_s);
+        weight_->setToolTip(*metals.refused);
+    } else {
+        weight_->setText(tr("%1 g").arg(grams(metals.weight)));
+        weight_->setToolTip({});
+    }
 }
 
 const PropertiesPanel::Facts& PropertiesPanel::facts_of(const geometry::Object& object) {

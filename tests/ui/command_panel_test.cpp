@@ -716,6 +716,60 @@ private Q_SLOTS:
         QCOMPARE(document.selection().ids().size(), 2U);
     }
 
+    // `metal` casts the selection in an alloy typed by its key, in either
+    // case, or makes it plain with `none`, as one undo step that leaves the
+    // geometry's revision alone; an unknown alloy is refused at its column,
+    // and so is an object on a locked layer.
+    void metal_sets_the_role_of_the_selection() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        type_line(panel, u"metal 18k-yellow"_s);
+        QCOMPARE(log_of(panel).last(), u"Nothing is selected"_s);
+
+        type_line(panel, u"box 10 10 10"_s);
+        type_line(panel, u"box 5 5 5"_s);
+        document.select_all();
+        type_line(panel, u"metal 18K-Rose"_s);
+        QCOMPARE(log_of(panel).last(), u"2 objects are now 18k rose gold"_s);
+        for (const geometry::Object& object : document.document().model().objects()) {
+            QVERIFY(object.role ==
+                    core::ObjectRole{core::Metal{.alloy = core::Alloy::Gold18kRose}});
+            QCOMPARE(object.revision, 0U);
+        }
+
+        // Again: nothing changes, so nothing is pushed; one undo takes back
+        // the first.
+        type_line(panel, u"metal 18k-rose"_s);
+        QCOMPARE(log_of(panel).last(), u"The 2 objects are already 18k rose gold"_s);
+        type_line(panel, u"undo"_s);
+        QVERIFY(document.document().model().objects().front().role ==
+                core::ObjectRole{core::Plain{}});
+        type_line(panel, u"redo"_s);
+
+        type_line(panel, u"metal 18k-green"_s);
+        QVERIFY2(
+            log_of(panel).last().startsWith(u"No alloy is named '18k-green'; type one of 24k"_s),
+            qPrintable(log_of(panel).last()));
+        QCOMPARE(log_of(panel).at(log_of(panel).size() - 2).indexOf(u'^'), 8);
+
+        type_line(panel, u"metal none"_s);
+        QCOMPARE(log_of(panel).last(), u"2 objects are now plain"_s);
+        QVERIFY(document.document().model().objects().front().role ==
+                core::ObjectRole{core::Plain{}});
+        type_line(panel, u"undo"_s);  // One step for both.
+        for (const geometry::Object& object : document.document().model().objects()) {
+            QVERIFY(object.role ==
+                    core::ObjectRole{core::Metal{.alloy = core::Alloy::Gold18kRose}});
+        }
+
+        QVERIFY(
+            document.push(geometry::Edit::set_layer_locked(core::LayerTable::kDefaultLayer, true)));
+        type_line(panel, u"metal platinum-950"_s);
+        QVERIFY(document.document().model().objects().front().role ==
+                core::ObjectRole{core::Metal{.alloy = core::Alloy::Gold18kRose}});
+    }
+
     // A boolean's result takes its first input's role: a metal plate with a
     // plain cylinder cut out of it is still metal, and a plain target stays
     // plain whatever its tools are.

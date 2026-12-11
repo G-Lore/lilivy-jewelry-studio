@@ -81,6 +81,13 @@ namespace lilivy::ui {
 /// line runs nothing, and the main window hands every click in a view to
 /// the panel (`take_click`) rather than to the selection.
 ///
+/// `metal <alloy>` casts the selected objects in an alloy, by its key
+/// (`18k-yellow`, in either case; `core::kAlloys`), or makes them plain
+/// with `none`, as one undo step (`Edit::set_metal`) of the objects it
+/// changes, and none if it changes none. A role is not geometry: the
+/// objects keep their shapes and revisions. Any object may take one; only
+/// a solid has a casting weight (`PropertiesPanel`).
+///
 /// `move <vector>`, `rotate <angle> [<axis point>] [<axis direction>]` and
 /// `scale <factor>` place the selected objects, in place and as one undo
 /// step (`placement_edit`), as a gumball drag does: angles in degrees
@@ -265,6 +272,7 @@ private:
     void run_intersection(const core::ParsedCommand& command);
     void run_fillet(const core::ParsedCommand& command);
     void run_chamfer(const core::ParsedCommand& command);
+    void run_metal(const core::ParsedCommand& command);
     void run_move(const core::ParsedCommand& command);
     void run_rotate(const core::ParsedCommand& command);
     void run_scale(const core::ParsedCommand& command);

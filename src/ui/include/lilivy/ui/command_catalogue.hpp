@@ -262,6 +262,17 @@ inline constexpr std::array kCommands{
         .group = 3,
         .quick = false,
         .needs = Needs::Selection},
+    // On Solid, not the Gems tab to come: an alloy is what a solid is cast
+    // in, and a gem can never be made metal.
+    CommandDescriptor{
+        .name = "metal",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Metal"),
+        .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
+                                     "Cast the selection in the alloy typed (18k-yellow), or none"),
+        .tab = RibbonTab::Solid,
+        .group = 4,
+        .quick = false,
+        .needs = Needs::Selection},
     CommandDescriptor{.name = "move",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Move"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

@@ -4,6 +4,7 @@
 # The headers are listed so that AUTOMOC finds their Q_OBJECT: AUTOMOC looks
 # for a header beside each source, and ours live under include/.
 add_library(lilivy_ui STATIC
+    include/lilivy/ui/alloy_title.hpp
     include/lilivy/ui/command_actions.hpp
     include/lilivy/ui/command_catalogue.hpp
     include/lilivy/ui/command_panel.hpp
@@ -28,6 +29,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/theme.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
+    src/alloy_title.cpp
     src/command_actions.cpp
     src/command_catalogue.cpp
     src/command_panel.cpp
@@ -94,6 +96,7 @@ qt_add_resources(lilivy_ui "icons"
         icons/layer-visible.svg
         icons/line.svg
         icons/loft.svg
+        icons/metal.svg
         icons/move.svg
         icons/polyline.svg
         icons/rectangle.svg

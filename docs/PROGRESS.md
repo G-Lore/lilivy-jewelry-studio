@@ -31,7 +31,10 @@
 > menu also keeps a design in a native `.lilivy` file (ADR021, M3's
 > first steps): New, Open, Save and Save As, with a title that marks
 > unsaved changes and a question before losing them. The application
-> starts with an empty document.
+> starts with an empty document. An object is plain or metal: `metal`
+> casts the selection in one of twelve alloys, and Properties shows the
+> alloy and the casting weight. A boolean's result takes its first
+> input's role, and fillets, placement and the file keep it.
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -59,9 +62,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 53% | 142 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
-| geometry | In build | 60% | 168 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 82% | 146 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the other modeling tools to come |
+| core | In build | 58% | 150 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), and metal alloys with their casting weight done; gems and settings rules to come |
+| geometry | In build | 62% | 178 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain or metal); STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
+| ui | In build | 83% | 151 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -105,7 +108,11 @@ and stable in real use).
       (`parse_argument`), for the prompts that ask for the rest
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
 - [ ] Gem cuts with standard proportions and carat-weight estimate
-- [ ] Metal alloys with density and casting weight
+- [x] Metal alloys with density and casting weight: twelve casting alloys
+      (`Alloy`: 24k to 10k gold, sterling, platinum and palladium 950),
+      each with its fineness and a density whose source the table cites;
+      `casting_weight` of a volume, `parse_alloy` of a key; object roles
+      (`ObjectRole`, `BodyRole`: plain or metal)
 
 ### geometry
 
@@ -142,6 +149,12 @@ and stable in real use).
       reads the manifest through SAX, checks each shape as a STEP part, and
       has a golden file per version and a fuzz target (ADR021); a crafted
       shape blob can still crash it inside the kernel (#86)
+- [x] Object roles: each object is plain or metal of an alloy
+      (`Object::role`, not geometry, so its revision stays), set by
+      `Edit::set_metal` (undoable, refused on a locked layer), taken by an
+      addition, kept by a new shape, and placed with the shape by
+      `Edit::transform_object`; format version 2 keeps it, and version 1
+      files read as plain
 
 ### ui
 
@@ -182,6 +195,10 @@ and stable in real use).
       Open and closing the window ask to save them first; an opened design
       replaces the document, the views and Properties reading it whole; the
       application starts with an empty document
+- [x] Metal: `metal <alloy>` (or `none`) on the selection, one undo step,
+      a button on the Solid tab; a boolean's result takes its first input's
+      role, and fillets, chamfers and placement keep it; Properties shows
+      the alloy (or Varies) and the casting weight of the metal solids
 - [x] Move, rotate and scale: `move`, `rotate` and `scale` commands on the
       selection, and a gumball in every view whose arrows, rings and scale
       squares drag it, previewed without touching the document, snapped to
