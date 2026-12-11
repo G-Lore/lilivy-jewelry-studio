@@ -2,7 +2,9 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <expected>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -28,6 +30,11 @@ concept UndoableEdit = std::movable<Record> && requires(Record& record, Target& 
 /// every time: the history is only valid for the target it was made on.
 ///
 /// History is unbounded.
+///
+/// The stack can mark a point of its history as clean (`mark_clean`): the
+/// state a target was in when it was last saved. Undo and redo move away
+/// from that point and back to it; a push made where the mark cannot be
+/// reached again, below it, makes the history clean nowhere.
 template <typename Record, typename Target, typename Error>
     requires UndoableEdit<Record, Target, Error>
 class UndoStack final {
@@ -39,6 +46,11 @@ public:
         auto applied = record.apply(target);
         if (!applied) {
             return applied;
+        }
+        // Below the mark, the edits that led up to it are the ones being
+        // forgotten: no undo or redo reaches the clean state again.
+        if (clean_ && done_.size() < *clean_) {
+            clean_.reset();
         }
         undone_.clear();
         done_.push_back(std::move(record));
@@ -74,9 +86,28 @@ public:
     [[nodiscard]] bool can_undo() const noexcept { return !done_.empty(); }
     [[nodiscard]] bool can_redo() const noexcept { return !undone_.empty(); }
 
+    /// Marks the present point of the history as clean: what the target is
+    /// now is what was saved.
+    void mark_clean() noexcept { clean_ = done_.size(); }
+
+    /// Whether the history is at the point last marked clean. False if none
+    /// was marked, or the mark can no longer be reached (`push`).
+    [[nodiscard]] bool is_clean() const noexcept { return clean_ == done_.size(); }
+
+    /// Forgets every edit, to undo and to redo, and the clean mark: the
+    /// target as it is now is where the history starts.
+    void clear() noexcept {
+        done_.clear();
+        undone_.clear();
+        clean_.reset();
+    }
+
 private:
     std::vector<Record> done_;    // Oldest first: back() is undone next.
     std::vector<Record> undone_;  // Most recently undone last: back() is redone next.
+    // The size of done_ when the history was marked clean; nothing if it
+    // never was, or if that point can no longer be reached.
+    std::optional<std::size_t> clean_;
 };
 
 }  // namespace lilivy::core
