@@ -107,6 +107,9 @@ Rejected:
 - An STL object that does not close is an open shell; booleans and fillets
   refuse it, as they refuse every non-solid.
 - STEP as the save format keeps no undo history, no current layer and no
-  layer visibility or lock; a native format will.
+  layer visibility or lock; a native format will. *Amended 2026-12-10 by
+  [ADR021](adr021-native-document-format.md):* the native `.lilivy` format
+  now keeps a design, with its current layer, visibility and locks (still
+  no undo history); STEP and STL stay interchange formats only.
 - Object colours are not kept beyond their layer's, which a later object
   colour (a property of its own) would change.

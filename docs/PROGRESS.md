@@ -27,7 +27,9 @@
 > or clicked, snapped to the geometry (End, Mid, Centre, Near, Point, Quad)
 > or on the view's construction plane. The selection moves, turns and
 > scales by command or on a gumball drawn in every view. The File menu
-> imports and exports STEP, with names, layers and colours, and STL.
+> imports and exports STEP, with names, layers and colours, and STL. The
+> geometry layer reads and writes a design as a native `.lilivy` file
+> (ADR021, M3's first step), which the File menu does not offer yet.
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -55,8 +57,8 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 53% | 138 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
-| geometry | In build | 60% | 135 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export |
+| core | In build | 53% | 142 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
+| geometry | In build | 60% | 168 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
 | ui | In build | 80% | 135 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
@@ -132,6 +134,12 @@ and stable in real use).
       up to 50,000 triangles (ADR016)
 - [x] Transforms: a shape moved, turned or scaled by a `core::Transform`,
       its geometry copied, checked valid and within reach
+- [x] Native format: a design saved as one `.lilivy` file (layers with
+      colour, visibility and lock, the current layer, objects) and read
+      back with no history, marked clean; the reader caps sizes and counts,
+      reads the manifest through SAX, checks each shape as a STEP part, and
+      has a golden file per version and a fuzz target (ADR021); a crafted
+      shape blob can still crash it inside the kernel (#86)
 
 ### ui
 

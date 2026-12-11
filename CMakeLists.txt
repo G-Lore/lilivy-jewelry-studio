@@ -76,6 +76,12 @@ find_package(OpenCASCADE CONFIG REQUIRED
     COMPONENTS FoundationClasses ModelingData ModelingAlgorithms Visualization
         ApplicationFramework DataExchange)
 
+# nlohmann-json, for the native document's manifest (ADR021): read through
+# its SAX interface, never into a DOM. Header-only; linked PRIVATE by the
+# geometry layer, and found here, as the kernel is, so that the targets
+# which link that static library see it too.
+find_package(nlohmann_json CONFIG REQUIRED)
+
 # Qt and KDDockWidgets, from vcpkg too, for the ui layer and its tests. Here
 # for the same reason as OpenCASCADE: the tests link them as well. Qt Svg
 # renders the icons (ADR017).
