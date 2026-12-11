@@ -34,8 +34,10 @@
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "import_check.hpp"
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
@@ -220,6 +222,7 @@ struct ManifestObject {
     std::string name;
     std::uint64_t layer = 0;
     std::uint64_t shape = 0;
+    std::optional<core::Alloy> metal;  // None: plain.
 };
 
 /// What a manifest says, before any of it is checked against the layer
@@ -245,10 +248,14 @@ constexpr std::array<std::string_view, 4> kLayerKeys{"name", "colour", "visible"
 constexpr std::array<std::string_view, 4> kLayerKinds{"a name", "three channels from 0 to 255",
                                                       "true or false", "true or false"};
 
-enum class ObjectKey : std::uint8_t { Name, Layer, Shape };
-constexpr std::array<std::string_view, 3> kObjectKeys{"name", "layer", "shape"};
-constexpr std::array<std::string_view, 3> kObjectKinds{"a name", "the index of a layer",
-                                                       "the index of a shape"};
+// An object's keys of each version: "metal" from version 2. The keys of a
+// version are a prefix of the next one's.
+enum class ObjectKey : std::uint8_t { Name, Layer, Shape, Metal };
+constexpr std::array<std::string_view, 4> kObjectKeys{"name", "layer", "shape", "metal"};
+constexpr std::array<std::string_view, 4> kObjectKinds{
+    "a name", "the index of a layer", "the index of a shape", "null or the name of an alloy"};
+constexpr std::size_t kVersion1ObjectKeys = 3;
+constexpr std::uint32_t kMetalVersion = 2;  // The first version whose objects have "metal".
 
 /// A value of the manifest that is not an object or an array.
 using Scalar = std::variant<std::nullptr_t, bool, std::int64_t, std::uint64_t, double, std::string>;
@@ -264,6 +271,13 @@ using Scalar = std::variant<std::nullptr_t, bool, std::int64_t, std::uint64_t, d
 /// and is the manifest's error.
 class ManifestReader final {
 public:
+    /// A reader of the manifest of a file of format `version`, which knows
+    /// the keys of that version and no others.
+    explicit ManifestReader(std::uint32_t version) noexcept
+        : object_keys_{std::span{kObjectKeys}.first(version < kMetalVersion ? kVersion1ObjectKeys
+                                                                            : kObjectKeys.size())} {
+    }
+
     // nlohmann::json's SAX events; each returns whether to read on.
     bool null() { return scalar(Scalar{nullptr}); }
     bool boolean(bool value) { return scalar(Scalar{std::in_place_type<bool>, value}); }
@@ -317,12 +331,13 @@ private:
     bool take_index(const Scalar& value, std::uint64_t& into);
     bool take_flag(const Scalar& value, bool& into);
     bool take_exactly(const Scalar& value, std::string_view expected);
+    bool take_metal(const Scalar& value, std::optional<core::Alloy>& into);
 
-    template <std::size_t Count>
-    bool take_key(const std::array<std::string_view, Count>& keys, const std::string& name,
-                  Where next);
-    template <std::size_t Count>
-    bool complete(const std::array<std::string_view, Count>& keys);
+    bool take_key(std::span<const std::string_view> keys, const std::string& name, Where next);
+    bool complete(std::span<const std::string_view> keys);
+    /// `name` as a refusal shows it: quoted if it is short and holds no
+    /// control character, else "one not shown".
+    [[nodiscard]] static std::string shown(std::string_view name);
 
     /// Where the value being read sits, as a path: `layers[2].colour`.
     [[nodiscard]] std::string place() const;
@@ -334,6 +349,7 @@ private:
     /// Keeps `why` as the manifest's error, if it is the first, and stops.
     bool refuse(std::string why);
 
+    std::span<const std::string_view> object_keys_;  // Of the file's version.
     Manifest manifest_;
     Where where_ = Where::BeforeRoot;
     std::size_t key_ = 0;       // The index of the key whose value comes next.
@@ -414,6 +430,8 @@ bool ManifestReader::object_value(const Scalar& value) {
             return take_index(value, object.layer);
         case ObjectKey::Shape:
             return take_index(value, object.shape);
+        case ObjectKey::Metal:
+            return take_metal(value, object.metal);
     }
     return wrong();
 }
@@ -458,15 +476,42 @@ bool ManifestReader::take_flag(const Scalar& value, bool& into) {
     return true;
 }
 
-template <std::size_t Count>
-bool ManifestReader::take_key(const std::array<std::string_view, Count>& keys,
-                              const std::string& name, Where next) {
+bool ManifestReader::take_metal(const Scalar& value, std::optional<core::Alloy>& into) {
+    if (std::holds_alternative<std::nullptr_t>(value)) {
+        into.reset();
+        return true;
+    }
+    const auto* text = std::get_if<std::string>(&value);
+    if (text == nullptr) {
+        return wrong();
+    }
+    // The key exactly as the writer writes it: the command line forgives
+    // a letter's case, the file does not.
+    const auto alloy = core::parse_alloy(*text);
+    if (!alloy) {
+        return refuse(std::format("the manifest's {} is no alloy this version knows: {}", place(),
+                                  shown(*text)));
+    }
+    if (const std::string_view written = core::facts(*alloy).key; written != *text) {
+        return refuse(std::format("the manifest's {} must be written \"{}\", in lower case",
+                                  place(), written));
+    }
+    into = *alloy;
+    return true;
+}
+
+std::string ManifestReader::shown(std::string_view name) {
+    const bool showable = name.size() <= kShownKeyCap && !name_refusal(name);
+    return showable ? std::format("\"{}\"", name) : "one not shown";
+}
+
+bool ManifestReader::take_key(std::span<const std::string_view> keys, const std::string& name,
+                              Where next) {
     unsigned& seen = where_ == Where::Root ? root_seen_ : item_seen_;
     const auto found = std::ranges::find(keys, name);
     if (found == keys.end()) {
-        const bool shown = name.size() <= kShownKeyCap && !name_refusal(name);
-        return refuse(std::format("{} holds a key this version does not know: {}", owner(),
-                                  shown ? std::format("\"{}\"", name) : "one not shown"));
+        return refuse(
+            std::format("{} holds a key this version does not know: {}", owner(), shown(name)));
     }
     const auto index = static_cast<std::size_t>(std::distance(keys.begin(), found));
     const unsigned bit = 1U << index;
@@ -479,12 +524,11 @@ bool ManifestReader::take_key(const std::array<std::string_view, Count>& keys,
     return true;
 }
 
-template <std::size_t Count>
-bool ManifestReader::complete(const std::array<std::string_view, Count>& keys) {
+bool ManifestReader::complete(std::span<const std::string_view> keys) {
     const unsigned seen = where_ == Where::Root ? root_seen_ : item_seen_;
-    for (std::size_t index = 0; index < Count; ++index) {
+    for (std::size_t index = 0; index < keys.size(); ++index) {
         if ((seen & (1U << index)) == 0) {
-            return refuse(std::format("{} lacks \"{}\"", owner(), keys.at(index)));
+            return refuse(std::format("{} lacks \"{}\"", owner(), keys[index]));
         }
     }
     return true;
@@ -527,7 +571,7 @@ bool ManifestReader::key(const std::string& name) {
         case Where::Layer:
             return take_key(kLayerKeys, name, Where::LayerValue);
         case Where::Object:
-            return take_key(kObjectKeys, name, Where::ObjectValue);
+            return take_key(object_keys_, name, Where::ObjectValue);
         default:
             return wrong();
     }
@@ -548,7 +592,7 @@ bool ManifestReader::end_object() {
             where_ = Where::Layers;
             return true;
         case Where::Object:
-            if (!complete(kObjectKeys)) {
+            if (!complete(object_keys_)) {
                 return false;
             }
             where_ = Where::Objects;
@@ -678,8 +722,9 @@ bool ManifestReader::refuse(std::string why) {
 }
 
 /// The manifest `text` holds, or why it cannot be read.
-std::expected<Manifest, std::string> parse_manifest(const std::string& text) {
-    ManifestReader reader;
+std::expected<Manifest, std::string> parse_manifest(const std::string& text,
+                                                    std::uint32_t version) {
+    ManifestReader reader{version};
     nlohmann::json::sax_parse(text.begin(), text.end(), &reader);
     return std::move(reader).result();
 }
@@ -728,6 +773,14 @@ std::string_view edit_refusal(const EditError& error) {
         }
     }
     return "the model refuses it";
+}
+
+/// The role `object` states: metal of its alloy, or plain.
+core::BodyRole role_of(const ManifestObject& object) {
+    if (object.metal) {
+        return core::Metal{.alloy = *object.metal};
+    }
+    return core::Plain{};
 }
 
 /// The document `manifest` and `shapes` describe, which `index_refusal` has
@@ -779,7 +832,8 @@ std::expected<Document, std::string> build(const Manifest& manifest, std::span<c
         const ManifestObject& object = manifest.objects[index];
         const std::string what = std::format("objects[{}]", index);
         auto edit = Edit::add_object(object.name, ids.at(static_cast<std::size_t>(object.layer)),
-                                     shapes[static_cast<std::size_t>(object.shape)], deflection);
+                                     shapes[static_cast<std::size_t>(object.shape)], deflection,
+                                     role_of(object));
         if (!edit) {
             return std::unexpected(
                 std::format("{} cannot be drawn: {}", what, std::move(edit).error().message));
@@ -879,6 +933,11 @@ std::expected<std::string, std::string> write_manifest(const Document& document)
         written["name"] = object.name;
         written["layer"] = *layer;
         written["shape"] = index;  // One shape per object, in order.
+        if (const auto* metal = std::get_if<core::Metal>(&object.role)) {
+            written["metal"] = std::string{core::facts(metal->alloy).key};
+        } else {
+            written["metal"] = nullptr;
+        }
         written_objects.push_back(std::move(written));
     }
 
@@ -973,7 +1032,7 @@ std::expected<Manifest, std::string> read_manifest(std::istream& in, std::uintma
     if (!text) {
         return std::unexpected("the manifest is cut short");
     }
-    return parse_manifest(*text);
+    return parse_manifest(*text, static_cast<std::uint32_t>(*version));
 }
 
 /// The shape table of the file `in` holds, `left` bytes of it still to

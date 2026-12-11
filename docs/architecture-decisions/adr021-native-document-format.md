@@ -63,6 +63,13 @@ does not know is refused by name, so a writer that adds one must raise the
 version; when enumerated values come (an alloy, a cut), an unknown value is
 refused by name too.
 
+Version 2 (track m3a, A3) adds one key to every object, `metal`: `null`
+for a plain object, else its alloy's key exactly (`18k-yellow`, `core::kAlloys`),
+an unknown one refused by name. A version 1 file is read with version 1's
+keys, `metal` among the unknown ones, and its objects are plain; a
+version 2 file must state `metal` for every object. Its golden file,
+`v2.lilivy`, holds the version 1 design with its Shank in 18k rose gold.
+
 **Reading.** `load_document` returns the document only when all of the file
 has been read. It builds the document by pushing edits, in an order a locked
 layer cannot refuse: layer 0 renamed and recoloured, the other layers added,
