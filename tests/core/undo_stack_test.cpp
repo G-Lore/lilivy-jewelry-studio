@@ -159,5 +159,77 @@ TEST(UndoStack, RejectedRedoStaysRedoable) {
     EXPECT_EQ(numbers, Numbers{});
 }
 
+TEST(UndoStack, NothingIsCleanUntilMarked) {
+    Numbers numbers;
+    Stack stack;
+    EXPECT_FALSE(stack.is_clean());
+    stack.mark_clean();
+    EXPECT_TRUE(stack.is_clean());
+}
+
+// Undo and redo move away from the clean point and back to it; a push on
+// top of it moves away, and an undo comes back.
+TEST(UndoStack, CleanFollowsUndoRedoAndPush) {
+    Numbers numbers;
+    Stack stack;
+    ASSERT_TRUE(stack.push(numbers, append(1)));
+    ASSERT_TRUE(stack.push(numbers, append(2)));
+    stack.mark_clean();
+    EXPECT_TRUE(stack.is_clean());
+
+    ASSERT_TRUE(stack.undo(numbers));
+    EXPECT_FALSE(stack.is_clean());
+    ASSERT_EQ(stack.redo(numbers), true);
+    EXPECT_TRUE(stack.is_clean());
+
+    ASSERT_TRUE(stack.push(numbers, append(3)));
+    EXPECT_FALSE(stack.is_clean());
+    ASSERT_TRUE(stack.undo(numbers));
+    EXPECT_TRUE(stack.is_clean());
+
+    // A push at the clean point forgets only redo after it: an undo of the
+    // push still comes back to it.
+    ASSERT_TRUE(stack.push(numbers, append(4)));
+    ASSERT_TRUE(stack.undo(numbers));
+    EXPECT_TRUE(stack.is_clean());
+    EXPECT_EQ(numbers, (Numbers{1, 2}));
+}
+
+// A push below the clean point forgets the edits that led to it: no undo or
+// redo gets back there, even at a history of the same length.
+TEST(UndoStack, APushBelowTheMarkMakesCleanUnreachable) {
+    Numbers numbers;
+    Stack stack;
+    ASSERT_TRUE(stack.push(numbers, append(1)));
+    ASSERT_TRUE(stack.push(numbers, append(2)));
+    stack.mark_clean();
+    ASSERT_TRUE(stack.undo(numbers));
+
+    ASSERT_TRUE(stack.push(numbers, append(7)));  // {1, 7}: as long a history, not the saved one.
+    EXPECT_FALSE(stack.is_clean());
+    ASSERT_TRUE(stack.undo(numbers));
+    EXPECT_FALSE(stack.is_clean());
+    ASSERT_TRUE(stack.undo(numbers));
+    EXPECT_FALSE(stack.is_clean());
+    EXPECT_FALSE(stack.can_undo());
+}
+
+// The mark is forgotten too: one left at an empty history would make the
+// cleared stack, empty again, claim a state it never saved.
+TEST(UndoStack, ClearForgetsHistoryAndMark) {
+    Numbers numbers;
+    Stack stack;
+    stack.mark_clean();
+    ASSERT_TRUE(stack.push(numbers, append(1)));
+    ASSERT_TRUE(stack.push(numbers, append(2)));
+    ASSERT_TRUE(stack.undo(numbers));
+
+    stack.clear();
+    EXPECT_FALSE(stack.can_undo());
+    EXPECT_FALSE(stack.can_redo());
+    EXPECT_FALSE(stack.is_clean());
+    EXPECT_EQ(numbers, (Numbers{1}));  // The target is left as it is.
+}
+
 }  // namespace
 }  // namespace lilivy::core
