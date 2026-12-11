@@ -30,7 +30,8 @@
 > imports and exports STEP, with names, layers and colours, and STL; the
 > menu also keeps a design in a native `.lilivy` file (ADR021, M3's
 > first steps): New, Open, Save and Save As, with a title that marks
-> unsaved changes and a question before losing them.
+> unsaved changes and a question before losing them. The application
+> starts with an empty document.
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -179,7 +180,8 @@ and stable in real use).
 - [x] Designs in files: File > New, Open, Save and Save As of `.lilivy`
       files; the title names the file and marks unsaved changes, and New,
       Open and closing the window ask to save them first; an opened design
-      replaces the document, the views and Properties reading it whole
+      replaces the document, the views and Properties reading it whole; the
+      application starts with an empty document
 - [x] Move, rotate and scale: `move`, `rotate` and `scale` commands on the
       selection, and a gumball in every view whose arrows, rings and scale
       squares drag it, previewed without touching the document, snapped to
