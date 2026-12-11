@@ -952,7 +952,17 @@ void Viewport::release_gl() {
     doneCurrent();
 }
 
+void Viewport::forget_lost_release(Qt::MouseButtons held) noexcept {
+    if (gumball_drag_ == GumballDrag::Ended && !held.testFlag(Qt::LeftButton)) {
+        gumball_drag_ = GumballDrag::None;
+    }
+}
+
 bool Viewport::press_gumball(QMouseEvent* event) {
+    // A new press of the left button: the last one's release went elsewhere.
+    if (event->button() == Qt::LeftButton) {
+        forget_lost_release(Qt::NoButton);
+    }
     if (event->button() != Qt::LeftButton || gumball_drag_ != GumballDrag::None || !gumball_) {
         return false;
     }
@@ -995,6 +1005,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
 }
 
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
+    forget_lost_release(event->buttons());
     if (gumball_drag_ != GumballDrag::None && drag_ == Drag::None) {
         if (gumball_drag_ == GumballDrag::Dragging) {
             Q_EMIT this->gumball_dragged(pick_request(event->position()));

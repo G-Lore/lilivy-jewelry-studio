@@ -126,9 +126,16 @@ Headings within a section, in this order, omitting any that are empty:
   of its first object. An STL file becomes one object on the current layer,
   a solid when its triangles close; files of more than 50,000 triangles are
   refused. **File > Export Selected** and **File > Export All** write STEP,
-  with each object's name, layer and layer colour, or binary STL. Until
-  Lilivy has a file format of its own, save your work as STEP. A file that
-  cannot be read or written says why in the status bar.
+  with each object's name, layer and layer colour, or binary STL. A file
+  that cannot be read or written says why in the status bar.
+- **Saving and opening designs.** **File > Save** (Ctrl+S) and **Save As**
+  (Shift+Ctrl+S) keep a design in a `.lilivy` file, Lilivy's own, with its
+  layers (their colours, visibility and locks), the current layer and every
+  object; **File > Open** (Ctrl+O) reads one back, and **File > New**
+  (Ctrl+N) starts an empty design. The undo history is not kept. The
+  window's title names the file, with a `*` while there are changes not
+  saved, and New, Open and closing the window ask whether to save them
+  first. Open only files from sources you trust.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
   to move them by that vector, `scale <factor>` to scale them about their
   centre, or `rotate <angle>` to turn them about their centre, in degrees

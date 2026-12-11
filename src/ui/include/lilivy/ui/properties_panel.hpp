@@ -49,7 +49,8 @@ enum class ObjectKind : std::uint8_t {
 /// Telling an object's kind and its volume are kernel calls on the UI
 /// thread, so the panel keeps what it learnt of each object under its id and
 /// revision, which name one geometry for the life of the model, and lets go
-/// of the entries of objects the model no longer holds.
+/// of the entries of objects the model no longer holds, and of all of them
+/// when another document replaces it (`DocumentController::document_replaced`).
 class PropertiesPanel final : public QWidget {
     Q_OBJECT
 

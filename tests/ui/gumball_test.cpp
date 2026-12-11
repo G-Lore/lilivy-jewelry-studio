@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/gumball.hpp"
 
+#include <QAction>
+#include <QApplication>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QObject>
@@ -10,7 +13,9 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QString>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QToolButton>
 
 #include <array>
@@ -296,6 +301,51 @@ private Q_SLOTS:
         QCOMPARE(scene.document.selection().ids().size(), std::size_t{1});
         scene.document.undo();
         QVERIFY(scene.document.document().model().objects().empty());
+    }
+
+    // File > New during a drag, with the cube not saved: the drag ends
+    // before the question, which takes the mouse and so the release; so
+    // does File > Open's dialog, with the cube saved. After a Cancel nothing
+    // runs on unheld, nothing moved, and the view picks again at once: the
+    // next click, on nothing, empties the selection.
+    void a_dialog_during_a_drag_ends_it() {
+        Cube scene;
+        QVERIFY(scene.open());
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        Viewport& top = scene.top();
+        const QPoint press = scene.on_x_arrow(0.85);
+        const QPoint nothing(5, 5);  // A corner of the view, far from the cube.
+        for (const QString& action_name : {u"new"_s, u"open"_s}) {
+            if (action_name == u"open"_s) {
+                QVERIFY(scene.window.save_to(directory.filePath(u"cube.lilivy"_s)));
+                scene.document.set_selection(std::array{scene.cube});
+            }
+            auto* action = scene.window.findChild<QAction*>(action_name);
+            QVERIFY(action != nullptr);
+            QTest::mousePress(&top, Qt::LeftButton, Qt::NoModifier, press);
+            move_to(top, press + QPoint(40, 0), Qt::LeftButton);
+            QVERIFY(top.previewed(scene.cube));
+
+            // Cancels the question, or the Open dialog, once it is up.
+            bool asked = false;
+            QTimer::singleShot(0, &scene.window, [&asked] {
+                if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    asked = true;
+                    dialog->reject();
+                }
+            });
+            action->trigger();
+            QVERIFY2(asked, qPrintable(action_name));
+            QVERIFY2(!top.previewed(scene.cube), qPrintable(action_name));
+            // The release went to the dialog: the view sees the button up.
+            move_to(top, press + QPoint(80, 0), Qt::NoButton);
+            QVERIFY2(!top.previewed(scene.cube), qPrintable(action_name));
+            QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, nothing);
+            QVERIFY2(scene.document.selection().ids().empty(), qPrintable(action_name));
+            QVERIFY(std::abs(scene.bounds().min.x) < 1e-9);
+            QCOMPARE(scene.document.document().model().objects().size(), std::size_t{1});
+        }
     }
 
     // The status bar's Gumball chip off: no view draws it, with the cube

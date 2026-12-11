@@ -4,7 +4,7 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-10** — M2, the modeling core, has landed, and so
+> Snapshot: **2026-12-11** — M2, the modeling core, has landed, and so
 > has the themed shell that M3's jewelry tools will stand in.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
@@ -27,9 +27,10 @@
 > or clicked, snapped to the geometry (End, Mid, Centre, Near, Point, Quad)
 > or on the view's construction plane. The selection moves, turns and
 > scales by command or on a gumball drawn in every view. The File menu
-> imports and exports STEP, with names, layers and colours, and STL. The
-> geometry layer reads and writes a design as a native `.lilivy` file
-> (ADR021, M3's first step), which the File menu does not offer yet.
+> imports and exports STEP, with names, layers and colours, and STL; the
+> menu also keeps a design in a native `.lilivy` file (ADR021, M3's
+> first steps): New, Open, Save and Save As, with a title that marks
+> unsaved changes and a question before losing them.
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -59,7 +60,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 53% | 142 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, and the command-line parser (lengths, points, counts, angles, numbers) done; gems, metals, settings rules to come |
 | geometry | In build | 60% | 168 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 80% | 135 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export from the File menu; the other modeling tools to come |
+| ui | In build | 82% | 146 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -175,6 +176,10 @@ and stable in real use).
 - [x] File menu: Import (STEP or STL), as one undo step that adds the
       layers a STEP file names and the document lacks, and Export Selected
       and Export All (STEP, or binary STL at the display deflection)
+- [x] Designs in files: File > New, Open, Save and Save As of `.lilivy`
+      files; the title names the file and marks unsaved changes, and New,
+      Open and closing the window ask to save them first; an opened design
+      replaces the document, the views and Properties reading it whole
 - [x] Move, rotate and scale: `move`, `rotate` and `scale` commands on the
       selection, and a gumball in every view whose arrows, rings and scale
       squares drag it, previewed without touching the document, snapped to

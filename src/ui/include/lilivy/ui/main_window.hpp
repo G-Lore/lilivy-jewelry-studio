@@ -15,6 +15,7 @@
 #include "lilivy/ui/viewport_grid.hpp"
 
 class QAction;
+class QCloseEvent;
 
 namespace KDDockWidgets::QtWidgets {
 class DockWidget;
@@ -23,6 +24,7 @@ class DockWidget;
 namespace lilivy::ui {
 
 class CommandPanel;
+class Gumball;
 
 /// The application's main window, showing one document: a KDDockWidgets
 /// main window with the view area (`ViewArea`: the viewport grid over the
@@ -39,10 +41,24 @@ class CommandPanel;
 /// after one has, the Command dock is opened if it was closed, and its line
 /// has the focus, where the command's prompt and errors are.
 ///
-/// The File menu (object name `file`) holds Import (`import`), which reads a
-/// STEP or STL file into the document, and Export Selected and Export All
-/// (`export_selected`, `export_all`), which write objects to one; each asks
-/// for the file with a dialog, then calls `import_from` or `export_to`.
+/// The File menu (object name `file`) holds New (`new`, Ctrl+N), Open…
+/// (`open`, Ctrl+O), Save (`save`, Ctrl+S) and Save As… (`save_as`,
+/// Shift+Ctrl+S), which keep the design in a `.lilivy` file
+/// (`geometry::save_document`, `load_document`); then Import (`import`),
+/// which reads a STEP or STL file into the document, and Export Selected and
+/// Export All (`export_selected`, `export_all`), which write objects to one.
+/// Each asks for the file with a dialog, then calls `open_from`, `save_to`,
+/// `import_from` or `export_to`. Save asks only for a design never saved.
+/// They are menu actions, not commands.
+///
+/// The window's title is the design's file name, or "Untitled" before it has
+/// one, then " — Lilivy"; while the document holds changes not saved
+/// (`geometry::Document::is_clean`) the window is modified
+/// (`isWindowModified`), which Qt shows as a `*` after the name. New, Open
+/// and closing the window first ask whether to save such changes
+/// (`unsaved_changes`, a `QMessageBox`), ending any gumball drag first: Save
+/// (through Save As for a design never saved), Discard, or Cancel, which
+/// keeps everything as it was.
 /// The Edit menu (object name `edit`) holds Undo and Redo (`undo`, `redo`):
 /// Ctrl+Z, and both Ctrl+Y and Ctrl+Shift+Z, beside the platform's own keys.
 /// It also holds Select All (`select_all`, the platform's key, Ctrl+A) and
@@ -62,7 +78,10 @@ class CommandPanel;
 ///
 /// The viewports draw the document's visible objects. After every change to
 /// it they are given the scene again, and read only the objects new to them
-/// or changed (`Viewport::set_scene`). A click in a view picks an object
+/// or changed (`Viewport::set_scene`); when another document takes the
+/// place of the open one (`DocumentController::document_replaced`), they let
+/// go of all they hold first, since its ids and revisions start again at 0
+/// and could match the old ones. A click in a view picks an object
 /// (`ui::pick`) and changes the document's selection by the keys held
 /// (`select_mode`); the views highlight what is selected. A double-click,
 /// which maximises a view or restores the grid, leaves the selection as it
@@ -110,8 +129,44 @@ public:
     /// do once their dialog has a file; returns whether it was written.
     bool export_to(const QString& path, bool selected_only);
 
+    /// Reads the `.lilivy` file at `path` (`geometry::load_document`) into a
+    /// document that takes the place of the open one
+    /// (`DocumentController::replace_document`), fits the views to it, and
+    /// says what happened in the status bar. What File > Open does once its
+    /// dialog has a file, after any question about unsaved changes; asks
+    /// none itself. A name with another extension than `.lilivy` (in any
+    /// case), which Save could not write back to, is refused unread. Returns
+    /// whether the file was opened: if not, the open document stays.
+    bool open_from(const QString& path);
+
+    /// Writes the document to the `.lilivy` file at `path`
+    /// (`geometry::save_document`), marks it saved, makes `path` the
+    /// design's file, and says what happened in the status bar. What File >
+    /// Save As does once its dialog has a file; returns whether it was
+    /// written. A name with another extension than `.lilivy` (in any case)
+    /// is refused, with nothing written.
+    bool save_to(const QString& path);
+
+    /// The design's `.lilivy` file, or empty before it has one.
+    [[nodiscard]] const QString& file_path() const noexcept { return path_; }
+
+protected:
+    /// Asks about unsaved changes first; Cancel keeps the window open.
+    void closeEvent(QCloseEvent* event) override;
+
 private:
     void document_changed();
+    /// Sets the window's title from the design's file and whether it is saved.
+    void update_title();
+    /// Whether the open document may be let go of: it is saved, or the user
+    /// said to save it (and it was) or to discard its changes.
+    [[nodiscard]] bool may_discard();
+    void choose_new();
+    void choose_open();
+    /// Saves to the design's file, or through Save As if it has none;
+    /// returns whether it was written.
+    bool save();
+    bool choose_save_as();
     void choose_import();
     void choose_export(bool selected_only);
     /// After a command's button ran it: opens the Command dock, if closed,
@@ -134,8 +189,12 @@ private:
     /// The Command dock's panel, which takes the clicks in the views while a
     /// command waits for picks.
     CommandPanel* commands_ = nullptr;
+    /// The gumball, whose drag ends before a question about unsaved changes.
+    Gumball* gumball_ = nullptr;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
+    /// The design's `.lilivy` file, or empty before it has one.
+    QString path_;
     /// The selection before the last click in a view, which a double-click
     /// puts back.
     std::vector<geometry::ObjectId> before_click_;

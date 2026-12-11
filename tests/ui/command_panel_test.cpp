@@ -41,6 +41,7 @@
 #include "lilivy/core/vec.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/curves.hpp"
+#include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -204,6 +205,19 @@ private Q_SLOTS:
         type_line(panel, u"redo"_s);
         QCOMPARE(document.document().model().objects().size(), 1U);
         QCOMPARE(log_of(panel).last(), u"Redone"_s);
+    }
+
+    // Another document taking the place of the open one cancels a command
+    // that waits, saying why: it has none of the objects the command took.
+    void replacing_the_document_cancels_a_wait() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        type_line(panel, u"box"_s);
+        QVERIFY(panel.waiting());
+        document.replace_document(geometry::Document{});
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Cancelled: another document was opened"_s);
     }
 
     // `run`, what a button does, cancels a fillet that waits for its edges,

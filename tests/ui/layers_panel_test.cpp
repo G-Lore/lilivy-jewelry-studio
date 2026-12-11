@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QIcon>
 #include <QImage>
+#include <QLineEdit>
 #include <QModelIndex>
 #include <QObject>
 #include <QPoint>
@@ -18,12 +19,14 @@
 #include <QToolButton>
 #include <QWidget>
 
+#include <string>
 #include <utility>
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/icons.hpp"
@@ -270,6 +273,31 @@ private Q_SLOTS:
         QTest::mouseClick(table->viewport(), Qt::LeftButton, {},
                           table->visualRect(padlock).center());
         QVERIFY(document.document().layers().is_locked(LayerTable::kDefaultLayer));
+    }
+
+    // A layer name being edited when another document takes the place of
+    // the open one is let go of: the new document's layer of the same id
+    // must not get it. Nor does the selection carry over to that layer.
+    void replaced_document_closes_an_open_editor() {
+        DocumentController document;
+        const IconSet icons;
+        LayersPanel panel(document, icons);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        auto* table = panel.findChild<QTableView*>(u"layer_table"_s);
+        QVERIFY(table != nullptr);
+        const QModelIndex name = table->model()->index(0, LayerListModel::kName);
+        table->setCurrentIndex(name);
+        table->edit(name);
+        auto* editor = qobject_cast<QLineEdit*>(table->indexWidget(name));
+        QVERIFY(editor != nullptr);
+        editor->setText(u"Metal"_s);
+
+        document.replace_document(geometry::Document{});
+        QVERIFY(table->indexWidget(table->model()->index(0, LayerListModel::kName)) == nullptr);
+        QCOMPARE(document.document().layers().layers().front().name, std::string{"Default"});
+        QVERIFY(!document.document().can_undo());
+        QVERIFY(!panel.selected().has_value());
     }
 
     // A refused edit changes nothing and says why; an edit that would

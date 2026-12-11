@@ -421,6 +421,12 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
             cancel_prompt(tr("Cancelled: the document changed"));
         }
     });
+    // Another document has none of the objects the command works on.
+    connect(document_, &DocumentController::document_replaced, this, [this] {
+        if (prompt_) {
+            cancel_prompt(tr("Cancelled: another document was opened"));
+        }
+    });
     connect(document_, &DocumentController::selection_changed, this, [this] {
         if (prompt_) {
             cancel_prompt(tr("Cancelled: the selection changed"));

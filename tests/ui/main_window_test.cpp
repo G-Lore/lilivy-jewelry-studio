@@ -3,11 +3,15 @@
 
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 
+#include <QAbstractButton>
 #include <QAction>
+#include <QApplication>
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
 #include <QObject>
 #include <QPointer>
 #include <QSettings>
@@ -15,6 +19,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QToolButton>
 #include <QWidget>
 #include <QtLogging>
@@ -34,15 +39,20 @@
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/native.hpp"
+#include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/gumball.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/osnap.hpp"
+#include "lilivy/ui/properties_panel.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -89,6 +99,64 @@ PickRequest top_click(float x, float y) {
             .height = 100.0F,
             .x = 50.0F,
             .y = 50.0F};
+}
+
+// Answers the unsaved-changes question (`unsaved_changes`) with `button`
+// once it is asked; `asked` says whether it was. It is modal, so its
+// `exec` runs the event loop that runs the timer.
+class Answer final {
+public:
+    explicit Answer(QMessageBox::StandardButton button) {
+        QObject::connect(&timer_, &QTimer::timeout, &timer_, [this, button] {
+            auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (question == nullptr || question->objectName() != u"unsaved_changes"_s) {
+                return;
+            }
+            asked_ = true;
+            timer_.stop();
+            question->button(button)->click();
+        });
+        timer_.start(kAnswerMilliseconds);
+    }
+    ~Answer() = default;
+    Answer(const Answer&) = delete;
+    Answer& operator=(const Answer&) = delete;
+    Answer(Answer&&) = delete;
+    Answer& operator=(Answer&&) = delete;
+
+    [[nodiscard]] bool asked() const noexcept { return asked_; }
+
+private:
+    static constexpr int kAnswerMilliseconds = 10;
+    QTimer timer_;
+    bool asked_ = false;
+};
+
+// Adds a cube of `side` millimetres to the current layer of `document`.
+void add_cube(DocumentController& document, double side) {
+    auto add = geometry::Edit::add_object("Box", document.document().layers().current(), box(side),
+                                          core::Millimetres{0.1});
+    if (!add || !document.push(*std::move(add))) {
+        qFatal("Cannot add a cube");
+    }
+}
+
+// The Properties panel's label named `name`.
+QString properties_text(const MainWindow& window, const QString& name) {
+    const auto* panel = window.findChild<PropertiesPanel*>();
+    const auto* label = panel == nullptr ? nullptr : panel->findChild<QLabel*>(name);
+    if (label == nullptr) {
+        qFatal("Properties has no %s", qUtf8Printable(name));
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    return label->text();
+}
+
+// The window's title as Qt shows it: its `[*]` placeholder a `*` while the
+// window is modified, and nothing while not.
+QString shown_title(const MainWindow& window) {
+    QString title = window.windowTitle();
+    return title.replace(u"[*]"_s, window.isWindowModified() ? u"*"_s : QString());
 }
 
 // The status-bar chip named `name` in `window`.
@@ -430,6 +498,240 @@ private Q_SLOTS:
         QVERIFY(read.has_value());
         QCOMPARE(read->size(), 1U);
         QCOMPARE(read->front().layer, std::string{"Default"});
+    }
+
+    // The application starts with an empty document, saved as it is, under
+    // no file (#57); the File menu has its four actions.
+    void starts_empty_and_untitled() {
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(document.document().model().objects().empty());
+        QVERIFY(document.document().is_clean());
+        QVERIFY(window.file_path().isEmpty());
+        QCOMPARE(shown_title(window), u"Untitled — Lilivy"_s);
+        for (const QString& name : {u"new"_s, u"open"_s, u"save"_s, u"save_as"_s}) {
+            QVERIFY2(menu_action(window, u"file"_s, name) != nullptr, qPrintable(name));
+        }
+        QCOMPARE(menu_action(window, u"file"_s, u"save_as"_s)->shortcut(),
+                 QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    }
+
+    // A file opened over a document whose ids and revisions match its own
+    // (both start at 0) is read whole: every view reads its sphere, which
+    // Properties measures, rather than keeping the box it held under (0, 0).
+    void open_reads_the_new_document_whole() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"ball.lilivy"_s);
+        auto sphere = geometry::make_sphere(core::Point3{0.0, 0.0, 0.0}, core::Millimetres{2.0});
+        QVERIFY(sphere.has_value());
+        const auto sphere_volume = geometry::volume(*sphere);
+        QVERIFY(sphere_volume.has_value());
+        {
+            geometry::Document ball;
+            auto add = geometry::Edit::add_object("Ball", core::LayerTable::kDefaultLayer, *sphere,
+                                                  core::Millimetres{0.1});
+            QVERIFY(add.has_value());
+            QVERIFY(ball.push(*std::move(add)).has_value());
+            QVERIFY(geometry::save_document(to_path(path), ball).has_value());
+        }
+
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 2.0);
+        const auto views = {core::StandardView::Top, core::StandardView::Front,
+                            core::StandardView::Right, core::StandardView::Perspective};
+        for (const auto view : views) {
+            QCOMPARE(window.viewports().viewport(view).reads(), 1U);
+        }
+        document.select_all();
+        const QLocale locale;
+        QCOMPARE(properties_text(window, u"properties_volume"_s),
+                 u"%1 mm³"_s.arg(locale.toString(8.0, 'f', 3)));
+
+        QVERIFY(window.open_from(path));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Opened ball.lilivy"_s);
+        QCOMPARE(window.file_path(), path);
+        QCOMPARE(shown_title(window), u"ball.lilivy — Lilivy"_s);
+        QVERIFY(document.selection().ids().empty());
+        const auto objects = document.document().model().objects();
+        QCOMPARE(objects.size(), 1U);
+        QCOMPARE(objects.front().name, std::string{"Ball"});
+        for (const auto view : views) {
+            QCOMPARE(window.viewports().viewport(view).reads(), 2U);
+            QCOMPARE(window.viewports().viewport(view).item_count(), 1U);
+        }
+        QVERIFY(!menu_action(window, u"edit"_s, u"undo"_s)->isEnabled());
+        document.select_all();
+        QCOMPARE(properties_text(window, u"properties_volume"_s),
+                 u"%1 mm³"_s.arg(locale.toString(*sphere_volume, 'f', 3)));
+    }
+
+    // A file that cannot be opened is reported, and the open document stays.
+    void refused_open_keeps_the_document() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 1.0);
+        QVERIFY(!window.open_from(directory.filePath(u"missing.lilivy"_s)));
+        QVERIFY(window.statusBar()->currentMessage().contains(u"missing.lilivy"_s));
+        // A design under another name: Save could never write it back.
+        const QString other = directory.filePath(u"ring.bak"_s);
+        QVERIFY(geometry::save_document(to_path(other), geometry::Document{}).has_value());
+        QVERIFY(!window.open_from(other));
+        QCOMPARE(window.statusBar()->currentMessage(), u"ring.bak: a design is a .lilivy file"_s);
+        QCOMPARE(document.document().model().objects().size(), 1U);
+        QVERIFY(window.file_path().isEmpty());
+    }
+
+    // The title's star says the document holds changes not saved: after an
+    // edit, not after the save, again after an undo past the save, and not
+    // after the redo back to it.
+    void title_marks_unsaved_changes() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"ring.lilivy"_s);
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 1.0);
+        QCOMPARE(shown_title(window), u"Untitled* — Lilivy"_s);
+        QVERIFY(window.save_to(path));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Saved to ring.lilivy"_s);
+        QCOMPARE(shown_title(window), u"ring.lilivy — Lilivy"_s);
+        document.undo();
+        QCOMPARE(shown_title(window), u"ring.lilivy* — Lilivy"_s);
+        document.redo();
+        QCOMPARE(shown_title(window), u"ring.lilivy — Lilivy"_s);
+        add_cube(document, 2.0);
+        QCOMPARE(shown_title(window), u"ring.lilivy* — Lilivy"_s);
+        // File > Save writes to the design's own file, asking nothing.
+        menu_action(window, u"file"_s, u"save"_s)->trigger();
+        QCOMPARE(shown_title(window), u"ring.lilivy — Lilivy"_s);
+        const auto read = geometry::load_document(to_path(path), core::Millimetres{0.1});
+        QVERIFY(read.has_value());
+        QCOMPARE(read->model().objects().size(), 2U);
+    }
+
+    // A save that fails says why, naming the file, and leaves the document
+    // unsaved under the file it had. A name of another kind of file is
+    // refused before anything is written: Open would not list it, and
+    // Import would misread it.
+    void refused_save_is_reported() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 1.0);
+        QVERIFY(!window.save_to(directory.filePath(u"no/such/folder/ring.lilivy"_s)));
+        QVERIFY(window.statusBar()->currentMessage().contains(u"ring.lilivy"_s));
+        const QString step = directory.filePath(u"ring.step"_s);
+        QVERIFY(!window.save_to(step));
+        QCOMPARE(window.statusBar()->currentMessage(), u"ring.step: a design is a .lilivy file"_s);
+        QVERIFY(!QFileInfo::exists(step));
+        QVERIFY(!document.document().is_clean());
+        QVERIFY(window.isWindowModified());
+        QVERIFY(window.file_path().isEmpty());
+        QCOMPARE(shown_title(window), u"Untitled* — Lilivy"_s);
+        // The extension in any case.
+        QVERIFY(window.save_to(directory.filePath(u"RING.LILIVY"_s)));
+        QVERIFY(!window.isWindowModified());
+    }
+
+    // File > New on a document with unsaved changes asks first: Cancel
+    // keeps it, Discard empties it, under no file. On a saved one it asks
+    // nothing.
+    void new_asks_before_discarding() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QAction* new_action = menu_action(window, u"file"_s, u"new"_s);
+        QVERIFY(new_action != nullptr);
+        QVERIFY(window.save_to(directory.filePath(u"ring.lilivy"_s)));
+        add_cube(document, 1.0);
+        {
+            const Answer cancel(QMessageBox::Cancel);
+            new_action->trigger();
+            QVERIFY(cancel.asked());
+        }
+        QCOMPARE(document.document().model().objects().size(), 1U);
+        QCOMPARE(shown_title(window), u"ring.lilivy* — Lilivy"_s);
+        {
+            const Answer discard(QMessageBox::Discard);
+            new_action->trigger();
+            QVERIFY(discard.asked());
+        }
+        QVERIFY(document.document().model().objects().empty());
+        QVERIFY(!document.document().can_undo());
+        QVERIFY(window.file_path().isEmpty());
+        QCOMPARE(shown_title(window), u"Untitled — Lilivy"_s);
+        {
+            const Answer none(QMessageBox::Discard);
+            new_action->trigger();
+            QVERIFY(!none.asked());
+        }
+    }
+
+    // Closing the window with unsaved changes asks first: Cancel keeps it
+    // open, Save writes the design's file and closes it.
+    void close_asks_before_discarding() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"ring.lilivy"_s);
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.save_to(path));
+        add_cube(document, 1.0);
+        {
+            const Answer cancel(QMessageBox::Cancel);
+            QVERIFY(!window.close());
+            QVERIFY(cancel.asked());
+        }
+        QVERIFY(window.isVisible());
+        {
+            const Answer save(QMessageBox::Save);
+            QVERIFY(window.close());
+            QVERIFY(save.asked());
+        }
+        QVERIFY(document.document().is_clean());
+        const auto read = geometry::load_document(to_path(path), core::Millimetres{0.1});
+        QVERIFY(read.has_value());
+        QCOMPARE(read->model().objects().size(), 1U);
+    }
+
+    // Save As then Open gives the same layers and objects back, in a
+    // document with no history, saved.
+    void save_as_then_open_round_trips() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"ring.lilivy"_s);
+        DocumentController document;
+        MainWindow window(document);
+        const core::Rgb gold{.red = 212, .green = 175, .blue = 55};
+        QVERIFY(document.push(geometry::Edit::add_layer("Metal", gold)));
+        const core::LayerId metal = document.document().layers().layers().back().id;
+        QVERIFY(document.push(geometry::Edit::set_current_layer(metal)));
+        add_cube(document, 3.0);
+        QVERIFY(window.save_to(path));
+
+        QVERIFY(window.open_from(path));
+        const geometry::Document& read = document.document();
+        QVERIFY(read.is_clean());
+        QVERIFY(!read.can_undo());
+        QCOMPARE(read.layers().layers().size(), 2U);
+        const auto read_metal = read.layers().id_of("Metal");
+        QVERIFY(read_metal.has_value());
+        QCOMPARE(read.layers().layer(*read_metal)->get().colour, gold);
+        QCOMPARE(read.layers().current(), *read_metal);
+        const auto objects = read.model().objects();
+        QCOMPARE(objects.size(), 1U);
+        QCOMPARE(objects.front().layer, *read_metal);
+        QCOMPARE(shown_title(window), u"ring.lilivy — Lilivy"_s);
     }
 
     // An edit the document refuses is reported in the status bar.
