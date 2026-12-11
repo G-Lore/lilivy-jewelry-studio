@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/interchange.hpp"
 
-#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
-#include <BRepCheck_Analyzer.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
-#include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <NCollection_HSequence.hxx>
@@ -76,6 +73,7 @@
 
 #include "errors.hpp"
 #include "guarded.hpp"
+#include "import_check.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -546,39 +544,14 @@ std::optional<std::ifstream> open_step(const std::filesystem::path& path) {
     return file;
 }
 
-/// Refuses part `index` of the file at `path`, named `name`, if the kernel
-/// finds it an invalid shape, or if its bounding box, which the kernel
-/// widens by the shape's tolerances, reaches further than `kImportReach`
-/// from 0.
+/// Refuses part `index` of the file at `path`, named `name`, as
+/// `import_refusal` refuses a shape read from a file.
 std::expected<void, GeometryError> check_part(const std::filesystem::path& path,
                                               const TopoDS_Shape& shape, std::size_t index,
                                               const std::string& name) {
-    const auto refuse = [&](std::string_view why) {
+    if (const auto why = detail::import_refusal(shape)) {
         return file_error(path, GeometryErrorKind::InvalidArgument,
-                          std::format("part {} ({}) {}", index + 1, name, why));
-    };
-    if (!BRepCheck_Analyzer{shape}.IsValid()) {
-        return refuse("is not a valid shape");
-    }
-    Bnd_Box box;
-    BRepBndLib::Add(shape, box);
-    if (box.IsVoid()) {
-        return {};
-    }
-    double x_min = 0.0;
-    double y_min = 0.0;
-    double z_min = 0.0;
-    double x_max = 0.0;
-    double y_max = 0.0;
-    double z_max = 0.0;
-    box.Get(x_min, y_min, z_min, x_max, y_max, z_max);
-    // Each bound on its own, so that a NaN, which every comparison fails,
-    // is refused rather than lost in a maximum.
-    const auto within = [](double bound) {
-        return std::isfinite(bound) && std::abs(bound) <= kImportReach.value();
-    };
-    if (!std::ranges::all_of(std::array{x_min, y_min, z_min, x_max, y_max, z_max}, within)) {
-        return refuse(std::format("reaches further than {} mm from 0", kImportReach.value()));
+                          std::format("part {} ({}) {}", index + 1, name, *why));
     }
     return {};
 }
