@@ -34,12 +34,14 @@
 #include <variant>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/command_line.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
@@ -57,6 +59,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/sweep.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "lilivy/ui/alloy_title.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
@@ -385,6 +388,7 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("intersection", {}, &CommandPanel::run_intersection);
     add_command("fillet", {length("radius")}, &CommandPanel::run_fillet);
     add_command("chamfer", {length("distance")}, &CommandPanel::run_chamfer);
+    add_command("metal", {text("alloy")}, &CommandPanel::run_metal);
     add_command("move", {point("vector")}, &CommandPanel::run_move);
     add_command("rotate",
                 {angle("angle"), optional_point("axis point"), optional_point("axis direction")},
@@ -1129,6 +1133,53 @@ void CommandPanel::run_fillet(const ParsedCommand& command) {
 
 void CommandPanel::run_chamfer(const ParsedCommand& command) {
     start_edge_prompt(EdgeOperation::Chamfer, command);
+}
+
+void CommandPanel::run_metal(const ParsedCommand& command) {
+    const auto ids = document_->selection().ids();
+    if (ids.empty()) {
+        report(tr("Nothing is selected"));
+        return;
+    }
+    const std::string name = text_at(command, 0);
+    std::optional<core::Alloy> alloy;
+    if (QString::fromStdString(name).compare(u"none"_s, Qt::CaseInsensitive) != 0) {
+        const auto parsed = core::parse_alloy(name);
+        if (!parsed) {
+            QStringList keys;
+            for (const core::AlloyFacts& each : core::kAlloys) {
+                keys.append(
+                    QString::fromUtf8(each.key.data(), static_cast<qsizetype>(each.key.size())));
+            }
+            report_error(command.arguments.at(0).column,
+                         tr("No alloy is named '%1'; type one of %2, or none")
+                             .arg(QString::fromStdString(name), keys.join(u", "_s)));
+            return;
+        }
+        alloy = *parsed;
+    }
+    const QString what = alloy ? alloy_title(*alloy) : tr("plain");
+    const core::ObjectRole target =
+        alloy ? core::ObjectRole{core::Metal{.alloy = *alloy}} : core::ObjectRole{core::Plain{}};
+    // Only the objects it changes: an edit that changes nothing would take a
+    // step of the history and mark the document unsaved.
+    std::vector<Edit> parts;
+    parts.reserve(ids.size());
+    for (const geometry::ObjectId id : ids) {
+        if (selected_object(id).role != target) {
+            parts.push_back(Edit::set_metal(id, alloy));
+        }
+    }
+    if (parts.empty()) {
+        report(ids.size() == 1 ? tr("The object is already %1").arg(what)
+                               : tr("The %1 objects are already %2").arg(ids.size()).arg(what));
+        return;
+    }
+    const QString done = parts.size() == 1
+                             ? tr("1 object is now %1").arg(what)
+                             : tr("%1 objects are now %2").arg(parts.size()).arg(what);
+    // One edit, one undo step; an object on a locked layer refuses all of it.
+    push(Edit::group(std::move(parts)), done);
 }
 
 void CommandPanel::run_move(const ParsedCommand& command) {

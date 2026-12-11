@@ -136,6 +136,16 @@ Headings within a section, in this order, omitting any that are empty:
   window's title names the file, with a `*` while there are changes not
   saved, and New, Open and closing the window ask whether to save them
   first. Open only files from sources you trust.
+- **Metals and casting weight.** Select objects and type `metal <alloy>` to
+  cast them in one of twelve alloys: `24k`, `22k-yellow`, `18k-yellow`,
+  `18k-white`, `18k-rose`, `14k-yellow`, `14k-white`, `14k-rose`,
+  `10k-yellow`, `sterling-925`, `platinum-950` or `palladium-950`;
+  `metal none` makes them plain again. The Properties panel shows the alloy
+  and what the selected metal solids weigh cast, in grams (the model's
+  volume times the alloy's density, with nothing added for sprues). A
+  boolean's result takes the metal of the first object picked, and moving,
+  filleting or saving keeps it. Files saved now are format version 2;
+  older files still open, their objects plain.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
   to move them by that vector, `scale <factor>` to scale them about their
   centre, or `rotate <angle>` to turn them about their centre, in degrees

@@ -4,9 +4,13 @@
 #include <QString>
 #include <QWidget>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <optional>
+
+#include "lilivy/core/alloy.hpp"
 
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/document_controller.hpp"
@@ -37,6 +41,12 @@ enum class ObjectKind : std::uint8_t {
 /// their shared layer or "Varies", and the size, volume and counts of them all together. A volume
 /// the kernel refuses shows a dash, with the reason as its tooltip. Numbers are written in the
 /// user's locale (`QLocale`).
+///
+/// When any object shown is metal (`core::Metal`), a Metal row names its alloy, or says
+/// "Varies" when the objects are of several alloys or some are plain; and a Weight row gives
+/// what its metal solids weigh cast (`core::casting_weight`: volume times density), summed,
+/// in grams. Plain objects and metal ones that are not solids add nothing to it. A role is not
+/// geometry: the weight is worked out from the cached volume, with no kernel call.
 ///
 /// The layer (object name `properties_layer`) is a combo of the document's
 /// layers with their colours: choosing one (a choice, not the wheel over it)
@@ -76,6 +86,18 @@ private:
         std::expected<double, QString> volume = 0.0;
     };
 
+    /// The metal of the objects shown: the alloy of the first metal one,
+    /// whether another has another alloy or any is plain, and what the
+    /// metal solids among them weigh, or why the kernel refused a volume.
+    struct Metals {
+        std::optional<core::Alloy> alloy;
+        bool mixed = false;
+        bool any_plain = false;
+        std::size_t solids = 0;
+        double weight = 0.0;  // Grams.
+        std::optional<QString> refused;
+    };
+
     struct CacheEntry {
         std::uint32_t revision = 0;
         Facts facts;
@@ -85,6 +107,11 @@ private:
     void refresh();
     void show_nothing();
     void show_objects();
+    /// Shows the metal and weight rows, or hides them when no object shown
+    /// is metal.
+    void show_metals(const Metals& metals);
+    /// Counts `object`, of which the kernel says `facts`, into `metals`.
+    static void count_metal(Metals& metals, const geometry::Object& object, const Facts& facts);
     /// What the kernel says of `object`, from the cache if it is there.
     [[nodiscard]] const Facts& facts_of(const geometry::Object& object);
     /// Drops the cache entries of objects the model no longer holds.
@@ -105,6 +132,8 @@ private:
     QLabel* current_layer_;
     QLabel* size_;
     QLabel* volume_;
+    QLabel* metal_;
+    QLabel* weight_;
     QLabel* mesh_;
     QLabel* objects_;
     QLabel* layers_;

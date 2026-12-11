@@ -14,15 +14,19 @@
 #include <QWheelEvent>
 #include <QtLogging>
 
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "suites.hpp"
@@ -59,6 +63,16 @@ QString text_of(const PropertiesPanel& panel, const QString& name) {
         std::unreachable();
     }
     return label->text();
+}
+
+// Whether the panel shows the row of its label named `name`.
+bool shown(const PropertiesPanel& panel, const QString& name) {
+    const auto* label = panel.findChild<QLabel*>(name);
+    if (label == nullptr) {
+        qFatal("The panel has no %s", qPrintable(name));
+        std::unreachable();
+    }
+    return !label->isHidden();
 }
 
 QComboBox& layer_combo(const PropertiesPanel& panel) {
@@ -209,6 +223,49 @@ private Q_SLOTS:
         document.select_none();
         document.select_all();
         QCOMPARE(panel.kernel_reads(), 1U);
+    }
+
+    // A metal solid shows its alloy and what it weighs cast: a 10 mm cube,
+    // 1 cm³, of 18k yellow gold weighs 15.58 g. The role is not geometry,
+    // so setting it asks the kernel nothing. Several objects of other
+    // alloys, or plain ones among them, show "Varies", and the weight of
+    // the metal solids alone.
+    void metal_shows_its_alloy_and_weight() {
+        DocumentController document;
+        const PropertiesPanel panel(document);
+        add_cube(document, "Shank", 10.0);
+        add_cube(document, "Head", 10.0);
+        const geometry::ObjectId shank = document.document().model().objects()[0].id;
+        const geometry::ObjectId head = document.document().model().objects()[1].id;
+        document.set_selection(std::array{shank});
+        QVERIFY(!shown(panel, u"properties_metal"_s));
+        QVERIFY(!shown(panel, u"properties_weight"_s));
+        const std::uint64_t reads = panel.kernel_reads();
+
+        QVERIFY(document.push(geometry::Edit::set_metal(shank, core::Alloy::Gold18kYellow)));
+        const QLocale locale;
+        QVERIFY(shown(panel, u"properties_metal"_s));
+        QCOMPARE(text_of(panel, u"properties_metal"_s), u"18k yellow gold"_s);
+        QCOMPARE(text_of(panel, u"properties_weight"_s),
+                 u"%1 g"_s.arg(locale.toString(15.58, 'f', 2)));
+        QCOMPARE(panel.kernel_reads(), reads);
+
+        QVERIFY(document.push(geometry::Edit::set_metal(head, core::Alloy::Sterling925)));
+        document.select_all();
+        QCOMPARE(text_of(panel, u"properties_metal"_s), u"Varies"_s);
+        QCOMPARE(text_of(panel, u"properties_weight"_s),
+                 u"%1 g"_s.arg(locale.toString(15.58 + 10.40, 'f', 2)));
+
+        QVERIFY(document.push(geometry::Edit::set_metal(head, std::nullopt)));
+        QCOMPARE(text_of(panel, u"properties_metal"_s), u"Varies"_s);
+        QCOMPARE(text_of(panel, u"properties_weight"_s),
+                 u"%1 g"_s.arg(locale.toString(15.58, 'f', 2)));
+
+        document.set_selection(std::array{head});
+        QVERIFY(!shown(panel, u"properties_metal"_s));
+        QVERIFY(!shown(panel, u"properties_weight"_s));
+        document.select_none();
+        QVERIFY(!shown(panel, u"properties_metal"_s));
     }
 };
 
