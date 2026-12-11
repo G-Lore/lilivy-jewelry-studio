@@ -70,7 +70,12 @@ them: an object of the document, on a layer, added through the undo stack.
   the faces' triangulation, and read as a polyhedral B-rep, one planar
   face per triangle, sewn, under a triangle cap: ADR016), tessellation
   into `core::Mesh` (which leaves out the internal faces a boolean can
-  leave inside a solid), and
+  leave inside a solid), the native document format of `native.hpp`
+  (`save_document` and `load_document`: one `.lilivy` file, a JSON
+  manifest of layers and objects read through a SAX handler, and each
+  shape in OpenCASCADE's binary B-rep; every length and count checked
+  before anything is allocated, every shape checked as a STEP part is:
+  ADR021), and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them, and the shape's snap candidates (its
@@ -254,8 +259,9 @@ holds nothing a test would want to reach.
 |---|---|---|---|
 | `lilivy_core` | static library | standard library | Domain values and rules, layers and the undo stack |
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
-| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the document model and its edits |
+| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE and nlohmann-json (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the native `.lilivy` document file; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
+| `lilivy_native_reader_fuzz` | fuzz target (asan preset only) | `lilivy_geometry`, libFuzzer | The `.lilivy` reader on any bytes; CTest runs its seed corpus once (ADR021) |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless, each on an Xvfb server it starts |
@@ -288,6 +294,18 @@ will get are known before the group is applied (`LayerTable::next_id`).
 The main window pushes the group, so one Ctrl+Z takes the objects and
 the layers away. An export reads the model and writes the file; it
 changes nothing.
+
+Reading a `.lilivy` file (`geometry::load_document`) takes the edit path
+too, on a new `Document`: the reader checks the container and the
+manifest, reads and checks every shape, and only then pushes edits, in an
+order a locked layer cannot refuse — layer 0 renamed and recoloured, the
+other layers added, the objects added (each meshed for display), then
+visibility, locks and the current layer. The layer table and the records
+check what the file says as they check an edit in the editor. The
+document then forgets those edits (`Document::clear_history`) and is
+marked clean (`mark_clean`, which `is_clean` compares with the undo
+stack's position, so an undo back to a saved state is clean again).
+Saving writes beside the file and renames over it (ADR021).
 
 The model is edited directly, with no feature history (ADR013): an
 operation makes new shapes from the shapes it is given, a sub-shape id is

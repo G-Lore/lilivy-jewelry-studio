@@ -1,0 +1,747 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/geometry/native.hpp"
+
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Builder.hxx>
+#include <BinTools.hxx>
+#include <BinTools_FormatVersion.hxx>
+#include <Geom_Line.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <TopAbs_Orientation.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp.hxx>
+#include <TopLoc_Location.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <ios>
+#include <iterator>
+#include <numbers>
+#include <random>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "lilivy/core/colour.hpp"
+#include "lilivy/core/layer.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/curves.hpp"
+#include "lilivy/geometry/document.hpp"
+#include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "make_handle.hpp"
+#include "shape_access.hpp"
+
+namespace lilivy::geometry {
+namespace {
+
+using core::LayerId;
+using core::LayerTable;
+using core::Millimetres;
+using core::Point3;
+using core::Rgb;
+using core::Vector3;
+
+constexpr double kPi = std::numbers::pi;
+constexpr double kRelative = 1e-6;
+constexpr Millimetres kDeflection{0.1};
+constexpr Rgb kRose{.red = 232, .green = 178, .blue = 160};
+constexpr Rgb kRuby{.red = 155, .green = 17, .blue = 30};
+constexpr Rgb kBlue{.red = 40, .green = 90, .blue = 200};
+
+// The container: an 8-byte magic, a 4-byte version, an 8-byte manifest
+// length, the manifest, then the shape table.
+constexpr std::size_t kMagicBytes = 8;
+constexpr std::size_t kVersionBytes = 4;
+constexpr std::size_t kLengthBytes = 8;
+constexpr std::size_t kHeaderBytes = kMagicBytes + kVersionBytes + kLengthBytes;
+constexpr unsigned kBitsPerByte = 8;
+
+Shape made(const std::expected<Shape, GeometryError>& shape) {
+    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    return shape.value_or(detail::ShapeAccess::wrap(BRepPrimAPI_MakeBox{1.0, 1.0, 1.0}.Shape()));
+}
+
+Shape cube() { return made(make_box(Millimetres{10.0}, Millimetres{10.0}, Millimetres{10.0})); }
+
+Shape torus() {
+    return made(make_torus(Point3{.x = 40.0, .y = 0.0, .z = 0.0},
+                           Vector3{.x = 0.0, .y = 0.0, .z = 1.0}, Millimetres{10.0},
+                           Millimetres{3.0}));
+}
+
+Shape circle() {
+    return made(make_circle(Point3{.x = 0.0, .y = 0.0, .z = 20.0},
+                            Vector3{.x = 0.0, .y = 0.0, .z = 1.0}, Millimetres{8.0}));
+}
+
+constexpr double kTorusVolume = 2.0 * kPi * kPi * 10.0 * 3.0 * 3.0;
+
+int edge_count(const Shape& shape) {
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
+    TopExp::MapShapes(detail::ShapeAccess::occt(shape), TopAbs_EDGE, edges);
+    return edges.Extent();
+}
+
+void expect_volume(const Shape& shape, double expected) {
+    const auto enclosed = volume(shape);
+    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    EXPECT_NEAR(*enclosed, expected, expected * kRelative);
+}
+
+void push(Document& document, std::expected<Edit, GeometryError> edit) {
+    ASSERT_TRUE(edit.has_value()) << edit.error().message;
+    ASSERT_TRUE(document.push(*std::move(edit)).has_value());
+}
+
+LayerId add_layer(Document& document, std::string name, Rgb colour) {
+    EXPECT_TRUE(document.push(Edit::add_layer(std::move(name), colour)).has_value());
+    return document.layers().layers().back().id;
+}
+
+/// A design that uses every field the format keeps: three layers, the first
+/// renamed and recoloured, one hidden and current, one locked with an
+/// object on it; a solid, a curved solid and a curve.
+Document design() {
+    Document document;
+    EXPECT_TRUE(document.push(Edit::rename_layer(LayerTable::kDefaultLayer, "Metal")));
+    EXPECT_TRUE(document.push(Edit::set_layer_colour(LayerTable::kDefaultLayer, kRose)));
+    const LayerId stones = add_layer(document, "Stones", kRuby);
+    const LayerId guides = add_layer(document, "Guides", kBlue);
+    push(document, Edit::add_object("Shank", LayerTable::kDefaultLayer, cube(), kDeflection));
+    push(document, Edit::add_object("Stone", stones, torus(), kDeflection));
+    push(document, Edit::add_object("Guide", guides, circle(), kDeflection));
+    EXPECT_TRUE(document.push(Edit::set_layer_visible(stones, false)));
+    EXPECT_TRUE(document.push(Edit::set_layer_locked(guides, true)));
+    EXPECT_TRUE(document.push(Edit::set_current_layer(stones)));
+    return document;
+}
+
+/// The name of the layer `object` is on.
+std::string layer_name(const Document& document, const Object& object) {
+    const auto layer = document.layers().layer(object.layer);
+    EXPECT_TRUE(layer.has_value());
+    return layer ? layer->get().name : std::string{};
+}
+
+/// That `read` is `design()`, read back.
+void expect_design(const Document& read) {
+    const auto layers = read.layers().layers();
+    ASSERT_EQ(layers.size(), 3U);
+    EXPECT_EQ(layers[0].name, "Metal");
+    EXPECT_EQ(layers[0].colour, kRose);
+    EXPECT_TRUE(layers[0].visible);
+    EXPECT_FALSE(layers[0].locked);
+    EXPECT_EQ(layers[1].name, "Stones");
+    EXPECT_EQ(layers[1].colour, kRuby);
+    EXPECT_FALSE(layers[1].visible);
+    EXPECT_FALSE(layers[1].locked);
+    EXPECT_EQ(layers[2].name, "Guides");
+    EXPECT_EQ(layers[2].colour, kBlue);
+    EXPECT_TRUE(layers[2].visible);
+    EXPECT_TRUE(layers[2].locked);
+    EXPECT_EQ(read.layers().current(), layers[1].id);
+
+    const auto objects = read.model().objects();
+    ASSERT_EQ(objects.size(), 3U);
+    EXPECT_EQ(objects[0].name, "Shank");
+    EXPECT_EQ(layer_name(read, objects[0]), "Metal");
+    expect_volume(objects[0].shape, 1000.0);
+    EXPECT_EQ(edge_count(objects[0].shape), 12);
+    EXPECT_EQ(objects[1].name, "Stone");
+    EXPECT_EQ(layer_name(read, objects[1]), "Stones");
+    expect_volume(objects[1].shape, kTorusVolume);
+    EXPECT_EQ(edge_count(objects[1].shape), edge_count(torus()));
+    EXPECT_EQ(objects[2].name, "Guide");
+    EXPECT_EQ(layer_name(read, objects[2]), "Guides");
+    EXPECT_FALSE(is_solids(objects[2].shape));
+    EXPECT_EQ(edge_count(objects[2].shape), 1);
+    // Drawn: meshed for display as they were read.
+    EXPECT_FALSE(objects[0].mesh.triangles.empty());
+    EXPECT_FALSE(objects[1].mesh.triangles.empty());
+    EXPECT_FALSE(objects[2].edges.edges.empty());
+
+    EXPECT_FALSE(read.can_undo());
+    EXPECT_FALSE(read.can_redo());
+    EXPECT_TRUE(read.is_clean());
+}
+
+std::string bytes_of(const std::filesystem::path& path) {
+    std::ifstream file{path, std::ios::binary};
+    return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
+
+void write_bytes(const std::filesystem::path& path, std::string_view bytes) {
+    std::ofstream file{path, std::ios::binary | std::ios::trunc};
+    file << bytes;
+}
+
+std::string little_endian(std::uint64_t value, std::size_t count) {
+    std::string bytes;
+    for (std::size_t index = 0; index < count; ++index) {
+        constexpr std::uint64_t kByteMask = 0xFF;
+        bytes.push_back(static_cast<char>(value & kByteMask));
+        value >>= kBitsPerByte;
+    }
+    return bytes;
+}
+
+std::uint64_t number_at(std::string_view bytes, std::size_t at, std::size_t count) {
+    std::uint64_t value = 0;
+    for (std::size_t index = count; index > 0; --index) {
+        value = (value << kBitsPerByte) | static_cast<unsigned char>(bytes.at(at + index - 1));
+    }
+    return value;
+}
+
+/// A document file taken apart: its version, its manifest, and the bytes
+/// after the manifest (the shape table).
+struct Parts {
+    std::uint64_t version;
+    std::string manifest;
+    std::string shapes;
+};
+
+Parts split(std::string_view file) {
+    const std::uint64_t length = number_at(file, kMagicBytes + kVersionBytes, kLengthBytes);
+    return Parts{.version = number_at(file, kMagicBytes, kVersionBytes),
+                 .manifest = std::string{file.substr(kHeaderBytes, length)},
+                 .shapes = std::string{file.substr(kHeaderBytes + length)}};
+}
+
+std::string join(const Parts& parts) {
+    return std::string{"LILIVY\x1A\0", kMagicBytes} + little_endian(parts.version, kVersionBytes) +
+           little_endian(parts.manifest.size(), kLengthBytes) + parts.manifest + parts.shapes;
+}
+
+/// `text` with its one `from` made `to`.
+std::string replaced(std::string text, std::string_view from, std::string_view to) {
+    const auto at = text.find(from);
+    EXPECT_NE(at, std::string::npos) << from;
+    if (at != std::string::npos) {
+        text.replace(at, from.size(), to);
+    }
+    return text;
+}
+
+/// A shape table holding `shape` alone, written as the writer writes one.
+std::string shape_table(const TopoDS_Shape& shape) {
+    std::ostringstream blob;
+    BinTools::Write(shape, blob, false, false, BinTools_FormatVersion_VERSION_4);
+    const std::string bytes = std::move(blob).str();
+    return little_endian(1, kLengthBytes) + little_endian(bytes.size(), kLengthBytes) + bytes;
+}
+
+/// A manifest of `count` layers and no object.
+std::string manifest_of_layers(std::size_t count) {
+    std::string layers;
+    for (std::size_t index = 0; index < count; ++index) {
+        layers += std::format(
+            R"({}{{"name": "L{}", "colour": [1, 2, 3], "visible": true, "locked": false}})",
+            index == 0 ? "" : ", ", index);
+    }
+    return std::format(R"({{"format": "lilivy", "app": "test", "units": "mm", "layers": [{}], )"
+                       R"("current_layer": 0, "objects": []}})",
+                       layers);
+}
+
+/// That `result` failed as `InvalidArgument`, with a message that names
+/// `file` and says `why`.
+void expect_refused(const std::expected<Document, GeometryError>& result,
+                    const std::filesystem::path& file, std::string_view why) {
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+    EXPECT_NE(result.error().message.find(file.filename().string()), std::string::npos)
+        << result.error().message;
+    EXPECT_NE(result.error().message.find(why), std::string::npos) << result.error().message;
+}
+
+std::filesystem::path golden(std::uint32_t version) {
+    return std::filesystem::path{LILIVY_TEST_DATA_DIR} / "native" /
+           std::format("v{}.lilivy", version);
+}
+
+/// Each test's own directory, removed after it.
+class Native : public ::testing::Test {
+protected:
+    void SetUp() override {
+        const auto* const test = ::testing::UnitTest::GetInstance()->current_test_info();
+        std::random_device random;
+        directory_ = std::filesystem::temp_directory_path() /
+                     std::format("lilivy-{}-{}", test->name(), random());
+        std::filesystem::create_directories(directory_);
+    }
+
+    void TearDown() override {
+        std::error_code ignored;
+        std::filesystem::remove_all(directory_, ignored);
+    }
+
+    [[nodiscard]] std::filesystem::path file(std::string_view name) const {
+        return directory_ / name;
+    }
+
+    /// The bytes of a saved document of one cube on the Default layer.
+    [[nodiscard]] std::string saved_cube() const {
+        Document document;
+        push(document, Edit::add_object("Box", LayerTable::kDefaultLayer, cube(), kDeflection));
+        const auto path = file("cube.lilivy");
+        const auto saved = save_document(path, document);
+        EXPECT_TRUE(saved.has_value()) << saved.error().message;
+        return bytes_of(path);
+    }
+
+    /// Writes `bytes` to a file named `name` and loads it.
+    [[nodiscard]] std::expected<Document, GeometryError> load_bytes(std::string_view name,
+                                                                    std::string_view bytes) const {
+        write_bytes(file(name), bytes);
+        return load_document(file(name), kDeflection);
+    }
+
+private:
+    std::filesystem::path directory_;
+};
+
+TEST_F(Native, RoundTripKeepsLayersAndObjects) {
+    const Document written = design();
+    const auto path = file("ring.lilivy");
+    const auto saved = save_document(path, written);
+    ASSERT_TRUE(saved.has_value()) << saved.error().message;
+    EXPECT_FALSE(std::filesystem::exists(file("ring.lilivy.tmp")));
+
+    const auto read = load_document(path, kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    expect_design(*read);
+}
+
+// A locked layer refuses objects added to it: the reader adds them before
+// it locks the layer, so a design with one reads back.
+TEST_F(Native, ALockedLayerWithObjectsLoads) {
+    Document written;
+    push(written, Edit::add_object("Box", LayerTable::kDefaultLayer, cube(), kDeflection));
+    ASSERT_TRUE(written.push(Edit::set_layer_locked(LayerTable::kDefaultLayer, true)));
+    const auto path = file("locked.lilivy");
+    ASSERT_TRUE(save_document(path, written).has_value());
+
+    const auto read = load_document(path, kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_EQ(read->model().objects().size(), 1U);
+    EXPECT_TRUE(read->layers().layers()[0].locked);
+}
+
+TEST_F(Native, AnEmptyDocumentRoundTrips) {
+    const auto path = file("empty.lilivy");
+    ASSERT_TRUE(save_document(path, Document{}).has_value());
+    const auto read = load_document(path, kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_EQ(read->layers().layers().size(), 1U);
+    EXPECT_EQ(read->layers().layers()[0].name, "Default");
+    EXPECT_TRUE(read->model().objects().empty());
+}
+
+// Every format version has a file written by the version that introduced
+// it, read by every later one: a reader that drops an old version fails
+// here.
+TEST_F(Native, ReadsTheVersion1GoldenFile) {
+    const auto read = load_document(golden(1), kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    expect_design(*read);
+}
+
+// Writes the golden file of the version this build writes, when that file
+// does not exist yet: run it once, when a new format version is made, with
+// --gtest_also_run_disabled_tests. A golden file is never rewritten.
+TEST_F(Native, DISABLED_WriteTheGoldenFileOfThisVersion) {
+    const auto path = golden(kNativeVersion);
+    ASSERT_FALSE(std::filesystem::exists(path)) << path << " is kept as it was first written";
+    const auto saved = save_document(path, design());
+    ASSERT_TRUE(saved.has_value()) << saved.error().message;
+}
+
+// A save that fails leaves the file that was there whole: here the
+// temporary file cannot be made, as a directory holds its name.
+TEST_F(Native, AFailedSaveLeavesTheOldFile) {
+    const auto path = file("kept.lilivy");
+    ASSERT_TRUE(save_document(path, design()).has_value());
+    const std::string before = bytes_of(path);
+    std::filesystem::create_directory(file("kept.lilivy.tmp"));
+
+    const auto saved = save_document(path, Document{});
+    ASSERT_FALSE(saved.has_value());
+    EXPECT_EQ(bytes_of(path), before);
+}
+
+// What the reader would refuse is not written.
+TEST_F(Native, SaveRefusesANameWithAControlCharacter) {
+    Document document;
+    ASSERT_TRUE(document.push(Edit::rename_layer(LayerTable::kDefaultLayer, "Tab\there")));
+    const auto path = file("tab.lilivy");
+    const auto saved = save_document(path, document);
+    ASSERT_FALSE(saved.has_value());
+    EXPECT_EQ(saved.error().kind, GeometryErrorKind::InvalidArgument);
+    EXPECT_NE(saved.error().message.find("control character"), std::string::npos)
+        << saved.error().message;
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+// JSON's own reader refuses invalid UTF-8 in a file (RefusesInvalidUtf8);
+// this is the check of ours that keeps the writer from making one.
+TEST_F(Native, SaveRefusesANameThatIsNotUtf8) {
+    Document document;
+    push(document, Edit::add_object("Bad\xC3\x28", LayerTable::kDefaultLayer, cube(), kDeflection));
+    const auto path = file("bad.lilivy");
+    const auto saved = save_document(path, document);
+    ASSERT_FALSE(saved.has_value());
+    EXPECT_NE(saved.error().message.find("the name of object 1 is not valid UTF-8"),
+              std::string::npos)
+        << saved.error().message;
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST_F(Native, RefusesAFileWithoutTheMagic) {
+    std::string bytes = saved_cube();
+    bytes[0] = 'X';
+    expect_refused(load_bytes("magic.lilivy", bytes), file("magic.lilivy"),
+                   "not a Lilivy document");
+}
+
+TEST_F(Native, RefusesANewerVersionByNumber) {
+    Parts parts = split(saved_cube());
+    parts.version = kNativeVersion + 1;
+    expect_refused(load_bytes("newer.lilivy", join(parts)), file("newer.lilivy"),
+                   std::format("format version {}", kNativeVersion + 1));
+}
+
+TEST_F(Native, RefusesATruncatedHeader) {
+    const std::string bytes = saved_cube().substr(0, kMagicBytes + kVersionBytes);
+    expect_refused(load_bytes("short.lilivy", bytes), file("short.lilivy"), "header is cut short");
+}
+
+TEST_F(Native, RefusesAManifestLengthPastTheFile) {
+    std::string bytes = saved_cube();
+    bytes.replace(kMagicBytes + kVersionBytes, kLengthBytes,
+                  little_endian(bytes.size(), kLengthBytes));
+    expect_refused(load_bytes("long.lilivy", bytes), file("long.lilivy"),
+                   "manifest's length runs past the end of the file");
+}
+
+TEST_F(Native, RefusesAShapeLengthPastTheFile) {
+    const std::string bytes = saved_cube();
+    Parts parts = split(bytes);
+    // The table: a count, then the first shape's length.
+    parts.shapes.replace(kLengthBytes, kLengthBytes, little_endian(bytes.size(), kLengthBytes));
+    expect_refused(load_bytes("blob.lilivy", join(parts)), file("blob.lilivy"),
+                   "shape 0's length runs past the end of the file");
+}
+
+TEST_F(Native, RefusesInvalidUtf8) {
+    Parts parts = split(saved_cube());
+    parts.manifest = replaced(parts.manifest, R"("Box")", "\"\xC3\x28\"");
+    expect_refused(load_bytes("utf8.lilivy", join(parts)), file("utf8.lilivy"), "UTF-8");
+}
+
+// A control character JSON lets through, escaped.
+TEST_F(Native, RefusesAControlCharacterInAName) {
+    Parts parts = split(saved_cube());
+    parts.manifest = replaced(parts.manifest, R"("Box")", R"("Bell\u0007")");
+    expect_refused(load_bytes("bell.lilivy", join(parts)), file("bell.lilivy"),
+                   "objects[0].name holds a control character");
+}
+
+TEST_F(Native, RefusesAnUnknownKeyByName) {
+    Parts parts = split(saved_cube());
+    parts.manifest =
+        replaced(parts.manifest, R"("units": "mm",)", R"("units": "mm", "colour_space": "srgb",)");
+    expect_refused(load_bytes("key.lilivy", join(parts)), file("key.lilivy"),
+                   R"(a key this version does not know: "colour_space")");
+}
+
+TEST_F(Native, RefusesAnInvalidShape) {
+    // An edge whose end vertex lies 5 mm off its line.
+    TopoDS_Edge edge;
+    const BRep_Builder builder;
+    const auto line = detail::make_handle<Geom_Line>(gp_Pnt{0.0, 0.0, 0.0}, gp_Dir{1.0, 0.0, 0.0});
+    builder.MakeEdge(edge, line, 1e-7);
+    TopoDS_Vertex start;
+    TopoDS_Vertex end;
+    builder.MakeVertex(start, gp_Pnt{0.0, 0.0, 0.0}, 1e-7);
+    builder.MakeVertex(end, gp_Pnt{10.0, 5.0, 0.0}, 1e-7);
+    builder.Add(edge, start.Oriented(TopAbs_FORWARD));
+    builder.Add(edge, end.Oriented(TopAbs_REVERSED));
+    builder.Range(edge, 0.0, 10.0);
+
+    Parts parts = split(saved_cube());
+    parts.shapes = shape_table(edge);
+    expect_refused(load_bytes("invalid.lilivy", join(parts)), file("invalid.lilivy"),
+                   "shape 0 is not a valid shape");
+}
+
+TEST_F(Native, RefusesAShapeOutOfReach) {
+    gp_Trsf far_away;
+    far_away.SetTranslation(gp_Vec{2.0 * kImportReach.value(), 0.0, 0.0});
+    const TopoDS_Shape placed =
+        BRepPrimAPI_MakeBox{10.0, 10.0, 10.0}.Shape().Moved(TopLoc_Location{far_away});
+
+    Parts parts = split(saved_cube());
+    parts.shapes = shape_table(placed);
+    expect_refused(load_bytes("far.lilivy", join(parts)), file("far.lilivy"),
+                   "shape 0 reaches further than");
+}
+
+TEST_F(Native, ReadsUpToTheLayerCapAndRefusesMore) {
+    const std::string no_shapes = little_endian(0, kLengthBytes);
+    const auto at_cap =
+        load_bytes("cap.lilivy", join(Parts{.version = kNativeVersion,
+                                            .manifest = manifest_of_layers(kNativeLayerCap),
+                                            .shapes = no_shapes}));
+    ASSERT_TRUE(at_cap.has_value()) << at_cap.error().message;
+    EXPECT_EQ(at_cap->layers().layers().size(), kNativeLayerCap);
+
+    expect_refused(
+        load_bytes("over.lilivy", join(Parts{.version = kNativeVersion,
+                                             .manifest = manifest_of_layers(kNativeLayerCap + 1),
+                                             .shapes = no_shapes})),
+        file("over.lilivy"), std::format("more than {} layers", kNativeLayerCap));
+}
+
+TEST_F(Native, RefusesTwoLayersOfOneName) {
+    Parts parts{.version = kNativeVersion,
+                .manifest = manifest_of_layers(2),
+                .shapes = little_endian(0, kLengthBytes)};
+    parts.manifest = replaced(parts.manifest, R"("L1")", R"("L0")");
+    expect_refused(load_bytes("twins.lilivy", join(parts)), file("twins.lilivy"),
+                   "two layers have the same name");
+}
+
+TEST_F(Native, RefusesAMissingKey) {
+    Parts parts = split(saved_cube());
+    parts.manifest = replaced(parts.manifest, R"("app": "Lilivy Jewelry Studio",)", "");
+    expect_refused(load_bytes("lacks.lilivy", join(parts)), file("lacks.lilivy"),
+                   R"(the manifest lacks "app")");
+}
+
+TEST_F(Native, RefusesBytesAfterTheLastShape) {
+    expect_refused(load_bytes("tail.lilivy", saved_cube() + "x"), file("tail.lilivy"),
+                   "goes on after its last shape");
+}
+
+TEST_F(Native, RefusesBytesLeftInsideAShape) {
+    Parts parts = split(saved_cube());
+    // The table: a count, a length, then the blob, given one byte more.
+    const std::string blob = parts.shapes.substr(2 * kLengthBytes) + "x";
+    parts.shapes = little_endian(1, kLengthBytes) + little_endian(blob.size(), kLengthBytes) + blob;
+    expect_refused(load_bytes("inside.lilivy", join(parts)), file("inside.lilivy"),
+                   "shape 0 goes on after its shape ends");
+}
+
+// Each object has its own shape: one shape named by many objects would be
+// meshed once for each, a cost the file's size does not bound.
+TEST_F(Native, RefusesAnObjectNamingAnotherObjectsShape) {
+    Document document;
+    push(document, Edit::add_object("First", LayerTable::kDefaultLayer, cube(), kDeflection));
+    push(document, Edit::add_object("Second", LayerTable::kDefaultLayer, cube(), kDeflection));
+    const auto path = file("two.lilivy");
+    ASSERT_TRUE(save_document(path, document).has_value());
+    Parts parts = split(bytes_of(path));
+    parts.manifest = replaced(parts.manifest, R"("shape": 1)", R"("shape": 0)");
+    expect_refused(load_bytes("shared.lilivy", join(parts)), file("shared.lilivy"),
+                   "objects[1].shape is not 1, its own");
+}
+
+// The smallest manifest the reader takes: one layer, no object.
+constexpr std::string_view kLayer =
+    R"({"name": "L0", "colour": [1, 2, 3], "visible": true, "locked": false})";
+
+std::string manifest_with(std::string_view layers, std::string_view objects) {
+    return std::format(R"({{"format": "lilivy", "app": "test", "units": "mm", "layers": [{}], )"
+                       R"("current_layer": 0, "objects": [{}]}})",
+                       layers, objects);
+}
+
+/// A manifest the reader refuses, and a part of why.
+struct Malformed {
+    std::string_view what;
+    std::string manifest;
+    std::uint64_t shapes;  // The count the shape table states; no shape follows.
+    std::string why;
+};
+
+// Each refusal of the manifest's reader, from the JSON up to the indices.
+TEST_F(Native, RefusesEachMalformedManifest) {
+    const std::string one = manifest_with(kLayer, "");
+    const std::string with_object =
+        manifest_with(kLayer, R"({"name": "O", "layer": 0, "shape": 0})");
+    const std::vector<Malformed> cases{
+        {"another format", replaced(one, R"("lilivy")", R"("other")"), 0,
+         R"(the manifest's format must be "lilivy")"},
+        {"other units", replaced(one, R"("mm")", R"("in")"), 0,
+         R"(the manifest's units must be "mm")"},
+        {"a number for a name", replaced(one, R"("test")", "7"), 0,
+         "the manifest's app must be a name"},
+        {"a number for a flag", replaced(one, R"("visible": true)", R"("visible": 1)"), 0,
+         "the manifest's layers[0].visible must be true or false"},
+        {"null for a flag", replaced(one, R"("locked": false)", R"("locked": null)"), 0,
+         "the manifest's layers[0].locked must be true or false"},
+        {"four channels", replaced(one, "[1, 2, 3]", "[1, 2, 3, 4]"), 0,
+         "the manifest's layers[0].colour must be three channels from 0 to 255"},
+        {"two channels", replaced(one, "[1, 2, 3]", "[1, 2]"), 0,
+         "the manifest's layers[0].colour must be three channels"},
+        {"a channel past 255", replaced(one, "[1, 2, 3]", "[1, 2, 256]"), 0,
+         "the manifest's layers[0].colour must be three channels"},
+        {"a negative channel", replaced(one, "[1, 2, 3]", "[-1, 2, 3]"), 0,
+         "the manifest's layers[0].colour must be three channels"},
+        {"a colour that is a name", replaced(one, "[1, 2, 3]", R"("red")"), 0,
+         "the manifest's layers[0].colour must be three channels"},
+        {"a negative index", replaced(one, R"("current_layer": 0)", R"("current_layer": -1)"), 0,
+         "the manifest's current_layer must be the index of a layer"},
+        {"a fractional index", replaced(one, R"("current_layer": 0)", R"("current_layer": 0.5)"), 0,
+         "the manifest's current_layer must be the index of a layer"},
+        {"layers that are a name", replaced(one, std::format("[{}]", kLayer), R"("L0")"), 0,
+         "the manifest's layers must be an array of layers"},
+        {"a key twice", replaced(one, R"("units": "mm",)", R"("units": "mm", "units": "mm",)"), 0,
+         R"(the manifest holds "units" twice)"},
+        {"a layer that lacks a key", replaced(one, R"(, "locked": false)", ""), 0,
+         R"(the manifest's layers[0] lacks "locked")"},
+        {"a long unknown key",
+         replaced(one, R"("units")", std::format(R"("{}")", std::string(65, 'k'))), 0,
+         "a key this version does not know: one not shown"},
+        {"an array in the layers", replaced(one, "[{", "[[], {"), 0,
+         "each of the manifest's layers must be an object"},
+        {"a number in the objects", manifest_with(kLayer, "1"), 0,
+         "each of the manifest's objects must be an object"},
+        {"an array for a manifest", "[]", 0, "the manifest must be one JSON object"},
+        {"a number for a manifest", "7", 0, "the manifest must be one JSON object"},
+        {"JSON after the manifest", one + " {}", 0, "the manifest is not valid JSON"},
+        {"a manifest cut short", one.substr(0, one.size() - 1), 0,
+         "the manifest is not valid JSON"},
+        {"an empty layer name", replaced(one, R"("L0")", R"("")"), 0,
+         "layers[0] is refused: a layer's name is empty"},
+        {"a name past the cap",
+         replaced(one, R"("L0")", std::format(R"("{}")", std::string(kNativeNameCap + 1, 'n'))), 0,
+         std::format("the manifest's layers[0].name is longer than {} bytes", kNativeNameCap)},
+        {"no layer", manifest_with("", ""), 0, "the manifest holds no layer"},
+        {"a current layer past the layers",
+         replaced(one, R"("current_layer": 0)", R"("current_layer": 1)"), 0,
+         "the manifest's current_layer is not the index of a layer"},
+        {"more objects than shapes", with_object, 0, "the manifest has 1 objects for 0 shapes"},
+        {"more shapes than objects", one, 1, "the manifest has 0 objects for 1 shapes"},
+        {"an object on no layer", replaced(with_object, R"("layer": 0)", R"("layer": 1)"), 1,
+         "the manifest's objects[0].layer is not the index of a layer"},
+        {"a name for a shape", replaced(with_object, R"("shape": 0)", R"("shape": "0")"), 1,
+         "the manifest's objects[0].shape must be the index of a shape"},
+        {"an unknown key in an object",
+         replaced(with_object, R"("shape": 0)", R"("shape": 0, "mass": 1)"), 1,
+         R"(the manifest's objects[0] holds a key this version does not know: "mass")"},
+    };
+    for (const Malformed& malformed : cases) {
+        SCOPED_TRACE(malformed.what);
+        const auto read = load_bytes(
+            "bad.lilivy", join(Parts{.version = kNativeVersion,
+                                     .manifest = malformed.manifest,
+                                     .shapes = little_endian(malformed.shapes, kLengthBytes)}));
+        expect_refused(read, file("bad.lilivy"), malformed.why);
+    }
+}
+
+// A number too large for any type is quoted whole in the JSON library's
+// message: the refusal shows only the start of it.
+TEST_F(Native, ShowsOnlyTheStartOfAHugeNumber) {
+    const std::string huge(100'000, '9');
+    const auto read = load_bytes(
+        "huge.lilivy",
+        join(Parts{.version = kNativeVersion,
+                   .manifest = replaced(manifest_with(kLayer, ""), R"("current_layer": 0)",
+                                        std::format(R"("current_layer": {})", huge)),
+                   .shapes = little_endian(0, kLengthBytes)}));
+    expect_refused(read, file("huge.lilivy"), "the manifest is not valid JSON");
+    ASSERT_FALSE(read.has_value());
+    EXPECT_LT(read.error().message.size(), 300U) << read.error().message.substr(0, 300);
+}
+
+TEST_F(Native, RefusesVersionZero) {
+    Parts parts = split(saved_cube());
+    parts.version = 0;
+    expect_refused(load_bytes("zero.lilivy", join(parts)), file("zero.lilivy"),
+                   "format version 0, which does not exist");
+}
+
+TEST_F(Native, RefusesAManifestPastItsCap) {
+    std::string bytes = saved_cube();
+    bytes.replace(kMagicBytes + kVersionBytes, kLengthBytes,
+                  little_endian(kNativeManifestCap + 1, kLengthBytes));
+    expect_refused(load_bytes("big.lilivy", bytes), file("big.lilivy"),
+                   std::format("the manifest is longer than {} bytes", kNativeManifestCap));
+}
+
+TEST_F(Native, RefusesMoreShapesThanTheCap) {
+    expect_refused(
+        load_bytes("shapes.lilivy",
+                   join(Parts{.version = kNativeVersion,
+                              .manifest = manifest_with(kLayer, ""),
+                              .shapes = little_endian(kNativeObjectCap + 1, kLengthBytes)})),
+        file("shapes.lilivy"), std::format("the file holds more than {} shapes", kNativeObjectCap));
+}
+
+TEST_F(Native, RefusesMoreObjectsThanTheCap) {
+    std::string objects;
+    for (std::size_t index = 0; index <= kNativeObjectCap; ++index) {
+        objects += index == 0 ? R"({"name":"","layer":0,"shape":0})"
+                              : R"(,{"name":"","layer":0,"shape":0})";
+    }
+    expect_refused(
+        load_bytes("objects.lilivy", join(Parts{.version = kNativeVersion,
+                                                .manifest = manifest_with(kLayer, objects),
+                                                .shapes = little_endian(0, kLengthBytes)})),
+        file("objects.lilivy"), std::format("more than {} objects", kNativeObjectCap));
+}
+
+// Names within their cap, enough of them to pass the manifest's: what the
+// reader would refuse is not written. (The file's own cap, 512 MiB of
+// shapes, is checked the same way and not tested: no test writes that much.)
+TEST_F(Native, SaveRefusesAManifestPastItsCap) {
+    Document document;
+    const Shape line =
+        made(make_line(Point3{.x = 0.0, .y = 0.0, .z = 0.0}, Point3{.x = 1.0, .y = 0.0, .z = 0.0}));
+    const std::string name(kNativeNameCap, 'n');
+    for (std::size_t index = 0; index <= kNativeManifestCap / kNativeNameCap; ++index) {
+        push(document, Edit::add_object(name, LayerTable::kDefaultLayer, line, kDeflection));
+    }
+    const auto path = file("long.lilivy");
+    const auto saved = save_document(path, document);
+    ASSERT_FALSE(saved.has_value());
+    EXPECT_EQ(saved.error().kind, GeometryErrorKind::InvalidArgument);
+    EXPECT_NE(saved.error().message.find("the manifest would be longer than"), std::string::npos)
+        << saved.error().message;
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST_F(Native, SaysAFolderIsNotAFile) {
+    const auto folder = file("folder.lilivy");
+    std::filesystem::create_directory(folder);
+    expect_refused(load_document(folder, kDeflection), folder, "it is not a file");
+}
+
+}  // namespace
+}  // namespace lilivy::geometry

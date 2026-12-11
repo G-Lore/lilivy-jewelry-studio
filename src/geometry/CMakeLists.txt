@@ -13,6 +13,7 @@ add_library(lilivy_geometry STATIC
     src/import_check.cpp
     src/interchange.cpp
     src/model.cpp
+    src/native.cpp
     src/primitives.cpp
     src/shape.cpp
     src/sweep.cpp
@@ -30,7 +31,25 @@ target_include_directories(lilivy_geometry SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_
 
 target_link_libraries(lilivy_geometry
     PUBLIC lilivy::core
-    PRIVATE TKDESTEP TKDESTL TKXCAF TKLCAF TKXSBase TKDE TKFillet TKBO TKBool TKShHealing TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
+    PRIVATE nlohmann_json::nlohmann_json
+        TKDESTEP TKDESTL TKXCAF TKLCAF TKXSBase TKDE TKFillet TKBO TKBool TKShHealing TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
 
 target_compile_features(lilivy_geometry PUBLIC cxx_std_23)
 lilivy_set_warnings(lilivy_geometry)
+
+# Under the asan preset the reader of untrusted documents carries libFuzzer's
+# coverage, so that the fuzz target (tests/fuzz, ADR021) can follow its
+# branches; the sanitizer runtime every asan binary links provides the hooks.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC AND "address" IN_LIST LILIVY_SANITIZERS)
+    set_source_files_properties(src/native.cpp PROPERTIES
+        COMPILE_OPTIONS -fsanitize=fuzzer-no-link)
+endif()
+
+# nlohmann-json 3.12.0 under C++23: binary_reader.hpp returns from inside
+# `if constexpr` branches and goes on after them, which MSVC reports as
+# unreachable code (C4702, a code-generation warning that the /external
+# options do not silence) wherever sax_parse is instantiated, as it is
+# here. Off for this one source, on MSVC only; GCC and Clang check it.
+if(MSVC)
+    set_source_files_properties(src/native.cpp PROPERTIES COMPILE_OPTIONS /wd4702)
+endif()

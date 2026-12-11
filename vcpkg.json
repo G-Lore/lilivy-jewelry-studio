@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "builtin-baseline": "917aa2532a5b0cbdd369000f884c62a74c41b683",
   "dependencies": [
+    "nlohmann-json",
     {
       "name": "opencascade",
       "default-features": false

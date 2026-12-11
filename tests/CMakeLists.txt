@@ -40,6 +40,7 @@ add_executable(lilivy_geometry_tests
     geometry/fillet_test.cpp
     geometry/guarded_test.cpp
     geometry/interchange_test.cpp
+    geometry/native_test.cpp
     geometry/primitives_test.cpp
     geometry/sweep_test.cpp
     geometry/tessellate_test.cpp
@@ -47,14 +48,18 @@ add_executable(lilivy_geometry_tests
 
 # The tests reach into the layer's internal headers, and through them into
 # OCCT: to throw a kernel exception through the boundary, to move a shape,
-# to build a shape the layer has no factory for yet (a lone edge), and to
-# write a STEP file as other systems write it (XCAF, a style on a sub-shape).
+# to build a shape the layer has no factory for yet (a lone edge), to write
+# a STEP file as other systems write it (XCAF, a style on a sub-shape), and
+# to write a native file's shape table as no writer of ours would (BinTools).
 target_include_directories(lilivy_geometry_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/geometry/src)
 target_include_directories(lilivy_geometry_tests SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(lilivy_geometry_tests PRIVATE
     lilivy::geometry TKDESTEP TKXCAF TKLCAF TKBO TKPrim TKTopAlgo TKBRep TKG3d TKMath TKernel GTest::gtest_main)
 lilivy_set_warnings(lilivy_geometry_tests)
+# The golden files every format version reads forever (ADR021).
+target_compile_definitions(lilivy_geometry_tests PRIVATE
+    LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
 add_test(NAME lilivy_geometry_tests COMMAND lilivy_geometry_tests)
 # OCCT from vcpkg uses its native allocator (calloc and free), which Valgrind
@@ -66,6 +71,30 @@ set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
 # Main Window: its COST ranks it between them in the ui suites' order
 # (below), so a fresh tree starts it early rather than last.
 set_tests_properties(lilivy_geometry_tests PROPERTIES COST 11.5)
+
+# The native reader's fuzz target (ADR021), with Clang and AddressSanitizer
+# only: libFuzzer comes with Clang, and MSVC's has no place in the gates.
+# Its test runs the seed corpus, each file once, with no mutation
+# (fuzz/native_reader_fuzz.cpp says why and how to fuzz by hand).
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC AND "address" IN_LIST LILIVY_SANITIZERS)
+    add_executable(lilivy_native_reader_fuzz fuzz/native_reader_fuzz.cpp)
+    target_compile_options(lilivy_native_reader_fuzz PRIVATE -fsanitize=fuzzer)
+    target_link_options(lilivy_native_reader_fuzz PRIVATE -fsanitize=fuzzer)
+    target_include_directories(lilivy_native_reader_fuzz PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/geometry/src)
+    target_link_libraries(lilivy_native_reader_fuzz PRIVATE lilivy::geometry)
+    lilivy_set_warnings(lilivy_native_reader_fuzz)
+    file(GLOB lilivy_native_corpus CONFIGURE_DEPENDS
+        ${PROJECT_SOURCE_DIR}/tests/data/native/*.lilivy)
+    # An empty corpus would leave libFuzzer no file to replay, and it would
+    # fuzz until the test times out.
+    if(NOT lilivy_native_corpus)
+        message(FATAL_ERROR "The fuzz corpus tests/data/native/*.lilivy is empty")
+    endif()
+    add_test(NAME lilivy_native_reader_fuzz
+        COMMAND lilivy_native_reader_fuzz ${lilivy_native_corpus})
+    set_tests_properties(lilivy_native_reader_fuzz PROPERTIES ENVIRONMENT "MMGT_OPT=0")
+endif()
 
 # QtTest rather than GoogleTest: it drives the event loop and the widgets.
 # One executable for every suite: Qt and OpenCASCADE are linked statically,
