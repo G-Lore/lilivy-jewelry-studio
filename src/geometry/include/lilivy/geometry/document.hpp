@@ -34,6 +34,18 @@ public:
     [[nodiscard]] bool can_undo() const noexcept { return history_.can_undo(); }
     [[nodiscard]] bool can_redo() const noexcept { return history_.can_redo(); }
 
+    /// Marks the design as it is now as saved (`core::UndoStack::mark_clean`).
+    void mark_clean() noexcept { history_.mark_clean(); }
+
+    /// Whether the design is as it was when last marked saved: false if it
+    /// never was, or if an edit since cannot be undone back to it.
+    [[nodiscard]] bool is_clean() const noexcept { return history_.is_clean(); }
+
+    /// Forgets every edit, to undo and to redo, and the saved mark: the
+    /// design as it is now is where its history starts. How a document read
+    /// from a file starts with no edit to undo.
+    void clear_history() noexcept { history_.clear(); }
+
 private:
     DocumentState state_;
     core::UndoStack<Edit, DocumentState, EditError> history_;
