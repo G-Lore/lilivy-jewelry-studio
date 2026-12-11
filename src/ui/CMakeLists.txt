@@ -8,6 +8,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/command_catalogue.hpp
     include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/document_controller.hpp
+    include/lilivy/ui/file_path.hpp
     include/lilivy/ui/gumball.hpp
     include/lilivy/ui/icons.hpp
     include/lilivy/ui/interchange.hpp
