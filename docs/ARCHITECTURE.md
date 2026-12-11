@@ -202,7 +202,7 @@ from a `.lilivy` file.
   with a per-object model matrix (`Viewport::set_preview`), so a drag reads,
   meshes and uploads nothing, and the document does not change until the
   release, which pushes **one edit**, an `Edit::group` of
-  `replace_shape` per object (`placement_edit`): one undo step, refused
+  `transform_object` per object (`placement_edit`): one undo step, refused
   whole on a locked layer. Esc cancels a drag and pushes nothing. The
   typed `move`, `rotate` and `scale` take the same path.
 - **Picking and the selection:** a left click in a view emits `clicked` with

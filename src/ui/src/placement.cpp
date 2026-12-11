@@ -15,7 +15,6 @@
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
-#include "lilivy/geometry/transform.hpp"
 #include "lilivy/ui/document_controller.hpp"
 
 namespace lilivy::ui {
@@ -69,10 +68,8 @@ std::expected<geometry::Edit, QString> placement_edit(const geometry::Model& mod
         if (!object) {
             return std::unexpected{u"An object to place is not in the document"_s};
         }
-        auto edit = geometry::transform(object->get().shape, placement)
-                        .and_then([id](const geometry::Shape& placed) {
-                            return geometry::Edit::replace_shape(id, placed, kDisplayDeflection);
-                        });
+        // Shape and role together: a role that holds a place moves too.
+        auto edit = geometry::Edit::transform_object(object->get(), placement, kDisplayDeflection);
         if (!edit) {
             return std::unexpected{QString::fromStdString(edit.error().message)};
         }

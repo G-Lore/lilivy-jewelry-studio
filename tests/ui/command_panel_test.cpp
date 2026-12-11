@@ -31,11 +31,13 @@
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
@@ -712,6 +714,64 @@ private Q_SLOTS:
                  qPrintable(log_of(panel).last()));
         QCOMPARE(objects().size(), 3U);
         QCOMPARE(document.selection().ids().size(), 2U);
+    }
+
+    // A boolean's result takes its first input's role: a metal plate with a
+    // plain cylinder cut out of it is still metal, and a plain target stays
+    // plain whatever its tools are.
+    void boolean_result_takes_the_first_role() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto objects = [&document] { return document.document().model().objects(); };
+        constexpr core::ObjectRole kSilver{core::Metal{.alloy = core::Alloy::Sterling925}};
+
+        type_line(panel, u"box 20 20 2"_s);
+        const geometry::ObjectId plate = objects().front().id;
+        QVERIFY(document.push(geometry::Edit::set_metal(plate, core::Alloy::Sterling925)));
+        type_line(panel, u"cylinder 10,10,-1 0,0,1 3 4"_s);
+        document.set_selection(std::array{plate, objects().back().id});
+        type_line(panel, u"difference"_s);
+        QCOMPARE(log_of(panel).last(), u"Took 1 tool from the target"_s);
+        QCOMPARE(objects().size(), 1U);
+        QVERIFY(objects().front().role == kSilver);
+
+        type_line(panel, u"sphere 2,2 3"_s);  // Into the plate's corner.
+        document.set_selection(std::array{objects().back().id, objects().front().id});
+        type_line(panel, u"union"_s);
+        QCOMPARE(objects().size(), 1U);
+        QVERIFY(objects().front().role == core::ObjectRole{core::Plain{}});
+    }
+
+    // Placing a metal object moves its shape and keeps its alloy.
+    void move_keeps_the_metal() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        type_line(panel, u"box 10 10 10"_s);
+        const geometry::ObjectId box = document.document().model().objects().front().id;
+        QVERIFY(document.push(geometry::Edit::set_metal(box, core::Alloy::Platinum950)));
+        document.set_selection(std::array{box});
+        type_line(panel, u"move 5,0,0"_s);
+        QCOMPARE(log_of(panel).last(), u"Moved 1 object"_s);
+        const geometry::Object& moved = document.document().model().objects().front();
+        QVERIFY(moved.revision != 0U);
+        QVERIFY(moved.role == core::ObjectRole{core::Metal{.alloy = core::Alloy::Platinum950}});
+    }
+
+    // A fillet makes the solid again in place: its alloy stays.
+    void fillet_keeps_the_metal() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        constexpr core::ObjectRole kGold{core::Metal{.alloy = core::Alloy::Gold14kWhite}};
+        QVERIFY(
+            scene.document.push(geometry::Edit::set_metal(scene.cube, core::Alloy::Gold14kWhite)));
+        scene.document.set_selection(std::array{scene.cube});
+        type_line(*scene.panel, u"fillet 1"_s);
+        scene.click(10, 5, QPoint(3, 0));
+        QTest::keyClick(&input_of(*scene.panel), Qt::Key_Return);
+        QCOMPARE(log_of(*scene.panel).last(), u"Filleted 1 edge"_s);
+        QVERIFY(scene.document.document().model().objects().front().role == kGold);
     }
 
     // What the geometry refuses is logged, and nothing is added.
