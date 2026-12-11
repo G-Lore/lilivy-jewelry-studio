@@ -12,6 +12,7 @@ FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
 add_executable(lilivy_core_tests
+    core/alloy_test.cpp
     core/camera_test.cpp
     core/colour_test.cpp
     core/command_line_test.cpp

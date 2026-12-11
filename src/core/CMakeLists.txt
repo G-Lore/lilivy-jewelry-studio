@@ -2,6 +2,7 @@
 # Must not depend on Qt or OpenCASCADE.
 
 add_library(lilivy_core STATIC
+    src/alloy.cpp
     src/camera.cpp
     src/colour.cpp
     src/command_line.cpp
