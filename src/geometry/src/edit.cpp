@@ -7,19 +7,24 @@
 #include <cstdlib>
 #include <expected>
 #include <iterator>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/role.hpp"
+#include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/display.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/transform.hpp"
 #include "model_access.hpp"
 
 namespace lilivy::geometry {
@@ -73,16 +78,20 @@ std::expected<void, EditError> apply_record(edits::AddObject& record, DocumentSt
     if (!record.id) {
         record.id = ModelAccess::mint(state.model);
     }
-    // The object moves into the model, and back into the record on revert.
+    // The object moves into the model, and back into the record on revert;
+    // its role is copied, every body role being an object role.
     ModelAccess::objects(state.model)
-        .push_back(Object{.id = *record.id,
-                          .name = std::move(record.name),
-                          .layer = record.layer,
-                          .shape = std::move(record.shape),
-                          .mesh = std::move(record.mesh),
-                          .edges = std::move(record.edges),
-                          .snaps = std::move(record.snaps),
-                          .revision = 0});
+        .push_back(Object{
+            .id = *record.id,
+            .name = std::move(record.name),
+            .layer = record.layer,
+            .shape = std::move(record.shape),
+            .mesh = std::move(record.mesh),
+            .edges = std::move(record.edges),
+            .snaps = std::move(record.snaps),
+            .revision = 0,
+            .role =
+                std::visit([](const auto& role) { return core::ObjectRole{role}; }, record.role)});
     return {};
 }
 
@@ -131,6 +140,22 @@ void revert_record(edits::ReplaceShape& record, DocumentState& state) {
     Object& replaced = existing_object(state.model, record.id);
     swap_geometry(record, replaced);
     replaced.revision = record.previous;
+}
+
+std::expected<void, EditError> apply_record(edits::SetRole& record, DocumentState& state) {
+    const auto found = find_object(state.model, record.id);
+    if (found == ModelAccess::objects(state.model).end()) {
+        return reject(ModelError::NoSuchObject);
+    }
+    if (state.layers.is_locked(found->layer)) {
+        return reject(ModelError::LayerLocked);
+    }
+    std::swap(record.role, found->role);
+    return {};
+}
+
+void revert_record(edits::SetRole& record, DocumentState& state) {
+    std::swap(record.role, existing_object(state.model, record.id).role);
 }
 
 std::expected<void, EditError> apply_record(edits::RemoveObject& record, DocumentState& state) {
@@ -303,7 +328,8 @@ Edit::Edit(Record record) { records_.push_back(std::move(record)); }
 
 std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::LayerId layer,
                                                     const Shape& shape,
-                                                    core::Millimetres deflection) {
+                                                    core::Millimetres deflection,
+                                                    core::BodyRole role) {
     auto drawn = display(shape, deflection);
     if (!drawn) {
         return std::unexpected(std::move(drawn).error());
@@ -314,6 +340,7 @@ std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::Laye
                                  .mesh = std::move(drawn->mesh),
                                  .edges = std::move(drawn->edges),
                                  .snaps = std::move(drawn->snaps),
+                                 .role = role,
                                  .id = std::nullopt}};
 }
 
@@ -330,6 +357,23 @@ std::expected<Edit, GeometryError> Edit::replace_shape(ObjectId id, const Shape&
                                     .snaps = std::move(drawn->snaps),
                                     .revision = std::nullopt,
                                     .previous = 0}};
+}
+
+std::expected<Edit, GeometryError> Edit::transform_object(const Object& object,
+                                                          const core::Transform& placement,
+                                                          core::Millimetres deflection) {
+    // A plain or a metal role holds no place: the shape alone moves, and
+    // `ReplaceShape` keeps the role. A role that held a place would be placed
+    // here, with the shape.
+    return transform(object.shape, placement).and_then([&object, deflection](const Shape& placed) {
+        return replace_shape(object.id, placed, deflection);
+    });
+}
+
+Edit Edit::set_metal(ObjectId id, std::optional<core::Alloy> alloy) {
+    return Edit{edits::SetRole{.id = id,
+                               .role = alloy ? core::ObjectRole{core::Metal{.alloy = *alloy}}
+                                             : core::ObjectRole{core::Plain{}}}};
 }
 
 Edit Edit::remove_object(ObjectId id) {
