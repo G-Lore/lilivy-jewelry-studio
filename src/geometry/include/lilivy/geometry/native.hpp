@@ -18,7 +18,9 @@ namespace lilivy::geometry {
 //    and the manifest's length in bytes (`uint64`);
 // 2. the manifest, UTF-8 JSON: the layers in display order (name, colour as
 //    three channels, visible, locked), the current layer and the objects in
-//    order (name, layer, shape), layers and shapes named by their index;
+//    order (name, layer, shape, and from version 2 metal: null for a plain
+//    object, else its alloy's key, `18k-yellow`), layers and shapes named
+//    by their index;
 // 3. the shape table: a count (`uint64`), then for each shape its length
 //    (`uint64`) and its B-rep in OpenCASCADE's binary form, without
 //    triangulation.
@@ -26,8 +28,9 @@ namespace lilivy::geometry {
 // Ids, revisions and the undo history are not kept: a document read back
 // has ids of its own and nothing to undo.
 
-/// The format version this build writes, and the newest it reads.
-inline constexpr std::uint32_t kNativeVersion = 1;
+/// The format version this build writes, and the newest it reads. Every
+/// older one is read too: a version 1 file's objects are plain.
+inline constexpr std::uint32_t kNativeVersion = 2;
 
 /// The largest `.lilivy` file read, in bytes: 512 MiB, refused unread.
 inline constexpr std::uintmax_t kNativeFileCap = std::uintmax_t{512} * 1024 * 1024;

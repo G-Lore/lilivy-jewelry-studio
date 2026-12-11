@@ -39,8 +39,10 @@
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/curves.hpp"
@@ -123,14 +125,15 @@ LayerId add_layer(Document& document, std::string name, Rgb colour) {
 
 /// A design that uses every field the format keeps: three layers, the first
 /// renamed and recoloured, one hidden and current, one locked with an
-/// object on it; a solid, a curved solid and a curve.
+/// object on it; a solid of 18k rose gold, a plain curved solid and a curve.
 Document design() {
     Document document;
     EXPECT_TRUE(document.push(Edit::rename_layer(LayerTable::kDefaultLayer, "Metal")));
     EXPECT_TRUE(document.push(Edit::set_layer_colour(LayerTable::kDefaultLayer, kRose)));
     const LayerId stones = add_layer(document, "Stones", kRuby);
     const LayerId guides = add_layer(document, "Guides", kBlue);
-    push(document, Edit::add_object("Shank", LayerTable::kDefaultLayer, cube(), kDeflection));
+    push(document, Edit::add_object("Shank", LayerTable::kDefaultLayer, cube(), kDeflection,
+                                    core::Metal{.alloy = core::Alloy::Gold18kRose}));
     push(document, Edit::add_object("Stone", stones, torus(), kDeflection));
     push(document, Edit::add_object("Guide", guides, circle(), kDeflection));
     EXPECT_TRUE(document.push(Edit::set_layer_visible(stones, false)));
@@ -146,8 +149,11 @@ std::string layer_name(const Document& document, const Object& object) {
     return layer ? layer->get().name : std::string{};
 }
 
-/// That `read` is `design()`, read back.
-void expect_design(const Document& read) {
+/// The Shank's role in `design()`, which a version 1 file cannot hold.
+constexpr core::ObjectRole kShankRole{core::Metal{.alloy = core::Alloy::Gold18kRose}};
+
+/// That `read` is `design()`, read back, with the Shank `shank`.
+void expect_design(const Document& read, const core::ObjectRole& shank = kShankRole) {
     const auto layers = read.layers().layers();
     ASSERT_EQ(layers.size(), 3U);
     EXPECT_EQ(layers[0].name, "Metal");
@@ -170,6 +176,9 @@ void expect_design(const Document& read) {
     EXPECT_EQ(layer_name(read, objects[0]), "Metal");
     expect_volume(objects[0].shape, 1000.0);
     EXPECT_EQ(edge_count(objects[0].shape), 12);
+    EXPECT_EQ(objects[0].role, shank);
+    EXPECT_EQ(objects[1].role, core::ObjectRole{core::Plain{}});
+    EXPECT_EQ(objects[2].role, core::ObjectRole{core::Plain{}});
     EXPECT_EQ(objects[1].name, "Stone");
     EXPECT_EQ(layer_name(read, objects[1]), "Stones");
     expect_volume(objects[1].shape, kTorusVolume);
@@ -364,10 +373,64 @@ TEST_F(Native, AnEmptyDocumentRoundTrips) {
 // Every format version has a file written by the version that introduced
 // it, read by every later one: a reader that drops an old version fails
 // here.
+// Version 1 held no metal: every object reads back plain.
 TEST_F(Native, ReadsTheVersion1GoldenFile) {
     const auto read = load_document(golden(1), kDeflection);
     ASSERT_TRUE(read.has_value()) << read.error().message;
+    expect_design(*read, core::Plain{});
+}
+
+TEST_F(Native, ReadsTheVersion2GoldenFile) {
+    const auto read = load_document(golden(2), kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
     expect_design(*read);
+}
+
+TEST_F(Native, KeepsEveryAlloy) {
+    Document written;
+    for (const core::AlloyFacts& each : core::kAlloys) {
+        push(written, Edit::add_object(std::string{each.key}, LayerTable::kDefaultLayer, cube(),
+                                       kDeflection, core::Metal{.alloy = each.alloy}));
+    }
+    const auto path = file("alloys.lilivy");
+    ASSERT_TRUE(save_document(path, written).has_value());
+    const auto read = load_document(path, kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_EQ(read->model().objects().size(), core::kAlloys.size());
+    for (std::size_t index = 0; index < core::kAlloys.size(); ++index) {
+        EXPECT_EQ(read->model().objects()[index].role,
+                  core::ObjectRole{core::Metal{.alloy = core::kAlloys.at(index).alloy}});
+    }
+}
+
+TEST_F(Native, RefusesAnUnknownAlloyByName) {
+    Parts parts = split(saved_cube());
+    parts.manifest = replaced(parts.manifest, R"("metal": null)", R"("metal": "18k-green")");
+    expect_refused(
+        load_bytes("green.lilivy", join(parts)), file("green.lilivy"),
+        R"(the manifest's objects[0].metal is no alloy this version knows: "18k-green")");
+}
+
+// "metal" is a key of version 2: a version 1 file does not hold it, and a
+// version 2 file must.
+TEST_F(Native, KnowsMetalFromVersion2) {
+    Parts parts = split(saved_cube());
+    parts.version = 1;
+    expect_refused(load_bytes("v1.lilivy", join(parts)), file("v1.lilivy"),
+                   R"(the manifest's objects[0] holds a key this version does not know: "metal")");
+
+    parts.version = 2;
+    parts.manifest = replaced(parts.manifest, R"(,
+      "metal": null)",
+                              "");
+    expect_refused(load_bytes("v2.lilivy", join(parts)), file("v2.lilivy"),
+                   R"(the manifest's objects[0] lacks "metal")");
+
+    parts.version = 1;
+    const auto read = load_bytes("plain.lilivy", join(parts));
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_EQ(read->model().objects().size(), 1U);
+    EXPECT_EQ(read->model().objects()[0].role, core::ObjectRole{core::Plain{}});
 }
 
 // Writes the golden file of the version this build writes, when that file
@@ -592,7 +655,7 @@ struct Malformed {
 TEST_F(Native, RefusesEachMalformedManifest) {
     const std::string one = manifest_with(kLayer, "");
     const std::string with_object =
-        manifest_with(kLayer, R"({"name": "O", "layer": 0, "shape": 0})");
+        manifest_with(kLayer, R"({"name": "O", "layer": 0, "shape": 0, "metal": null})");
     const std::vector<Malformed> cases{
         {"another format", replaced(one, R"("lilivy")", R"("other")"), 0,
          R"(the manifest's format must be "lilivy")"},
@@ -651,6 +714,15 @@ TEST_F(Native, RefusesEachMalformedManifest) {
          "the manifest's objects[0].layer is not the index of a layer"},
         {"a name for a shape", replaced(with_object, R"("shape": 0)", R"("shape": "0")"), 1,
          "the manifest's objects[0].shape must be the index of a shape"},
+        {"an alloy in capitals",
+         replaced(with_object, R"("metal": null)", R"("metal": "18K-ROSE")"), 1,
+         R"(the manifest's objects[0].metal must be written "18k-rose", in lower case)"},
+        {"a number for a metal", replaced(with_object, R"("metal": null)", R"("metal": 7)"), 1,
+         "the manifest's objects[0].metal must be null or the name of an alloy"},
+        {"an alloy past the shown cap",
+         replaced(with_object, R"("metal": null)",
+                  std::format(R"("metal": "{}")", std::string(65, 'k'))),
+         1, "the manifest's objects[0].metal is no alloy this version knows: one not shown"},
         {"an unknown key in an object",
          replaced(with_object, R"("shape": 0)", R"("shape": 0, "mass": 1)"), 1,
          R"(the manifest's objects[0] holds a key this version does not know: "mass")"},
@@ -704,6 +776,8 @@ TEST_F(Native, RefusesMoreShapesThanTheCap) {
         file("shapes.lilivy"), std::format("the file holds more than {} shapes", kNativeObjectCap));
 }
 
+// Version 1, whose objects are short enough that one past the cap still
+// fits the manifest's cap; the object cap is the same in every version.
 TEST_F(Native, RefusesMoreObjectsThanTheCap) {
     std::string objects;
     for (std::size_t index = 0; index <= kNativeObjectCap; ++index) {
@@ -711,7 +785,7 @@ TEST_F(Native, RefusesMoreObjectsThanTheCap) {
                               : R"(,{"name":"","layer":0,"shape":0})";
     }
     expect_refused(
-        load_bytes("objects.lilivy", join(Parts{.version = kNativeVersion,
+        load_bytes("objects.lilivy", join(Parts{.version = 1,
                                                 .manifest = manifest_with(kLayer, objects),
                                                 .shapes = little_endian(0, kLengthBytes)})),
         file("objects.lilivy"), std::format("more than {} objects", kNativeObjectCap));
