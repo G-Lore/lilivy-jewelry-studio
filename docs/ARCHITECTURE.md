@@ -39,8 +39,15 @@ from a `.lilivy` file.
   the casting alloys (`alloy.hpp`: each alloy's fineness and density,
   its source cited, and `casting_weight`), what an object is in the jewel
   (`role.hpp`: `ObjectRole`, plain or metal, and `BodyRole`, the roles a
-  modelling edit may give, which will never hold a gem), and — as they
-  land — gem cuts and their proportions, setting rules. The camera is
+  modelling edit may give, which will never hold a gem), gems
+  (`gem_material.hpp`: each material's specific gravity, refractive index
+  and dispersion, cited; `frame.hpp`: the orthonormal `Frame` a gem sits
+  in; `gem.hpp`: the twelve cuts, a size, cited standard proportions and
+  the `Gem` made of them, valid by construction; `facets.hpp`: a faceted
+  gem as a `Polyhedron`, built by clipping a box with the facets' planes so
+  every face is planar, its volume and carat estimate; the numbers and
+  their sources are in [gems.md](gems.md)), and — as they land — setting
+  rules. The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
   a GPU. The undo stack is a template
   over its records: the records of a document hold shapes, so they live in

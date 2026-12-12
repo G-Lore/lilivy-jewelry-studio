@@ -4,7 +4,7 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-11** — M2, the modeling core, has landed, and so
+> Snapshot: **2026-12-12** — M2, the modeling core, has landed, and so
 > has the themed shell that M3's jewelry tools will stand in.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
@@ -35,6 +35,9 @@
 > casts the selection in one of twelve alloys, and Properties shows the
 > alloy and the casting weight. A boolean's result takes its first
 > input's role, and fillets, placement and the file keep it.
+> Underneath, `core` knows what a gem is, with no kernel yet: fourteen
+> materials, the round brilliant's cited proportions, its facets as a
+> planar polyhedron and its carat estimate (a 6.5 mm diamond is 1.0 ct).
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -62,7 +65,7 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 58% | 150 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), and metal alloys with their casting weight done; gems and settings rules to come |
+| core | In build | 62% | 197 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame and the round brilliant's facets and carat estimate done; the other cuts and settings rules to come |
 | geometry | In build | 62% | 178 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain or metal); STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
 | ui | In build | 83% | 151 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
@@ -107,7 +110,14 @@ and stable in real use).
       arguments (`parse_leading`), and one argument at a time
       (`parse_argument`), for the prompts that ask for the rest
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
-- [ ] Gem cuts with standard proportions and carat-weight estimate
+- [ ] Gem cuts with standard proportions and carat-weight estimate:
+      partly, the round brilliant. Fourteen gem materials (`GemMaterial`)
+      with specific gravity, refractive index and dispersion, cited; the
+      gem's `Frame`; the twelve library cuts declared (`Cut`), sizes
+      parsed from `6.5` or `7x5`, cited standard proportions; the round
+      brilliant's 57 facets and 64 girdle facets as a planar `Polyhedron`,
+      built by clipping planes, its volume and carat estimate
+      ([gems.md](gems.md)); the other cuts to come
 - [x] Metal alloys with density and casting weight: twelve casting alloys
       (`Alloy`: 24k to 10k gold, sterling, platinum and palladium 950),
       each with its fineness and a density whose source the table cites;
