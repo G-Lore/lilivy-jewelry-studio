@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -40,6 +41,37 @@ enum class Cut : std::uint8_t {
     RoundCabochon,
     OvalCabochon,
 };
+
+/// What the library says of a cut: its name in a command and in a document
+/// file (`round`), which is never translated.
+struct CutFacts {
+    Cut cut;
+    std::string_view key;
+};
+
+/// Every cut, in enum order.
+inline constexpr std::array kCuts{
+    CutFacts{.cut = Cut::RoundBrilliant, .key = "round"},
+    CutFacts{.cut = Cut::Oval, .key = "oval"},
+    CutFacts{.cut = Cut::Pear, .key = "pear"},
+    CutFacts{.cut = Cut::Marquise, .key = "marquise"},
+    CutFacts{.cut = Cut::Cushion, .key = "cushion"},
+    CutFacts{.cut = Cut::Heart, .key = "heart"},
+    CutFacts{.cut = Cut::Emerald, .key = "emerald"},
+    CutFacts{.cut = Cut::Asscher, .key = "asscher"},
+    CutFacts{.cut = Cut::Baguette, .key = "baguette"},
+    CutFacts{.cut = Cut::Princess, .key = "princess"},
+    CutFacts{.cut = Cut::RoundCabochon, .key = "round-cabochon"},
+    CutFacts{.cut = Cut::OvalCabochon, .key = "oval-cabochon"},
+};
+
+/// What the table says of `cut`.
+[[nodiscard]] const CutFacts& facts(Cut cut) noexcept;
+
+/// The cut whose key is `key` (`round`), letters in either case; none if
+/// no cut has it. Every cut is found, those not built yet included:
+/// `Gem::make` is what refuses them.
+[[nodiscard]] std::optional<Cut> parse_cut(std::string_view key) noexcept;
 
 /// How big a gem is across its girdle: one diameter, or a length and a
 /// width, each 0.5 to 30 mm, the length no shorter than the width.

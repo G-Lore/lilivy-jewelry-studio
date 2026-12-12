@@ -4,12 +4,16 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
+#include <cstdlib>
 #include <expected>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <system_error>
 
+#include "keys.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
@@ -44,6 +48,17 @@ bool within(double value, double minimum, double maximum) noexcept {
     return value >= minimum && value <= maximum;
 }
 
+// The table is in enum order, so that `facts` can index it.
+constexpr bool in_enum_order() noexcept {
+    for (std::size_t index = 0; index < kCuts.size(); ++index) {
+        if (static_cast<std::size_t>(kCuts.at(index).cut) != index) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(in_enum_order(), "kCuts must list the cuts in enum order");
+
 /// `text`, all of it, as a number: digits with an optional point, no sign
 /// and no exponent (from_chars also reads `-`, `inf` and `nan`, and `1e1`
 /// unless told the format is fixed).
@@ -62,6 +77,26 @@ std::optional<double> number_of(std::string_view text) noexcept {
 }
 
 }  // namespace
+
+const CutFacts& facts(Cut cut) noexcept {
+    const auto index = static_cast<std::size_t>(cut);
+    if (index >= kCuts.size()) {
+        std::abort();  // An enum value past the table: no factory makes one.
+    }
+    return kCuts.at(index);
+}
+
+std::optional<Cut> parse_cut(std::string_view key) noexcept {
+    // An index rather than the iterator itself, as `parse_alloy` explains.
+    const auto index = static_cast<std::size_t>(std::ranges::distance(
+        kCuts.begin(), std::ranges::find_if(kCuts, [key](const CutFacts& each) {
+            return detail::same_letters(key, each.key);
+        })));
+    if (index >= kCuts.size()) {
+        return std::nullopt;
+    }
+    return kCuts.at(index).cut;
+}
 
 std::expected<GemSize, GemError> GemSize::diameter(Millimetres diameter) noexcept {
     if (!std::isfinite(diameter.value())) {

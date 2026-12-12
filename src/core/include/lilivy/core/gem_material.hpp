@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace lilivy::core {
@@ -149,5 +150,9 @@ inline constexpr std::array kGemMaterials{
 
 /// What the table says of `material`.
 [[nodiscard]] const GemMaterialFacts& facts(GemMaterial material) noexcept;
+
+/// The material whose key is `key` (`cubic-zirconia`), letters in either
+/// case; none if no material has it.
+[[nodiscard]] std::optional<GemMaterial> parse_gem_material(std::string_view key) noexcept;
 
 }  // namespace lilivy::core
