@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/core/gem.hpp"
+
+#include <gtest/gtest.h>
+
+#include <expected>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem_material.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/transform.hpp"
+#include "lilivy/core/units.hpp"
+
+namespace lilivy::core {
+namespace {
+
+constexpr double kTolerance = 1e-9;
+
+GemSize diameter(double millimetres) { return GemSize::diameter(Millimetres{millimetres}).value(); }
+
+Gem round_diamond(double millimetres) {
+    return Gem::make(Cut::RoundBrilliant, diameter(millimetres), GemMaterial::Diamond,
+                     Frame::world())
+        .value();
+}
+
+Transform made(const std::expected<Transform, TransformError>& transform) {
+    if (!transform) {
+        ADD_FAILURE() << "a transform was refused";
+        return Transform::identity();
+    }
+    return *transform;
+}
+
+ProportionValues standard_values() {
+    return standard_proportions(Cut::RoundBrilliant).value().values();
+}
+
+// --- GemSize -------------------------------------------------------------
+
+TEST(GemSize, ADiameterIsItsLengthAndWidth) {
+    const GemSize size = diameter(6.5);
+    EXPECT_TRUE(size.is_diameter());
+    EXPECT_NEAR(size.length().value(), 6.5, kTolerance);
+    EXPECT_NEAR(size.width().value(), 6.5, kTolerance);
+}
+
+TEST(GemSize, KeepsTheBoundsAndRefusesBeyondThem) {
+    EXPECT_TRUE(GemSize::diameter(Millimetres{0.5}).has_value());
+    EXPECT_TRUE(GemSize::diameter(Millimetres{30.0}).has_value());
+    EXPECT_EQ(GemSize::diameter(Millimetres{0.499}).error(), GemError::SizeOutOfRange);
+    EXPECT_EQ(GemSize::diameter(Millimetres{30.001}).error(), GemError::SizeOutOfRange);
+    EXPECT_EQ(GemSize::diameter(Millimetres{0.0}).error(), GemError::SizeOutOfRange);
+    EXPECT_EQ(GemSize::diameter(Millimetres{-6.5}).error(), GemError::SizeOutOfRange);
+    EXPECT_EQ(GemSize::length_width(Millimetres{31.0}, Millimetres{5.0}).error(),
+              GemError::SizeOutOfRange);
+    EXPECT_EQ(GemSize::length_width(Millimetres{7.0}, Millimetres{0.4}).error(),
+              GemError::SizeOutOfRange);
+}
+
+TEST(GemSize, RefusesWhatIsNotFinite) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(GemSize::diameter(Millimetres{nan}).error(), GemError::NotFinite);
+    EXPECT_EQ(GemSize::length_width(Millimetres{inf}, Millimetres{5.0}).error(),
+              GemError::NotFinite);
+}
+
+TEST(GemSize, LengthIsNoShorterThanWidth) {
+    const auto size = GemSize::length_width(Millimetres{7.0}, Millimetres{5.0});
+    ASSERT_TRUE(size.has_value());
+    EXPECT_FALSE(size->is_diameter());
+    EXPECT_NEAR(size->length().value(), 7.0, kTolerance);
+    EXPECT_NEAR(size->width().value(), 5.0, kTolerance);
+    EXPECT_EQ(GemSize::length_width(Millimetres{5.0}, Millimetres{7.0}).error(), GemError::Ratio);
+}
+
+// --- parse_gem_size -------------------------------------------------------
+
+TEST(ParseGemSize, ReadsADiameterOrALengthByAWidth) {
+    const auto round = parse_gem_size("6.5");
+    ASSERT_TRUE(round.has_value());
+    EXPECT_TRUE(round->is_diameter());
+    EXPECT_NEAR(round->width().value(), 6.5, kTolerance);
+    for (const std::string_view text : {"7x5", "7X5"}) {
+        SCOPED_TRACE(std::string{text});
+        const auto oval = parse_gem_size(text);
+        ASSERT_TRUE(oval.has_value());
+        EXPECT_FALSE(oval->is_diameter());
+        EXPECT_NEAR(oval->length().value(), 7.0, kTolerance);
+        EXPECT_NEAR(oval->width().value(), 5.0, kTolerance);
+    }
+    EXPECT_TRUE(parse_gem_size(".5").has_value());
+}
+
+TEST(ParseGemSize, RefusesWhatIsNotASize) {
+    EXPECT_EQ(parse_gem_size("0").error(), GemError::SizeOutOfRange);
+    EXPECT_EQ(parse_gem_size("5x7").error(), GemError::Ratio);
+    for (const std::string_view text : {"x5", "7x", "", "x", "7x5x3", "-6.5", "6.5mm", " 6.5",
+                                        "inf", "nan", "7*5", "7xx5", "1e1", "7e0x5", "6.5E0"}) {
+        SCOPED_TRACE(std::string{text});
+        EXPECT_EQ(parse_gem_size(text).error(), GemError::Malformed);
+    }
+}
+
+// --- Proportions -----------------------------------------------------------
+
+TEST(Proportions, OnlyTheRoundBrilliantHasStandardOnesYet) {
+    const std::optional<Proportions> round = standard_proportions(Cut::RoundBrilliant);
+    ASSERT_TRUE(round.has_value());
+    for (const Cut cut :
+         {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart, Cut::Emerald, Cut::Asscher,
+          Cut::Baguette, Cut::Princess, Cut::RoundCabochon, Cut::OvalCabochon}) {
+        EXPECT_FALSE(standard_proportions(cut).has_value());
+    }
+}
+
+TEST(Proportions, TheRoundBrilliantsAreTheCitedOnes) {
+    // Copied from the sources gem.hpp and docs/gems.md cite.
+    const ProportionValues values = standard_values();
+    EXPECT_NEAR(values.table, 0.56, kTolerance);
+    EXPECT_NEAR(values.crown_angle.value(), 34.5, kTolerance);
+    EXPECT_NEAR(values.pavilion_angle.value(), 40.75, kTolerance);
+    EXPECT_NEAR(values.girdle, 0.03, kTolerance);
+    EXPECT_NEAR(values.star, 0.50, kTolerance);
+    EXPECT_NEAR(values.lower_half, 0.80, kTolerance);
+    EXPECT_NEAR(values.culet, 0.0, kTolerance);
+    EXPECT_TRUE(Proportions::make(values).has_value());  // Inside its own ranges.
+}
+
+TEST(Proportions, RefusesEachValueOutsideItsRange) {
+    const ProportionValues base = standard_values();
+    std::vector<ProportionValues> outside(14, base);
+    outside.at(0).table = Proportions::kTableMinimum - 0.01;
+    outside.at(1).table = Proportions::kTableMaximum + 0.01;
+    outside.at(2).crown_angle = Degrees{Proportions::kCrownAngleMinimum - 0.1};
+    outside.at(3).crown_angle = Degrees{Proportions::kCrownAngleMaximum + 0.1};
+    outside.at(4).pavilion_angle = Degrees{Proportions::kPavilionAngleMinimum - 0.1};
+    outside.at(5).pavilion_angle = Degrees{Proportions::kPavilionAngleMaximum + 0.1};
+    outside.at(6).girdle = Proportions::kGirdleMinimum - 0.001;
+    outside.at(7).girdle = Proportions::kGirdleMaximum + 0.001;
+    outside.at(8).star = Proportions::kStarMinimum - 0.01;
+    outside.at(9).star = Proportions::kStarMaximum + 0.01;
+    outside.at(10).lower_half = Proportions::kLowerHalfMinimum - 0.01;
+    outside.at(11).lower_half = Proportions::kLowerHalfMaximum + 0.01;
+    outside.at(12).culet = -0.001;
+    outside.at(13).culet = Proportions::kCuletMaximum + 0.001;
+    for (std::size_t index = 0; index < outside.size(); ++index) {
+        SCOPED_TRACE(index);
+        EXPECT_EQ(Proportions::make(outside.at(index)).error(), GemError::ProportionsOutOfRange);
+    }
+    ProportionValues not_finite = base;
+    not_finite.crown_angle = Degrees{std::numeric_limits<double>::quiet_NaN()};
+    EXPECT_EQ(Proportions::make(not_finite).error(), GemError::NotFinite);
+}
+
+// --- Gem -------------------------------------------------------------------
+
+TEST(Gem, ARoundBrilliantKeepsWhatItWasMadeWith) {
+    const auto frame =
+        Frame::make(Point3{.x = 1.0, .y = 2.0, .z = 3.0}, Vector3{.x = 0.0, .y = 1.0, .z = 0.0},
+                    Vector3{.x = 1.0, .y = 0.0, .z = 0.0});
+    ASSERT_TRUE(frame.has_value());
+    const auto gem = Gem::make(Cut::RoundBrilliant, diameter(4.0), GemMaterial::Sapphire, *frame);
+    ASSERT_TRUE(gem.has_value());
+    EXPECT_EQ(gem->cut(), Cut::RoundBrilliant);
+    EXPECT_EQ(gem->material(), GemMaterial::Sapphire);
+    EXPECT_NEAR(gem->size().width().value(), 4.0, kTolerance);
+    EXPECT_NEAR(gem->frame().origin().z, 3.0, kTolerance);
+    EXPECT_NEAR(gem->frame().z().y, 1.0, kTolerance);
+    EXPECT_NEAR(gem->proportions().values().table, 0.56, kTolerance);
+}
+
+TEST(Gem, EveryOtherCutIsNotYetSupported) {
+    const auto oval_size = GemSize::length_width(Millimetres{7.0}, Millimetres{5.0});
+    ASSERT_TRUE(oval_size.has_value());
+    for (const Cut cut :
+         {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart, Cut::Emerald, Cut::Asscher,
+          Cut::Baguette, Cut::Princess, Cut::RoundCabochon, Cut::OvalCabochon}) {
+        EXPECT_EQ(Gem::make(cut, *oval_size, GemMaterial::Diamond, Frame::world()).error(),
+                  GemError::NotYetSupported);
+        // Even with proportions given.
+        EXPECT_EQ(Gem::make(cut, *oval_size, GemMaterial::Diamond, Frame::world(),
+                            *standard_proportions(Cut::RoundBrilliant))
+                      .error(),
+                  GemError::NotYetSupported);
+    }
+}
+
+TEST(Gem, ARoundTakesOneDiameter) {
+    const auto oval_size = GemSize::length_width(Millimetres{7.0}, Millimetres{5.0});
+    ASSERT_TRUE(oval_size.has_value());
+    EXPECT_EQ(
+        Gem::make(Cut::RoundBrilliant, *oval_size, GemMaterial::Diamond, Frame::world()).error(),
+        GemError::Ratio);
+    // A length and a width that agree are a diameter.
+    const auto square = GemSize::length_width(Millimetres{6.0}, Millimetres{6.0});
+    ASSERT_TRUE(square.has_value());
+    EXPECT_TRUE(
+        Gem::make(Cut::RoundBrilliant, *square, GemMaterial::Diamond, Frame::world()).has_value());
+}
+
+TEST(Gem, TheGirdleNeverThinsBelowItsMinimum) {
+    EXPECT_NEAR(round_diamond(6.5).girdle_thickness().value(), 0.03 * 6.5, kTolerance);
+    // 3 % of 0.5 mm is 0.015 mm: the minimum takes over.
+    EXPECT_NEAR(round_diamond(0.5).girdle_thickness().value(), Gem::kMinimumGirdle, kTolerance);
+}
+
+// --- transformed -------------------------------------------------------------
+
+TEST(Transformed, AMoveMovesTheFrameOnly) {
+    const Gem gem = round_diamond(6.5);
+    const auto moved =
+        transformed(gem, made(Transform::translation(Vector3{.x = 1.0, .y = -2.0, .z = 0.5})));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_NEAR(moved->frame().origin().x, 1.0, kTolerance);
+    EXPECT_NEAR(moved->frame().origin().y, -2.0, kTolerance);
+    EXPECT_NEAR(moved->frame().origin().z, 0.5, kTolerance);
+    EXPECT_NEAR(moved->frame().z().z, 1.0, kTolerance);
+    EXPECT_NEAR(moved->size().width().value(), 6.5, kTolerance);
+    EXPECT_EQ(moved->material(), GemMaterial::Diamond);
+}
+
+TEST(Transformed, ARotationTurnsTheFrame) {
+    const Gem gem = round_diamond(6.5);
+    // A quarter turn about +x through (0, 1, 0): the origin goes to
+    // (0, 1, -1), the table normal +z to -y, the x axis stays.
+    const auto turned = transformed(
+        gem, made(Transform::rotation(Point3{.x = 0.0, .y = 1.0, .z = 0.0},
+                                      Vector3{.x = 1.0, .y = 0.0, .z = 0.0}, Degrees{90.0})));
+    ASSERT_TRUE(turned.has_value());
+    EXPECT_NEAR(turned->frame().origin().y, 1.0, kTolerance);
+    EXPECT_NEAR(turned->frame().origin().z, -1.0, kTolerance);
+    EXPECT_NEAR(turned->frame().z().y, -1.0, kTolerance);
+    EXPECT_NEAR(turned->frame().x().x, 1.0, kTolerance);
+    EXPECT_NEAR(turned->size().width().value(), 6.5, kTolerance);
+}
+
+TEST(Transformed, AScaleScalesTheSizeAndMovesTheOrigin) {
+    const Gem gem = round_diamond(6.5);
+    const auto scaled =
+        transformed(gem, made(Transform::scale(Point3{.x = 1.0, .y = 0.0, .z = 0.0}, 2.0)));
+    ASSERT_TRUE(scaled.has_value());
+    EXPECT_NEAR(scaled->size().width().value(), 13.0, kTolerance);
+    EXPECT_TRUE(scaled->size().is_diameter());
+    EXPECT_NEAR(scaled->frame().origin().x, -1.0, kTolerance);
+    EXPECT_NEAR(scaled->frame().z().z, 1.0, kTolerance);  // Still a unit axis.
+}
+
+TEST(Transformed, AScaleOutOfRangeIsRefused) {
+    const Gem gem = round_diamond(6.5);
+    const Point3 centre{.x = 0.0, .y = 0.0, .z = 0.0};
+    EXPECT_EQ(transformed(gem, made(Transform::scale(centre, 5.0))).error(),
+              GemError::SizeOutOfRange);
+    EXPECT_EQ(transformed(gem, made(Transform::scale(centre, 0.05))).error(),
+              GemError::SizeOutOfRange);
+}
+
+}  // namespace
+}  // namespace lilivy::core
