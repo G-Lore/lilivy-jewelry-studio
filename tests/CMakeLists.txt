@@ -43,6 +43,7 @@ add_executable(lilivy_geometry_tests
     geometry/display_test.cpp
     geometry/document_test.cpp
     geometry/fillet_test.cpp
+    geometry/gem_test.cpp
     geometry/guarded_test.cpp
     geometry/interchange_test.cpp
     geometry/native_test.cpp
