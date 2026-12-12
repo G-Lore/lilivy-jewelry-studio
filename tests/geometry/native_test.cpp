@@ -37,10 +37,15 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/facets.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/units.hpp"
@@ -142,6 +147,34 @@ Document design() {
     return document;
 }
 
+/// The gem of the golden version 3 file: a 6.5 mm round ruby with a culet,
+/// off the origin and tilted, so that every number the format keeps of a
+/// gem is one no default would give.
+core::Gem stone() {
+    const auto frame = core::Frame::make(Point3{.x = 12.0, .y = -4.5, .z = 7.25},
+                                         Vector3{.x = 0.0, .y = 1.0, .z = 2.0},
+                                         Vector3{.x = 1.0, .y = 0.0, .z = 0.0});
+    core::ProportionValues values =
+        core::standard_proportions(core::Cut::RoundBrilliant).value().values();
+    values.culet = 0.02;
+    const auto proportions = core::Proportions::make(values);
+    const auto size = core::GemSize::diameter(Millimetres{6.5});
+    EXPECT_TRUE(frame.has_value() && proportions.has_value() && size.has_value());
+    const auto gem = core::Gem::make(core::Cut::RoundBrilliant, size.value(),
+                                     core::GemMaterial::Ruby, frame.value(), proportions.value());
+    EXPECT_TRUE(gem.has_value());
+    return gem.value();
+}
+
+/// `design()` with `stone()` added on its Stones layer: what format
+/// version 3 adds.
+Document design_with_gem() {
+    Document document = design();
+    push(document, Edit::add_gem("Round 6.50 mm Ruby", document.layers().layers()[1].id, stone(),
+                                 kDeflection));
+    return document;
+}
+
 /// The name of the layer `object` is on.
 std::string layer_name(const Document& document, const Object& object) {
     const auto layer = document.layers().layer(object.layer);
@@ -152,8 +185,10 @@ std::string layer_name(const Document& document, const Object& object) {
 /// The Shank's role in `design()`, which a version 1 file cannot hold.
 constexpr core::ObjectRole kShankRole{core::Metal{.alloy = core::Alloy::Gold18kRose}};
 
-/// That `read` is `design()`, read back, with the Shank `shank`.
-void expect_design(const Document& read, const core::ObjectRole& shank = kShankRole) {
+/// That `read` is `design()`, read back, with the Shank `shank`, and with
+/// `count` objects in all (`design_with_gem()` has a fourth).
+void expect_design(const Document& read, const core::ObjectRole& shank = kShankRole,
+                   std::size_t count = 3) {
     const auto layers = read.layers().layers();
     ASSERT_EQ(layers.size(), 3U);
     EXPECT_EQ(layers[0].name, "Metal");
@@ -171,7 +206,7 @@ void expect_design(const Document& read, const core::ObjectRole& shank = kShankR
     EXPECT_EQ(read.layers().current(), layers[1].id);
 
     const auto objects = read.model().objects();
-    ASSERT_EQ(objects.size(), 3U);
+    ASSERT_EQ(objects.size(), count);
     EXPECT_EQ(objects[0].name, "Shank");
     EXPECT_EQ(layer_name(read, objects[0]), "Metal");
     expect_volume(objects[0].shape, 1000.0);
@@ -195,6 +230,31 @@ void expect_design(const Document& read, const core::ObjectRole& shank = kShankR
     EXPECT_FALSE(read.can_undo());
     EXPECT_FALSE(read.can_redo());
     EXPECT_TRUE(read.is_clean());
+}
+
+/// That `read`'s last object is `stone()`, read back on the Stones layer:
+/// its cut, material, size and proportions exactly, its frame to the last
+/// bits a renormalisation can move, and its solid the solid of its facets.
+void expect_gem(const Document& read) {
+    const Object& object = read.model().objects().back();
+    EXPECT_EQ(object.name, "Round 6.50 mm Ruby");
+    EXPECT_EQ(layer_name(read, object), "Stones");
+    const auto* gem = std::get_if<core::Gem>(&object.role);
+    ASSERT_NE(gem, nullptr);
+    const core::Gem expected = stone();
+    EXPECT_EQ(gem->cut(), expected.cut());
+    EXPECT_EQ(gem->material(), expected.material());
+    EXPECT_TRUE(gem->size().is_diameter());
+    EXPECT_EQ(gem->size().length().value(), expected.size().length().value());
+    EXPECT_EQ(gem->proportions().values().culet, expected.proportions().values().culet);
+    EXPECT_EQ(gem->proportions().values().crown_angle.value(),
+              expected.proportions().values().crown_angle.value());
+    constexpr double kBits = 1e-15;
+    EXPECT_NEAR(gem->frame().origin().y, expected.frame().origin().y, kBits);
+    EXPECT_NEAR(gem->frame().z().z, expected.frame().z().z, kBits);
+    EXPECT_NEAR(gem->frame().x().x, expected.frame().x().x, kBits);
+    expect_volume(object.shape, core::volume(core::facets(expected)));
+    EXPECT_FALSE(object.mesh.triangles.empty());
 }
 
 std::string bytes_of(const std::filesystem::path& path) {
@@ -322,6 +382,20 @@ protected:
         return bytes_of(path);
     }
 
+    /// The bytes of a saved document of one 6.5 mm round diamond, standard
+    /// in every proportion, on the Default layer.
+    [[nodiscard]] std::string saved_gem() const {
+        const auto size = core::GemSize::diameter(Millimetres{6.5});
+        const auto gem = core::Gem::make(core::Cut::RoundBrilliant, size.value(),
+                                         core::GemMaterial::Diamond, core::Frame::world());
+        Document document;
+        push(document, Edit::add_gem("Gem", LayerTable::kDefaultLayer, gem.value(), kDeflection));
+        const auto path = file("gem.lilivy");
+        const auto saved = save_document(path, document);
+        EXPECT_TRUE(saved.has_value()) << saved.error().message;
+        return bytes_of(path);
+    }
+
     /// Writes `bytes` to a file named `name` and loads it.
     [[nodiscard]] std::expected<Document, GeometryError> load_bytes(std::string_view name,
                                                                     std::string_view bytes) const {
@@ -386,6 +460,82 @@ TEST_F(Native, ReadsTheVersion2GoldenFile) {
     expect_design(*read);
 }
 
+TEST_F(Native, ReadsTheVersion3GoldenFile) {
+    const auto read = load_document(golden(3), kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    expect_design(*read, kShankRole, 4);
+    expect_gem(*read);
+}
+
+// A gem is saved with its solid and read back as the same stone on the same
+// solid (ADR022).
+TEST_F(Native, RoundTripKeepsAGem) {
+    const auto path = file("gem.lilivy");
+    ASSERT_TRUE(save_document(path, design_with_gem()).has_value());
+    const auto read = load_document(path, kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    expect_design(*read, kShankRole, 4);
+    expect_gem(*read);
+}
+
+// A solid that does not enclose what its gem's facets do is refused: an
+// edited file cannot carry a false carat.
+TEST_F(Native, RefusesAGemWhoseSolidDisagrees) {
+    Parts parts = split(saved_gem());
+    parts.manifest = replaced(parts.manifest, R"("table": 0.56)", R"("table": 0.6)");
+    expect_refused(load_bytes("table.lilivy", join(parts)), file("table.lilivy"),
+                   "objects[0]'s shape is not the solid of its gem");
+}
+
+// Nor can it turn a gem away from its solid: with its frame's z and x
+// swapped, the gem encloses the same volume, but its corners are not the
+// solid's.
+TEST_F(Native, RefusesAGemTurnedAwayFromItsSolid) {
+    Parts parts = split(saved_gem());
+    parts.manifest = replaced(parts.manifest, R"("z": [)", R"("swapped": [)");
+    parts.manifest = replaced(parts.manifest, R"("x": [)", R"("z": [)");
+    parts.manifest = replaced(parts.manifest, R"("swapped": [)", R"("x": [)");
+    expect_refused(load_bytes("turned.lilivy", join(parts)), file("turned.lilivy"),
+                   "objects[0]'s shape is not the solid of its gem");
+}
+
+TEST_F(Native, RefusesAnUnknownCutOrGemMaterialByName) {
+    Parts parts = split(saved_gem());
+    Parts cut = parts;
+    cut.manifest = replaced(cut.manifest, R"("cut": "round")", R"("cut": "trillion")");
+    expect_refused(load_bytes("cut.lilivy", join(cut)), file("cut.lilivy"),
+                   R"(the manifest's objects[0].gem.cut is no cut this version knows: "trillion")");
+    Parts capital = parts;
+    capital.manifest = replaced(capital.manifest, R"("cut": "round")", R"("cut": "Round")");
+    expect_refused(load_bytes("capital.lilivy", join(capital)), file("capital.lilivy"),
+                   R"(objects[0].gem.cut is no cut this version knows: "Round")");
+    Parts material = parts;
+    material.manifest =
+        replaced(material.manifest, R"("material": "diamond")", R"("material": "glass")");
+    expect_refused(
+        load_bytes("glass.lilivy", join(material)), file("glass.lilivy"),
+        R"(the manifest's objects[0].gem.material is no gem material this version knows: "glass")");
+}
+
+// What `core::Gem::make` refuses is refused, by what it is.
+TEST_F(Native, RefusesAGemTheCoreRefuses) {
+    const Parts parts = split(saved_gem());
+    const std::vector<std::pair<std::string, std::string>> edits{
+        {R"("cut": "oval")", "objects[0]'s gem is of a cut this version cannot make yet"},
+        {R"("metal": "18k-rose")", "objects[0] is both metal and a gem"},
+    };
+    Parts oval = parts;
+    oval.manifest = replaced(oval.manifest, R"("cut": "round")", edits[0].first);
+    expect_refused(load_bytes("oval.lilivy", join(oval)), file("oval.lilivy"), edits[0].second);
+    Parts both = parts;
+    both.manifest = replaced(both.manifest, R"("metal": null)", edits[1].first);
+    expect_refused(load_bytes("both.lilivy", join(both)), file("both.lilivy"), edits[1].second);
+    Parts table = parts;
+    table.manifest = replaced(table.manifest, R"("table": 0.56)", R"("table": 0.9)");
+    expect_refused(load_bytes("wide.lilivy", join(table)), file("wide.lilivy"),
+                   "objects[0]'s gem has proportions outside the ranges its cut holds");
+}
+
 TEST_F(Native, KeepsEveryAlloy) {
     Document written;
     for (const core::AlloyFacts& each : core::kAlloys) {
@@ -414,7 +564,11 @@ TEST_F(Native, RefusesAnUnknownAlloyByName) {
 // "metal" is a key of version 2: a version 1 file does not hold it, and a
 // version 2 file must.
 TEST_F(Native, KnowsMetalFromVersion2) {
+    // A version 2 manifest: the saved one, without version 3's "gem".
     Parts parts = split(saved_cube());
+    parts.manifest = replaced(parts.manifest, R"(,
+      "gem": null)",
+                              "");
     parts.version = 1;
     expect_refused(load_bytes("v1.lilivy", join(parts)), file("v1.lilivy"),
                    R"(the manifest's objects[0] holds a key this version does not know: "metal")");
@@ -433,13 +587,29 @@ TEST_F(Native, KnowsMetalFromVersion2) {
     EXPECT_EQ(read->model().objects()[0].role, core::ObjectRole{core::Plain{}});
 }
 
+// "gem" is a key of version 3: a version 2 file does not hold it, and a
+// version 3 file must.
+TEST_F(Native, KnowsGemFromVersion3) {
+    Parts parts = split(saved_cube());
+    parts.version = 2;
+    expect_refused(load_bytes("v2.lilivy", join(parts)), file("v2.lilivy"),
+                   R"(the manifest's objects[0] holds a key this version does not know: "gem")");
+
+    parts.version = 3;
+    parts.manifest = replaced(parts.manifest, R"(,
+      "gem": null)",
+                              "");
+    expect_refused(load_bytes("v3.lilivy", join(parts)), file("v3.lilivy"),
+                   R"(the manifest's objects[0] lacks "gem")");
+}
+
 // Writes the golden file of the version this build writes, when that file
 // does not exist yet: run it once, when a new format version is made, with
 // --gtest_also_run_disabled_tests. A golden file is never rewritten.
 TEST_F(Native, DISABLED_WriteTheGoldenFileOfThisVersion) {
     const auto path = golden(kNativeVersion);
     ASSERT_FALSE(std::filesystem::exists(path)) << path << " is kept as it was first written";
-    const auto saved = save_document(path, design());
+    const auto saved = save_document(path, design_with_gem());
     ASSERT_TRUE(saved.has_value()) << saved.error().message;
 }
 
@@ -654,8 +824,14 @@ struct Malformed {
 // Each refusal of the manifest's reader, from the JSON up to the indices.
 TEST_F(Native, RefusesEachMalformedManifest) {
     const std::string one = manifest_with(kLayer, "");
-    const std::string with_object =
-        manifest_with(kLayer, R"({"name": "O", "layer": 0, "shape": 0, "metal": null})");
+    const std::string with_object = manifest_with(
+        kLayer, R"({"name": "O", "layer": 0, "shape": 0, "metal": null, "gem": null})");
+    const std::string with_gem = manifest_with(
+        kLayer, R"({"name": "G", "layer": 0, "shape": 0, "metal": null, "gem": {"cut": "round", )"
+                R"("material": "diamond", "size": [6.5], "origin": [0, 0, 0], "z": [0, 0, 1], )"
+                R"("x": [1, 0, 0], "proportions": {"table": 0.56, "crown_angle": 34.5, )"
+                R"("pavilion_angle": 40.75, "girdle": 0.03, "star": 0.5, "lower_half": 0.8, )"
+                R"("culet": 0}}})");
     const std::vector<Malformed> cases{
         {"another format", replaced(one, R"("lilivy")", R"("other")"), 0,
          R"(the manifest's format must be "lilivy")"},
@@ -723,6 +899,38 @@ TEST_F(Native, RefusesEachMalformedManifest) {
          replaced(with_object, R"("metal": null)",
                   std::format(R"("metal": "{}")", std::string(65, 'k'))),
          1, "the manifest's objects[0].metal is no alloy this version knows: one not shown"},
+        {"a number for a gem", replaced(with_object, R"("gem": null)", R"("gem": 7)"), 1,
+         "the manifest's objects[0].gem must be null or a gem"},
+        {"an array for a gem", replaced(with_object, R"("gem": null)", R"("gem": [])"), 1,
+         "the manifest's objects[0].gem must be null or a gem"},
+        {"a gem that lacks a key", replaced(with_gem, R"("material": "diamond", )", ""), 1,
+         R"(the manifest's objects[0].gem lacks "material")"},
+        {"an unknown key in a gem",
+         replaced(with_gem, R"("cut": "round")", R"("cut": "round", "carat": 1)"), 1,
+         R"(the manifest's objects[0].gem holds a key this version does not know: "carat")"},
+        {"a number for a cut", replaced(with_gem, R"("cut": "round")", R"("cut": 1)"), 1,
+         "the manifest's objects[0].gem.cut must be the name of a cut"},
+        {"a size of no number", replaced(with_gem, "[6.5]", "[]"), 1,
+         "the manifest's objects[0].gem.size must be one or two numbers"},
+        {"a size of three numbers", replaced(with_gem, "[6.5]", "[6.5, 6.5, 6.5]"), 1,
+         "the manifest's objects[0].gem.size must be one or two numbers"},
+        {"a size that is a name", replaced(with_gem, "[6.5]", R"(["6.5"])"), 1,
+         "the manifest's objects[0].gem.size must be one or two numbers"},
+        {"an origin of two numbers", replaced(with_gem, "[0, 0, 0]", "[0, 0]"), 1,
+         "the manifest's objects[0].gem.origin must be three numbers"},
+        {"an axis of four numbers", replaced(with_gem, "[0, 0, 1]", "[0, 0, 1, 0]"), 1,
+         "the manifest's objects[0].gem.z must be three numbers"},
+        {"proportions that are a number",
+         replaced(with_gem, R"("proportions": {)", R"("proportions": 1, "p": {)"), 1,
+         "the manifest's objects[0].gem.proportions must be an object of seven numbers"},
+        {"proportions that lack a key", replaced(with_gem, R"(, "culet": 0)", ""), 1,
+         R"(the manifest's objects[0].gem.proportions lacks "culet")"},
+        {"a name for a proportion", replaced(with_gem, R"("star": 0.5)", R"("star": "half")"), 1,
+         "the manifest's objects[0].gem.proportions.star must be a number"},
+        {"a proportion twice", replaced(with_gem, R"("star": 0.5)", R"("star": 0.5, "star": 0.5)"),
+         1, R"(the manifest's objects[0].gem.proportions holds "star" twice)"},
+        {"a gem nested in a gem", replaced(with_gem, R"("x": [1, 0, 0])", R"("x": {"cut": 1})"), 1,
+         "the manifest's objects[0].gem.x must be three numbers"},
         {"an unknown key in an object",
          replaced(with_object, R"("shape": 0)", R"("shape": 0, "mass": 1)"), 1,
          R"(the manifest's objects[0] holds a key this version does not know: "mass")"},

@@ -18,9 +18,11 @@ namespace lilivy::geometry {
 //    and the manifest's length in bytes (`uint64`);
 // 2. the manifest, UTF-8 JSON: the layers in display order (name, colour as
 //    three channels, visible, locked), the current layer and the objects in
-//    order (name, layer, shape, and from version 2 metal: null for a plain
-//    object, else its alloy's key, `18k-yellow`), layers and shapes named
-//    by their index;
+//    order (name, layer, shape; from version 2 metal: null for a plain
+//    object, else its alloy's key, `18k-yellow`; from version 3 gem: null,
+//    or the gem the object is, ADR022: its cut's and material's keys, its
+//    size as a diameter or a length and a width, its frame's origin, z and
+//    x, and its proportions by name), layers and shapes named by their index;
 // 3. the shape table: a count (`uint64`), then for each shape its length
 //    (`uint64`) and its B-rep in OpenCASCADE's binary form, without
 //    triangulation.
@@ -29,8 +31,9 @@ namespace lilivy::geometry {
 // has ids of its own and nothing to undo.
 
 /// The format version this build writes, and the newest it reads. Every
-/// older one is read too: a version 1 file's objects are plain.
-inline constexpr std::uint32_t kNativeVersion = 2;
+/// older one is read too: a version 1 file's objects are plain, and no
+/// object of a version 1 or 2 file is a gem.
+inline constexpr std::uint32_t kNativeVersion = 3;
 
 /// The largest `.lilivy` file read, in bytes: 512 MiB, refused unread.
 inline constexpr std::uintmax_t kNativeFileCap = std::uintmax_t{512} * 1024 * 1024;
@@ -76,7 +79,11 @@ inline constexpr std::size_t kNativeNameCap = 1'024;
 /// more layers or objects than the caps, or a name `save_document` would
 /// refuse; if a shape cannot be read, is one the kernel finds invalid, or
 /// reaches further than `kImportReach` from 0 (as a STEP part is checked);
-/// or if the layer table refuses its layers (two of one name). The document
+/// if it states a gem of a cut or a material this version does not know, a
+/// gem `core::Gem::make` refuses, or one whose solid is not its solid
+/// (`is_solid_of`); or if the layer table refuses its layers (two of
+/// one name). A gem keeps the solid the file holds, checked, not one made
+/// again (ADR022). The document
 /// is returned only when all of the file has been read.
 [[nodiscard]] std::expected<Document, GeometryError> load_document(
     const std::filesystem::path& path, core::Millimetres deflection) noexcept;

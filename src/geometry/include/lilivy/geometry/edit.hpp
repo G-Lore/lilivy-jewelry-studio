@@ -25,6 +25,10 @@
 
 namespace lilivy::geometry {
 
+namespace detail {
+struct EditAccess;
+}  // namespace detail
+
 /// What the edit records change: a document's layers and objects.
 struct DocumentState {
     core::LayerTable layers;
@@ -224,6 +228,8 @@ private:
 
     Edit() = default;
     explicit Edit(Record record);
+
+    friend struct detail::EditAccess;
 
     /// Applied in order, reverted in reverse. Flat, so that applying a
     /// group of groups needs no recursion.
