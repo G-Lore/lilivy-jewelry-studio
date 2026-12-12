@@ -231,6 +231,12 @@ public:
     /// `kMinimumGirdle`.
     [[nodiscard]] Millimetres girdle_thickness() const noexcept;
 
+    /// Whether `lhs` and `rhs` are the same stone, value for value: exact,
+    /// as a copy is to what it was copied from, and what an object's role
+    /// is compared by. Not a measure of how near two computed gems are,
+    /// which would need a tolerance (CODING_STANDARD.md §4).
+    friend bool operator==(const Gem& lhs, const Gem& rhs) noexcept;
+
 private:
     Gem(Cut cut, const GemSize& size, GemMaterial material, const Frame& frame,
         const Proportions& proportions) noexcept

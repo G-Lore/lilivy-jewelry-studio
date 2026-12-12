@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
+#include <format>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -16,12 +17,14 @@
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/display.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/gem.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/transform.hpp"
@@ -66,6 +69,11 @@ Object& existing_object(Model& model, ObjectId id) noexcept {
     return *found;
 }
 
+/// Whether `object` is a gem, whose shape and role only its placement changes.
+bool is_gem(const Object& object) noexcept {
+    return std::holds_alternative<core::Gem>(object.role);
+}
+
 // --- Objects ---------------------------------------------------------------
 
 std::expected<void, EditError> apply_record(edits::AddObject& record, DocumentState& state) {
@@ -78,20 +86,17 @@ std::expected<void, EditError> apply_record(edits::AddObject& record, DocumentSt
     if (!record.id) {
         record.id = ModelAccess::mint(state.model);
     }
-    // The object moves into the model, and back into the record on revert;
-    // its role is copied, every body role being an object role.
+    // The object moves into the model, and back into the record on revert.
     ModelAccess::objects(state.model)
-        .push_back(Object{
-            .id = *record.id,
-            .name = std::move(record.name),
-            .layer = record.layer,
-            .shape = std::move(record.shape),
-            .mesh = std::move(record.mesh),
-            .edges = std::move(record.edges),
-            .snaps = std::move(record.snaps),
-            .revision = 0,
-            .role =
-                std::visit([](const auto& role) { return core::ObjectRole{role}; }, record.role)});
+        .push_back(Object{.id = *record.id,
+                          .name = std::move(record.name),
+                          .layer = record.layer,
+                          .shape = std::move(record.shape),
+                          .mesh = std::move(record.mesh),
+                          .edges = std::move(record.edges),
+                          .snaps = std::move(record.snaps),
+                          .revision = 0,
+                          .role = record.role});
     return {};
 }
 
@@ -127,11 +132,17 @@ std::expected<void, EditError> apply_record(edits::ReplaceShape& record, Documen
     if (state.layers.is_locked(found->layer)) {
         return reject(ModelError::LayerLocked);
     }
+    if (!record.role && is_gem(*found)) {
+        return reject(ModelError::GemShape);
+    }
     if (!record.revision) {
         record.revision = ModelAccess::mint_revision(state.model);
     }
     swap_geometry(record, *found);
     record.previous = found->revision;
+    if (record.role) {
+        std::swap(*record.role, found->role);
+    }
     found->revision = *record.revision;
     return {};
 }
@@ -139,6 +150,9 @@ std::expected<void, EditError> apply_record(edits::ReplaceShape& record, Documen
 void revert_record(edits::ReplaceShape& record, DocumentState& state) {
     Object& replaced = existing_object(state.model, record.id);
     swap_geometry(record, replaced);
+    if (record.role) {
+        std::swap(*record.role, replaced.role);
+    }
     replaced.revision = record.previous;
 }
 
@@ -149,6 +163,9 @@ std::expected<void, EditError> apply_record(edits::SetRole& record, DocumentStat
     }
     if (state.layers.is_locked(found->layer)) {
         return reject(ModelError::LayerLocked);
+    }
+    if (is_gem(*found) || std::holds_alternative<core::Gem>(record.role)) {
+        return reject(ModelError::GemShape);
     }
     std::swap(record.role, found->role);
     return {};
@@ -326,6 +343,47 @@ void revert_record(const edits::SetCurrentLayer& record, DocumentState& state) {
 
 Edit::Edit(Record record) { records_.push_back(std::move(record)); }
 
+namespace {
+
+/// The record that gives object `id` `shape`, meshed for display now, and
+/// `role` with it if there is one.
+std::expected<edits::ReplaceShape, GeometryError> replacing(ObjectId id, const Shape& shape,
+                                                            core::Millimetres deflection,
+                                                            std::optional<core::ObjectRole> role) {
+    auto drawn = display(shape, deflection);
+    if (!drawn) {
+        return std::unexpected(std::move(drawn).error());
+    }
+    return edits::ReplaceShape{.id = id,
+                               .shape = shape,
+                               .mesh = std::move(drawn->mesh),
+                               .edges = std::move(drawn->edges),
+                               .snaps = std::move(drawn->snaps),
+                               .revision = std::nullopt,
+                               .previous = 0,
+                               .role = role};
+}
+
+/// Why `gem` cannot be placed by `placement`, for a person to read.
+GeometryError unplaceable(const core::Gem& gem, const core::Transform& placement,
+                          core::GemError error) {
+    if (error == core::GemError::SizeOutOfRange) {
+        // A scale down takes the width below the range first, a scale up
+        // the length above it.
+        const double factor = placement.scale_factor();
+        const core::Millimetres side = factor < 1.0 ? gem.size().width() : gem.size().length();
+        return GeometryError{
+            .kind = GeometryErrorKind::InvalidArgument,
+            .message = std::format(
+                "a gem must be {} to {} mm across, and this one would be {:.3f} mm",
+                core::GemSize::kMinimum, core::GemSize::kMaximum, side.value() * factor)};
+    }
+    return GeometryError{.kind = GeometryErrorKind::InvalidArgument,
+                         .message = "the gem's place would not be finite"};
+}
+
+}  // namespace
+
 std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::LayerId layer,
                                                     const Shape& shape,
                                                     core::Millimetres deflection,
@@ -334,39 +392,73 @@ std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::Laye
     if (!drawn) {
         return std::unexpected(std::move(drawn).error());
     }
+    // Every body role is an object role.
+    return Edit{edits::AddObject{
+        .name = std::move(name),
+        .layer = layer,
+        .shape = shape,
+        .mesh = std::move(drawn->mesh),
+        .edges = std::move(drawn->edges),
+        .snaps = std::move(drawn->snaps),
+        .role = std::visit([](const auto& body) { return core::ObjectRole{body}; }, role),
+        .id = std::nullopt}};
+}
+
+std::expected<Edit, GeometryError> Edit::add_gem(std::string name, core::LayerId layer,
+                                                 const core::Gem& gem,
+                                                 core::Millimetres deflection) {
+    auto shape = make_gem(gem);
+    if (!shape) {
+        return std::unexpected(std::move(shape).error());
+    }
+    auto drawn = display(*shape, deflection);
+    if (!drawn) {
+        return std::unexpected(std::move(drawn).error());
+    }
     return Edit{edits::AddObject{.name = std::move(name),
                                  .layer = layer,
-                                 .shape = shape,
+                                 .shape = *std::move(shape),
                                  .mesh = std::move(drawn->mesh),
                                  .edges = std::move(drawn->edges),
                                  .snaps = std::move(drawn->snaps),
-                                 .role = role,
+                                 .role = gem,
                                  .id = std::nullopt}};
 }
 
 std::expected<Edit, GeometryError> Edit::replace_shape(ObjectId id, const Shape& shape,
                                                        core::Millimetres deflection) {
-    auto drawn = display(shape, deflection);
-    if (!drawn) {
-        return std::unexpected(std::move(drawn).error());
-    }
-    return Edit{edits::ReplaceShape{.id = id,
-                                    .shape = shape,
-                                    .mesh = std::move(drawn->mesh),
-                                    .edges = std::move(drawn->edges),
-                                    .snaps = std::move(drawn->snaps),
-                                    .revision = std::nullopt,
-                                    .previous = 0}};
+    return replacing(id, shape, deflection, std::nullopt).transform([](edits::ReplaceShape record) {
+        return Edit{std::move(record)};
+    });
 }
 
 std::expected<Edit, GeometryError> Edit::transform_object(const Object& object,
                                                           const core::Transform& placement,
                                                           core::Millimetres deflection) {
     // A plain or a metal role holds no place: the shape alone moves, and
-    // `ReplaceShape` keeps the role. A role that held a place would be placed
-    // here, with the shape.
-    return transform(object.shape, placement).and_then([&object, deflection](const Shape& placed) {
-        return replace_shape(object.id, placed, deflection);
+    // `ReplaceShape` keeps the role. A gem does: its frame and size are
+    // placed, and its solid made again from the placed gem, so the two
+    // never part. Moving the solid instead would not do: a gem's girdle has
+    // a floor (`core::Gem::kMinimumGirdle`) that a scale of its solid does
+    // not keep.
+    std::optional<core::Gem> placed;
+    if (const auto* gem = std::get_if<core::Gem>(&object.role)) {
+        auto moved = core::transformed(*gem, placement);
+        if (!moved) {
+            return std::unexpected(unplaceable(*gem, placement, moved.error()));
+        }
+        placed = *moved;
+    }
+    auto shape = placed ? make_gem(*placed) : transform(object.shape, placement);
+    if (!shape) {
+        return std::unexpected(std::move(shape).error());
+    }
+    std::optional<core::ObjectRole> role;
+    if (placed) {
+        role = core::ObjectRole{*placed};
+    }
+    return replacing(object.id, *shape, deflection, role).transform([](edits::ReplaceShape record) {
+        return Edit{std::move(record)};
     });
 }
 

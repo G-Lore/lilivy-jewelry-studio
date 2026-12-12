@@ -65,6 +65,7 @@ struct Object {
 enum class ModelError : std::uint8_t {
     NoSuchObject,  ///< No object has the id.
     LayerLocked,   ///< The edit would change an object on a locked layer, or put one there.
+    GemShape,      ///< The edit would give a gem another shape than its cut's, or another role.
 };
 
 /// What the viewport draws of one object: its mesh and edges, in its layer's
