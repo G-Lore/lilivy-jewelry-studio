@@ -7,21 +7,14 @@
 #include <expected>
 #include <string_view>
 
+#include "keys.hpp"
+
 namespace lilivy::core {
 
 namespace {
 
 /// Cubic millimetres in a cubic centimetre.
 constexpr double kCubicMillimetresPerCubicCentimetre = 1000.0;
-
-constexpr char lower(char letter) noexcept {
-    return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
-}
-
-constexpr bool same_letters(std::string_view typed, std::string_view key) noexcept {
-    return std::ranges::equal(typed, key,
-                              [](char lhs, char rhs) { return lower(lhs) == lower(rhs); });
-}
 
 // The table is in enum order, so that `facts` can index it.
 constexpr bool in_enum_order() noexcept {
@@ -50,7 +43,7 @@ std::expected<Alloy, AlloyError> parse_alloy(std::string_view name) noexcept {
     // spelling of it suits both compilers and clang-tidy.
     const auto index = static_cast<std::size_t>(std::ranges::distance(
         kAlloys.begin(), std::ranges::find_if(kAlloys, [name](const AlloyFacts& each) {
-            return same_letters(name, each.key);
+            return detail::same_letters(name, each.key);
         })));
     if (index >= kAlloys.size()) {
         return std::unexpected(AlloyError::Unknown);
