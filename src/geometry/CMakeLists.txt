@@ -10,6 +10,7 @@ add_library(lilivy_geometry STATIC
     src/display.cpp
     src/edit.cpp
     src/fillet.cpp
+    src/gem.cpp
     src/import_check.cpp
     src/interchange.cpp
     src/model.cpp
