@@ -31,17 +31,24 @@
 #include <variant>
 #include <vector>
 
+#include "edit_access.hpp"
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "import_check.hpp"
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/display.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/gem.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -211,6 +218,9 @@ constexpr std::size_t kChannels = 3;
 /// The longest key a refusal quotes; a longer one is refused unquoted.
 constexpr std::size_t kShownKeyCap = 64;
 
+/// How many numbers a gem's proportions are (`core::ProportionValues`).
+constexpr std::size_t kProportionCount = 7;
+
 struct ManifestLayer {
     std::string name;
     std::array<std::uint8_t, kChannels> colour{};
@@ -218,11 +228,23 @@ struct ManifestLayer {
     bool locked = false;
 };
 
+/// What a manifest says of a gem, before `core::Gem::make` checks it.
+struct ManifestGem {
+    core::Cut cut = core::Cut::RoundBrilliant;
+    core::GemMaterial material = core::GemMaterial::Diamond;
+    std::vector<double> size;  // A diameter, or a length and a width.
+    std::array<double, 3> origin{};
+    std::array<double, 3> z{};
+    std::array<double, 3> x{};
+    std::array<double, kProportionCount> proportions{};
+};
+
 struct ManifestObject {
     std::string name;
     std::uint64_t layer = 0;
     std::uint64_t shape = 0;
     std::optional<core::Alloy> metal;  // None: plain.
+    std::optional<ManifestGem> gem;    // None: not a gem.
 };
 
 /// What a manifest says, before any of it is checked against the layer
@@ -248,17 +270,73 @@ constexpr std::array<std::string_view, 4> kLayerKeys{"name", "colour", "visible"
 constexpr std::array<std::string_view, 4> kLayerKinds{"a name", "three channels from 0 to 255",
                                                       "true or false", "true or false"};
 
-// An object's keys of each version: "metal" from version 2. The keys of a
-// version are a prefix of the next one's.
-enum class ObjectKey : std::uint8_t { Name, Layer, Shape, Metal };
-constexpr std::array<std::string_view, 4> kObjectKeys{"name", "layer", "shape", "metal"};
-constexpr std::array<std::string_view, 4> kObjectKinds{
-    "a name", "the index of a layer", "the index of a shape", "null or the name of an alloy"};
+// An object's keys of each version: "metal" from version 2, "gem" from
+// version 3. The keys of a version are a prefix of the next one's.
+enum class ObjectKey : std::uint8_t { Name, Layer, Shape, Metal, Gem };
+constexpr std::array<std::string_view, 5> kObjectKeys{"name", "layer", "shape", "metal", "gem"};
+constexpr std::array<std::string_view, 5> kObjectKinds{
+    "a name", "the index of a layer", "the index of a shape", "null or the name of an alloy",
+    "null or a gem"};
 constexpr std::size_t kVersion1ObjectKeys = 3;
+constexpr std::size_t kVersion2ObjectKeys = 4;
 constexpr std::uint32_t kMetalVersion = 2;  // The first version whose objects have "metal".
+constexpr std::uint32_t kGemVersion = 3;    // The first version whose objects have "gem".
+
+// A gem's keys, and those of its proportions, each in `ProportionValues`'
+// order.
+enum class GemKey : std::uint8_t { Cut, Material, Size, Origin, Z, X, Proportions };
+constexpr std::array<std::string_view, 7> kGemKeys{"cut", "material", "size",       "origin",
+                                                   "z",   "x",        "proportions"};
+constexpr std::array<std::string_view, 7> kGemKinds{"the name of a cut",
+                                                    "the name of a gem material",
+                                                    "one or two numbers",
+                                                    "three numbers",
+                                                    "three numbers",
+                                                    "three numbers",
+                                                    "an object of seven numbers"};
+constexpr std::array<std::string_view, kProportionCount> kProportionKeys{
+    "table", "crown_angle", "pavilion_angle", "girdle", "star", "lower_half", "culet"};
+
+/// The three numbers of `gem` that `key` names: its frame's origin, z or x
+/// (`Origin`, `Z` and `X`, the only keys it is asked for).
+std::array<double, 3>& triple_of(ManifestGem& gem, GemKey key) noexcept {
+    switch (key) {
+        case GemKey::Origin:
+            return gem.origin;
+        case GemKey::Z:
+            return gem.z;
+        default:
+            return gem.x;
+    }
+}
+
+/// The numbers of a gem's size: a diameter, or a length and a width.
+constexpr std::size_t kMostSizeNumbers = 2;
 
 /// A value of the manifest that is not an object or an array.
 using Scalar = std::variant<std::nullptr_t, bool, std::int64_t, std::uint64_t, double, std::string>;
+
+/// How many of `kObjectKeys` a file of format `version` has.
+constexpr std::size_t object_key_count(std::uint32_t version) noexcept {
+    if (version < kMetalVersion) {
+        return kVersion1ObjectKeys;
+    }
+    return version < kGemVersion ? kVersion2ObjectKeys : kObjectKeys.size();
+}
+
+/// `value` as a number, if it is one, of whichever kind JSON gave it.
+std::optional<double> number_of(const Scalar& value) noexcept {
+    if (const auto* real = std::get_if<double>(&value)) {
+        return *real;
+    }
+    if (const auto* whole = std::get_if<std::uint64_t>(&value)) {
+        return static_cast<double>(*whole);
+    }
+    if (const auto* negative = std::get_if<std::int64_t>(&value)) {
+        return static_cast<double>(*negative);
+    }
+    return std::nullopt;
+}
 
 /// The manifest's reader: nlohmann::json's SAX interface, so that no DOM
 /// of an untrusted file is built and every value is checked as it comes.
@@ -267,16 +345,14 @@ using Scalar = std::variant<std::nullptr_t, bool, std::int64_t, std::uint64_t, d
 /// of known keys, whose layers and objects are arrays of objects of known
 /// keys, and whose colours are arrays of three channels. Anything else
 /// stops the parse at once, so the depth the parser reaches is bounded by
-/// that shape (four), whatever the file nests. The first refusal is kept,
+/// that shape (five: a gem's proportions), whatever the file nests. The first refusal is kept,
 /// and is the manifest's error.
 class ManifestReader final {
 public:
     /// A reader of the manifest of a file of format `version`, which knows
     /// the keys of that version and no others.
     explicit ManifestReader(std::uint32_t version) noexcept
-        : object_keys_{std::span{kObjectKeys}.first(version < kMetalVersion ? kVersion1ObjectKeys
-                                                                            : kObjectKeys.size())} {
-    }
+        : object_keys_{std::span{kObjectKeys}.first(object_key_count(version))} {}
 
     // nlohmann::json's SAX events; each returns whether to read on.
     bool null() { return scalar(Scalar{nullptr}); }
@@ -319,6 +395,11 @@ private:
         Objects,      ///< In the array of objects.
         Object,       ///< In an object, before a key or its end.
         ObjectValue,  ///< After a key of an object.
+        Gem,          ///< In an object's gem, before a key or its end.
+        GemValue,     ///< After a key of a gem.
+        GemNumbers,   ///< In a gem's size, origin or axis.
+        Proportions,  ///< In a gem's proportions, before a key or its end.
+        Proportion,   ///< After a key of a gem's proportions.
         AfterRoot,
     };
 
@@ -332,6 +413,14 @@ private:
     bool take_flag(const Scalar& value, bool& into);
     bool take_exactly(const Scalar& value, std::string_view expected);
     bool take_metal(const Scalar& value, std::optional<core::Alloy>& into);
+    bool gem_value(const Scalar& value);
+    bool gem_number(const Scalar& value);
+    bool proportion(const Scalar& value);
+    /// The gem of the object being read: never null in the states that read
+    /// one, which are entered only once it is made.
+    [[nodiscard]] ManifestGem* open_gem() noexcept;
+    /// The bits of the keys met in the object being read.
+    [[nodiscard]] unsigned& seen() noexcept;
 
     bool take_key(std::span<const std::string_view> keys, const std::string& name, Where next);
     bool complete(std::span<const std::string_view> keys);
@@ -352,10 +441,13 @@ private:
     std::span<const std::string_view> object_keys_;  // Of the file's version.
     Manifest manifest_;
     Where where_ = Where::BeforeRoot;
-    std::size_t key_ = 0;       // The index of the key whose value comes next.
-    unsigned root_seen_ = 0;    // One bit per key of kRootKeys met.
-    unsigned item_seen_ = 0;    // One bit per key met, of the layer or object being read.
-    std::size_t channels_ = 0;  // Channels read of the colour being read.
+    std::size_t key_ = 0;            // The index of the key whose value comes next.
+    unsigned root_seen_ = 0;         // One bit per key of kRootKeys met.
+    unsigned item_seen_ = 0;         // One bit per key met, of the layer or object being read.
+    unsigned gem_seen_ = 0;          // One bit per key met, of the gem being read.
+    unsigned proportions_seen_ = 0;  // One bit per key met, of its proportions.
+    std::size_t numbers_ = 0;        // Numbers read of the gem's array being read.
+    std::size_t channels_ = 0;       // Channels read of the colour being read.
     std::optional<std::string> error_;
 };
 
@@ -376,6 +468,16 @@ bool ManifestReader::scalar(const Scalar& value) {
             return read;
         case Where::Colour:
             return channel(value);
+        case Where::GemValue:
+            read = gem_value(value);
+            where_ = Where::Gem;
+            return read;
+        case Where::GemNumbers:
+            return gem_number(value);
+        case Where::Proportion:
+            read = proportion(value);
+            where_ = Where::Proportions;
+            return read;
         default:
             return wrong();
     }
@@ -432,8 +534,117 @@ bool ManifestReader::object_value(const Scalar& value) {
             return take_index(value, object.shape);
         case ObjectKey::Metal:
             return take_metal(value, object.metal);
+        case ObjectKey::Gem:
+            // A gem is an object (`start_object`); the one scalar is null.
+            if (!std::holds_alternative<std::nullptr_t>(value)) {
+                return wrong();
+            }
+            object.gem.reset();
+            return true;
     }
     return wrong();
+}
+
+ManifestGem* ManifestReader::open_gem() noexcept {
+    std::optional<ManifestGem>& gem = manifest_.objects.back().gem;
+    return gem.has_value() ? gem.operator->() : nullptr;
+}
+
+bool ManifestReader::gem_value(const Scalar& value) {
+    ManifestGem* const open = open_gem();
+    if (open == nullptr) {
+        return wrong();
+    }
+    ManifestGem& gem = *open;
+    const auto* text = std::get_if<std::string>(&value);
+    switch (static_cast<GemKey>(key_)) {
+        case GemKey::Cut: {
+            if (text == nullptr) {
+                return wrong();
+            }
+            // The key exactly as the writer writes it, as for an alloy.
+            const auto cut = core::parse_cut(*text);
+            if (!cut || core::facts(*cut).key != *text) {
+                return refuse(std::format("the manifest's {} is no cut this version knows: {}",
+                                          place(), shown(*text)));
+            }
+            gem.cut = *cut;
+            return true;
+        }
+        case GemKey::Material: {
+            if (text == nullptr) {
+                return wrong();
+            }
+            const auto material = core::parse_gem_material(*text);
+            if (!material || core::facts(*material).key != *text) {
+                return refuse(
+                    std::format("the manifest's {} is no gem material this version knows: {}",
+                                place(), shown(*text)));
+            }
+            gem.material = *material;
+            return true;
+        }
+        case GemKey::Size:
+        case GemKey::Origin:
+        case GemKey::Z:
+        case GemKey::X:
+        case GemKey::Proportions:
+            return wrong();  // Arrays and an object, not scalars.
+    }
+    return wrong();
+}
+
+bool ManifestReader::gem_number(const Scalar& value) {
+    ManifestGem* const open = open_gem();
+    const std::optional<double> number = number_of(value);
+    if (open == nullptr || !number) {
+        return wrong();
+    }
+    ManifestGem& gem = *open;
+    switch (static_cast<GemKey>(key_)) {
+        case GemKey::Size:
+            if (gem.size.size() == kMostSizeNumbers) {
+                return wrong();
+            }
+            gem.size.push_back(*number);
+            return true;
+        case GemKey::Origin:
+        case GemKey::Z:
+        case GemKey::X: {
+            std::array<double, 3>& into = triple_of(gem, static_cast<GemKey>(key_));
+            if (numbers_ == into.size()) {
+                return wrong();
+            }
+            into.at(numbers_) = *number;
+            ++numbers_;
+            return true;
+        }
+        default:
+            return wrong();
+    }
+}
+
+bool ManifestReader::proportion(const Scalar& value) {
+    ManifestGem* const gem = open_gem();
+    const std::optional<double> number = number_of(value);
+    if (gem == nullptr || !number) {
+        return wrong();
+    }
+    gem->proportions.at(key_) = *number;
+    return true;
+}
+
+unsigned& ManifestReader::seen() noexcept {
+    switch (where_) {
+        case Where::Root:
+            return root_seen_;
+        case Where::Gem:
+            return gem_seen_;
+        case Where::Proportions:
+            return proportions_seen_;
+        default:
+            return item_seen_;
+    }
 }
 
 bool ManifestReader::channel(const Scalar& value) {
@@ -507,7 +718,7 @@ std::string ManifestReader::shown(std::string_view name) {
 
 bool ManifestReader::take_key(std::span<const std::string_view> keys, const std::string& name,
                               Where next) {
-    unsigned& seen = where_ == Where::Root ? root_seen_ : item_seen_;
+    unsigned& met = seen();
     const auto found = std::ranges::find(keys, name);
     if (found == keys.end()) {
         return refuse(
@@ -515,19 +726,19 @@ bool ManifestReader::take_key(std::span<const std::string_view> keys, const std:
     }
     const auto index = static_cast<std::size_t>(std::distance(keys.begin(), found));
     const unsigned bit = 1U << index;
-    if ((seen & bit) != 0) {
+    if ((met & bit) != 0) {
         return refuse(std::format("{} holds \"{}\" twice", owner(), *found));
     }
-    seen |= bit;
+    met |= bit;
     key_ = index;
     where_ = next;
     return true;
 }
 
 bool ManifestReader::complete(std::span<const std::string_view> keys) {
-    const unsigned seen = where_ == Where::Root ? root_seen_ : item_seen_;
+    const unsigned met = seen();
     for (std::size_t index = 0; index < keys.size(); ++index) {
-        if ((seen & (1U << index)) == 0) {
+        if ((met & (1U << index)) == 0) {
             return refuse(std::format("{} lacks \"{}\"", owner(), keys[index]));
         }
     }
@@ -559,6 +770,21 @@ bool ManifestReader::start_object(std::size_t /*size*/) {
             item_seen_ = 0;
             where_ = Where::Object;
             return true;
+        case Where::ObjectValue:
+            if (key_ != static_cast<std::size_t>(ObjectKey::Gem)) {
+                return wrong();
+            }
+            manifest_.objects.back().gem.emplace();
+            gem_seen_ = 0;
+            where_ = Where::Gem;
+            return true;
+        case Where::GemValue:
+            if (key_ != static_cast<std::size_t>(GemKey::Proportions)) {
+                return wrong();
+            }
+            proportions_seen_ = 0;
+            where_ = Where::Proportions;
+            return true;
         default:
             return wrong();
     }
@@ -572,6 +798,10 @@ bool ManifestReader::key(const std::string& name) {
             return take_key(kLayerKeys, name, Where::LayerValue);
         case Where::Object:
             return take_key(object_keys_, name, Where::ObjectValue);
+        case Where::Gem:
+            return take_key(kGemKeys, name, Where::GemValue);
+        case Where::Proportions:
+            return take_key(kProportionKeys, name, Where::Proportion);
         default:
             return wrong();
     }
@@ -597,6 +827,18 @@ bool ManifestReader::end_object() {
             }
             where_ = Where::Objects;
             return true;
+        case Where::Gem:
+            if (!complete(kGemKeys)) {
+                return false;
+            }
+            where_ = Where::Object;
+            return true;
+        case Where::Proportions:
+            if (!complete(kProportionKeys)) {
+                return false;
+            }
+            where_ = Where::Gem;
+            return true;
         default:
             return wrong();
     }
@@ -616,6 +858,13 @@ bool ManifestReader::start_array(std::size_t /*size*/) {
         channels_ = 0;
         return true;
     }
+    if (where_ == Where::GemValue && key_ != static_cast<std::size_t>(GemKey::Cut) &&
+        key_ != static_cast<std::size_t>(GemKey::Material) &&
+        key_ != static_cast<std::size_t>(GemKey::Proportions)) {
+        where_ = Where::GemNumbers;
+        numbers_ = 0;
+        return true;
+    }
     return wrong();
 }
 
@@ -631,6 +880,17 @@ bool ManifestReader::end_array() {
             }
             where_ = Where::Layer;
             return true;
+        case Where::GemNumbers: {
+            // A size of one number or two; a point or an axis of three.
+            const bool size = key_ == static_cast<std::size_t>(GemKey::Size);
+            const ManifestGem* const gem = open_gem();
+            const std::size_t count = size && gem != nullptr ? gem->size.size() : numbers_;
+            if (gem == nullptr || (size ? count == 0 : count != 3)) {
+                return wrong();
+            }
+            where_ = Where::Gem;
+            return true;
+        }
         default:
             return wrong();
     }
@@ -675,6 +935,13 @@ std::string ManifestReader::place() const {
         case Where::ObjectValue:
             return std::format("objects[{}].{}", manifest_.objects.size() - 1,
                                kObjectKeys.at(key_));
+        case Where::GemValue:
+        case Where::GemNumbers:
+            return std::format("objects[{}].gem.{}", manifest_.objects.size() - 1,
+                               kGemKeys.at(key_));
+        case Where::Proportion:
+            return std::format("objects[{}].gem.proportions.{}", manifest_.objects.size() - 1,
+                               kProportionKeys.at(key_));
         default:
             return std::string{kRootKeys.at(key_)};
     }
@@ -686,6 +953,11 @@ std::string ManifestReader::owner() const {
             return std::format("the manifest's layers[{}]", manifest_.layers.size() - 1);
         case Where::Object:
             return std::format("the manifest's objects[{}]", manifest_.objects.size() - 1);
+        case Where::Gem:
+            return std::format("the manifest's objects[{}].gem", manifest_.objects.size() - 1);
+        case Where::Proportions:
+            return std::format("the manifest's objects[{}].gem.proportions",
+                               manifest_.objects.size() - 1);
         default:
             return "the manifest";
     }
@@ -702,6 +974,14 @@ bool ManifestReader::wrong() {
         case Where::ObjectValue:
             return refuse(
                 std::format("the manifest's {} must be {}", place(), kObjectKinds.at(key_)));
+        case Where::GemValue:
+        case Where::GemNumbers:
+            return refuse(std::format("the manifest's {} must be {}", place(), kGemKinds.at(key_)));
+        case Where::Proportion:
+            return refuse(std::format("the manifest's {} must be a number", place()));
+        case Where::Gem:
+        case Where::Proportions:
+            return refuse(std::format("{} must hold keys and values", owner()));
         case Where::Colour:
             return refuse(std::format("the manifest's {} must be {}", place(),
                                       kLayerKinds.at(static_cast<std::size_t>(LayerKey::Colour))));
@@ -783,6 +1063,112 @@ core::BodyRole role_of(const ManifestObject& object) {
     return core::Plain{};
 }
 
+/// Why `error` refused a gem's values, for a sentence about `objects[i].gem`.
+std::string_view gem_refusal(core::GemError error) {
+    switch (error) {
+        case core::GemError::NotFinite:
+            return "holds a value that is not finite";
+        case core::GemError::SizeOutOfRange:
+            return "has a size outside 0.5 to 30 mm";
+        case core::GemError::Ratio:
+            return "has a size its cut does not take";
+        case core::GemError::ProportionsOutOfRange:
+            return "has proportions outside the ranges its cut holds";
+        case core::GemError::NotYetSupported:
+            return "is of a cut this version cannot make yet";
+        case core::GemError::Malformed:
+            return "has a malformed size";
+    }
+    return "is refused";
+}
+
+/// The gem `stated` describes, made as `core::Gem::make` makes any; or why
+/// not, for a sentence about it.
+std::expected<core::Gem, std::string> gem_of(const ManifestGem& stated) {
+    const auto size = stated.size.size() == 1
+                          ? core::GemSize::diameter(core::Millimetres{stated.size[0]})
+                          : core::GemSize::length_width(core::Millimetres{stated.size[0]},
+                                                        core::Millimetres{stated.size[1]});
+    if (!size) {
+        return std::unexpected(std::string{gem_refusal(size.error())});
+    }
+    const auto point = [](const std::array<double, 3>& values) {
+        return core::Point3{.x = values[0], .y = values[1], .z = values[2]};
+    };
+    const auto vector = [](const std::array<double, 3>& values) {
+        return core::Vector3{.x = values[0], .y = values[1], .z = values[2]};
+    };
+    const auto frame = core::Frame::make(point(stated.origin), vector(stated.z), vector(stated.x));
+    if (!frame) {
+        return std::unexpected(std::string{"has no frame: its z and x are not two directions"});
+    }
+    const auto& values = stated.proportions;
+    const auto proportions =
+        core::Proportions::make(core::ProportionValues{.table = values[0],
+                                                       .crown_angle = core::Degrees{values[1]},
+                                                       .pavilion_angle = core::Degrees{values[2]},
+                                                       .girdle = values[3],
+                                                       .star = values[4],
+                                                       .lower_half = values[5],
+                                                       .culet = values[6]});
+    if (!proportions) {
+        return std::unexpected(std::string{gem_refusal(proportions.error())});
+    }
+    auto gem = core::Gem::make(stated.cut, *size, stated.material, *frame, *proportions);
+    if (!gem) {
+        return std::unexpected(std::string{gem_refusal(gem.error())});
+    }
+    return *std::move(gem);
+}
+
+/// The edit that adds `object`, which states a gem, with `shape` as its
+/// solid, once the gem is made again from what the file states and `shape`
+/// is found to be its solid (`is_solid_of`: the corners of its facets and
+/// their volume): a file whose solid and gem disagree, edited by hand or by
+/// another program, cannot carry a false carat or a gem away from its
+/// stone. The solid is the file's, not made again (ADR022).
+std::expected<Edit, std::string> gem_edit(const ManifestObject& object, const ManifestGem& stated,
+                                          core::LayerId layer, const Shape& shape,
+                                          core::Millimetres deflection) {
+    if (object.metal) {
+        return std::unexpected(std::string{" is both metal and a gem"});
+    }
+    auto gem = gem_of(stated);
+    if (!gem) {
+        return std::unexpected(std::format("'s gem {}", gem.error()));
+    }
+    if (const auto fits = is_solid_of(shape, *gem); !fits || !*fits) {
+        return std::unexpected(std::string{"'s shape is not the solid of its gem"});
+    }
+    auto drawn = display(shape, deflection);
+    if (!drawn) {
+        return std::unexpected(std::format(" cannot be drawn: {}", drawn.error().message));
+    }
+    return detail::EditAccess::add(edits::AddObject{.name = object.name,
+                                                    .layer = layer,
+                                                    .shape = shape,
+                                                    .mesh = std::move(drawn->mesh),
+                                                    .edges = std::move(drawn->edges),
+                                                    .snaps = std::move(drawn->snaps),
+                                                    .role = *std::move(gem),
+                                                    .id = std::nullopt});
+}
+
+/// The edit that adds `object`, with `shape` as its shape, on `layer`; or
+/// why not, for a sentence about it.
+std::expected<Edit, std::string> object_edit(const ManifestObject& object, core::LayerId layer,
+                                             const Shape& shape, core::Millimetres deflection) {
+    if (object.gem) {
+        return gem_edit(object, *object.gem, layer, shape, deflection);
+    }
+    auto edit = Edit::add_object(object.name, layer, shape, deflection, role_of(object));
+    if (!edit) {
+        return std::unexpected(
+            std::format(" cannot be drawn: {}", std::move(edit).error().message));
+    }
+    return *std::move(edit);
+}
+
 /// The document `manifest` and `shapes` describe, which `index_refusal` has
 /// passed, made by pushing edits, so that the layer table and the records
 /// check it as they check an edit in the editor. Built in an order a lock
@@ -831,12 +1217,11 @@ std::expected<Document, std::string> build(const Manifest& manifest, std::span<c
     for (std::size_t index = 0; index < manifest.objects.size(); ++index) {
         const ManifestObject& object = manifest.objects[index];
         const std::string what = std::format("objects[{}]", index);
-        auto edit = Edit::add_object(object.name, ids.at(static_cast<std::size_t>(object.layer)),
-                                     shapes[static_cast<std::size_t>(object.shape)], deflection,
-                                     role_of(object));
+        const LayerId layer = ids.at(static_cast<std::size_t>(object.layer));
+        const Shape& shape = shapes[static_cast<std::size_t>(object.shape)];
+        auto edit = object_edit(object, layer, shape, deflection);
         if (!edit) {
-            return std::unexpected(
-                std::format("{} cannot be drawn: {}", what, std::move(edit).error().message));
+            return std::unexpected(std::format("{}{}", what, edit.error()));
         }
         if (auto added = push(*std::move(edit), what); !added) {
             return std::unexpected(std::move(added).error());
@@ -889,6 +1274,40 @@ std::expected<Shape, std::string> read_shape(std::string blob) {
 
 // --- The writer --------------------------------------------------------------
 
+/// `gem` as the manifest states it: its cut's and material's keys, its
+/// size as one number or two, its frame's origin, z and x, and its
+/// proportions by name. Numbers are written as the shortest text that reads
+/// back as the same double, so a gem read back is the gem written, but for
+/// its frame: `core::Frame::make` makes the read axes unit and square
+/// again, which can move them by a few units in the last place.
+nlohmann::ordered_json gem_manifest(const core::Gem& gem) {
+    const auto triple = [](double x, double y, double z) {
+        return nlohmann::ordered_json::array({x, y, z});
+    };
+    const core::Frame& frame = gem.frame();
+    const core::ProportionValues& values = gem.proportions().values();
+    nlohmann::ordered_json written = nlohmann::ordered_json::object();
+    written["cut"] = std::string{core::facts(gem.cut()).key};
+    written["material"] = std::string{core::facts(gem.material()).key};
+    written["size"] = gem.size().is_diameter()
+                          ? nlohmann::ordered_json::array({gem.size().length().value()})
+                          : nlohmann::ordered_json::array(
+                                {gem.size().length().value(), gem.size().width().value()});
+    written["origin"] = triple(frame.origin().x, frame.origin().y, frame.origin().z);
+    written["z"] = triple(frame.z().x, frame.z().y, frame.z().z);
+    written["x"] = triple(frame.x().x, frame.x().y, frame.x().z);
+    nlohmann::ordered_json proportions = nlohmann::ordered_json::object();
+    proportions["table"] = values.table;
+    proportions["crown_angle"] = values.crown_angle.value();
+    proportions["pavilion_angle"] = values.pavilion_angle.value();
+    proportions["girdle"] = values.girdle;
+    proportions["star"] = values.star;
+    proportions["lower_half"] = values.lower_half;
+    proportions["culet"] = values.culet;
+    written["proportions"] = std::move(proportions);
+    return written;
+}
+
 /// The manifest of `document`, or why it cannot be written: what the
 /// reader would refuse.
 std::expected<std::string, std::string> write_manifest(const Document& document) {
@@ -937,6 +1356,11 @@ std::expected<std::string, std::string> write_manifest(const Document& document)
             written["metal"] = std::string{core::facts(metal->alloy).key};
         } else {
             written["metal"] = nullptr;
+        }
+        if (const auto* gem = std::get_if<core::Gem>(&object.role)) {
+            written["gem"] = gem_manifest(*gem);
+        } else {
+            written["gem"] = nullptr;
         }
         written_objects.push_back(std::move(written));
     }
