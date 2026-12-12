@@ -7,6 +7,7 @@ add_library(lilivy_core STATIC
     src/colour.cpp
     src/command_line.cpp
     src/frame.cpp
+    src/gem.cpp
     src/gem_material.cpp
     src/gumball.cpp
     src/layer.cpp

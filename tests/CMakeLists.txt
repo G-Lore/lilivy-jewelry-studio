@@ -18,6 +18,7 @@ add_executable(lilivy_core_tests
     core/command_line_test.cpp
     core/frame_test.cpp
     core/gem_material_test.cpp
+    core/gem_test.cpp
     core/gumball_test.cpp
     core/layer_test.cpp
     core/mesh_test.cpp
