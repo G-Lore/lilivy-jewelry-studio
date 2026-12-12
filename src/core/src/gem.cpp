@@ -208,6 +208,34 @@ Millimetres Gem::girdle_thickness() const noexcept {
         std::max(proportions_.values().girdle * size_.width().value(), kMinimumGirdle)};
 }
 
+namespace {
+
+bool same(const Point3& lhs, const Point3& rhs) noexcept {
+    return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
+}
+
+bool same(const Vector3& lhs, const Vector3& rhs) noexcept {
+    return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
+}
+
+bool same(const ProportionValues& lhs, const ProportionValues& rhs) noexcept {
+    return lhs.table == rhs.table && lhs.crown_angle.value() == rhs.crown_angle.value() &&
+           lhs.pavilion_angle.value() == rhs.pavilion_angle.value() && lhs.girdle == rhs.girdle &&
+           lhs.star == rhs.star && lhs.lower_half == rhs.lower_half && lhs.culet == rhs.culet;
+}
+
+}  // namespace
+
+bool operator==(const Gem& lhs, const Gem& rhs) noexcept {
+    return lhs.cut_ == rhs.cut_ && lhs.material_ == rhs.material_ &&
+           lhs.size_.length().value() == rhs.size_.length().value() &&
+           lhs.size_.width().value() == rhs.size_.width().value() &&
+           lhs.size_.is_diameter() == rhs.size_.is_diameter() &&
+           same(lhs.frame_.origin(), rhs.frame_.origin()) && same(lhs.frame_.x(), rhs.frame_.x()) &&
+           same(lhs.frame_.y(), rhs.frame_.y()) && same(lhs.frame_.z(), rhs.frame_.z()) &&
+           same(lhs.proportions_.values(), rhs.proportions_.values());
+}
+
 std::expected<Gem, GemError> transformed(const Gem& gem, const Transform& transform) noexcept {
     const Frame& frame = gem.frame();
     const std::expected<Frame, FrameError> moved = Frame::make(

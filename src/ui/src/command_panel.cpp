@@ -220,6 +220,15 @@ bool is_undo_key(const QKeyEvent& key) {
            combination == (Qt::CTRL | Qt::SHIFT | Qt::Key_Z);
 }
 
+/// Why a command that changes a shape or a role leaves `gem` out: a gem
+/// keeps its cut's shape and stays a gem (ADR022).
+QString gem_refusal(const geometry::Object& gem) {
+    return CommandPanel::tr(
+               "'%1' is a gem, which keeps the shape of its cut and is never metal: "
+               "deselect it first")
+        .arg(QString::fromStdString(gem.name));
+}
+
 /// What the input line shows when nothing is typed and no command waits.
 QString command_placeholder() { return CommandPanel::tr("Type a command; Tab completes it"); }
 
@@ -1511,9 +1520,15 @@ void CommandPanel::replace_selection(
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
     const geometry::Object& first = selected_object(ids.front());
-    auto addition = shape.and_then([&first](const geometry::Shape& made) {
-        // The first input's role: a metal plate with a hole cut is metal.
-        return Edit::add_object(first.name, first.layer, made, kDisplayDeflection, first.role);
+    // The first input's role: a metal plate with a hole cut is metal. A gem
+    // has no body role, and its commands refuse it before they get here.
+    const std::optional<core::BodyRole> role = core::body_role(first.role);
+    if (!role) {
+        report(gem_refusal(first));
+        return;
+    }
+    auto addition = shape.and_then([&first, &role](const geometry::Shape& made) {
+        return Edit::add_object(first.name, first.layer, made, kDisplayDeflection, *role);
     });
     if (!addition) {
         report(QString::fromStdString(addition.error().message));

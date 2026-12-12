@@ -45,6 +45,9 @@ QString describe_one(geometry::ModelError error) {
             return DocumentController::tr("That object no longer exists.");
         case geometry::ModelError::LayerLocked:
             return DocumentController::tr("The layer is locked.");
+        case geometry::ModelError::GemShape:
+            return DocumentController::tr(
+                "A gem keeps the shape of its cut and stays a gem: it can only be placed.");
     }
     return {};
 }

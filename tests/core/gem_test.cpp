@@ -11,9 +11,11 @@
 #include <string_view>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 
@@ -298,6 +300,29 @@ TEST(Transformed, AScaleOutOfRangeIsRefused) {
               GemError::SizeOutOfRange);
     EXPECT_EQ(transformed(gem, made(Transform::scale(centre, 0.05))).error(),
               GemError::SizeOutOfRange);
+}
+
+// --- Gem identity and roles -------------------------------------------------
+
+TEST(Gem, ACopyIsTheSameGemAndAMovedOneIsNot) {
+    const Gem gem = round_diamond(6.5);
+    const Gem copy = gem;
+    EXPECT_TRUE(copy == gem);
+    const auto moved =
+        transformed(gem, made(Transform::translation(Vector3{.x = 0.0, .y = 0.0, .z = 1e-9})));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_FALSE(*moved == gem);
+    const Gem ruby =
+        Gem::make(Cut::RoundBrilliant, diameter(6.5), GemMaterial::Ruby, Frame::world()).value();
+    EXPECT_FALSE(ruby == gem);
+    EXPECT_FALSE(round_diamond(6.6) == gem);
+}
+
+TEST(BodyRole, EveryRoleButAGemIsABodyRole) {
+    EXPECT_EQ(body_role(Plain{}), BodyRole{Plain{}});
+    EXPECT_EQ(body_role(Metal{.alloy = Alloy::Platinum950}),
+              BodyRole{Metal{.alloy = Alloy::Platinum950}});
+    EXPECT_FALSE(body_role(round_diamond(6.5)).has_value());
 }
 
 }  // namespace

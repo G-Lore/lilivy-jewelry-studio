@@ -11,6 +11,7 @@
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/role.hpp"
@@ -44,12 +45,15 @@ struct AddObject {
     core::Mesh mesh;
     core::Wireframe edges;
     std::vector<core::SnapCandidate> snaps;
-    core::BodyRole role;
+    core::ObjectRole role;       // A body role, or a gem from `Edit::add_gem`.
     std::optional<ObjectId> id;  // Minted at the first apply, kept for a redo.
 };
 
 /// Swaps its shape, mesh, edges and snaps with the object's at each apply and
-/// revert, so it holds whichever the object does not.
+/// revert, so it holds whichever the object does not. With a role, it swaps
+/// that too: the role that holds a place (a gem's), placed with the shape.
+/// Without one it keeps the object's role, and refuses a gem, whose shape is
+/// its cut's (`ModelError::GemShape`).
 struct ReplaceShape {
     ObjectId id;
     Shape shape;
@@ -58,10 +62,13 @@ struct ReplaceShape {
     std::vector<core::SnapCandidate> snaps;
     std::optional<std::uint32_t> revision;  // Minted at the first apply, kept for a redo.
     std::uint32_t previous = 0;
+    std::optional<core::ObjectRole> role;
 };
 
 /// Swaps its role with the object's at each apply and revert, as
-/// `ReplaceShape` swaps geometry, so it holds whichever the object does not.
+/// `ReplaceShape` swaps geometry, so it holds whichever the object does not. It
+/// refuses a gem, either way (`ModelError::GemShape`): a gem is a stone, never
+/// metal or plain.
 struct SetRole {
     ObjectId id;
     core::ObjectRole role;
@@ -137,6 +144,9 @@ struct SetCurrentLayer {
 /// both). Rules the records keep, beyond the layer table's own:
 /// - an object cannot be added to, removed from, moved onto or off, or
 ///   given a new shape or role on a locked layer (`ModelError::LayerLocked`);
+/// - a gem keeps the shape of its cut and its role: it can be placed
+///   (`transform_object`), but not given another shape or made metal or
+///   plain (`ModelError::GemShape`, ADR022);
 /// - a layer that holds objects cannot be removed (`LayerError::InUse`).
 class Edit final {
 public:
@@ -147,23 +157,38 @@ public:
     [[nodiscard]] static std::expected<Edit, GeometryError> add_object(
         std::string name, core::LayerId layer, const Shape& shape, core::Millimetres deflection,
         core::BodyRole role = core::Plain{});
+    /// Adds `gem` to `layer`: its solid (`make_gem`), meshed for display now
+    /// as `add_object` meshes a shape, with the gem as its role. The one way
+    /// a gem enters a model (ADR022): the shape is made here from the gem,
+    /// so no caller can pair a gem with another shape.
+    [[nodiscard]] static std::expected<Edit, GeometryError> add_gem(std::string name,
+                                                                    core::LayerId layer,
+                                                                    const core::Gem& gem,
+                                                                    core::Millimetres deflection);
     /// Gives object `id` `shape` in place of its own, meshed for display now
     /// as `add_object` meshes it, so that a failure of the kernel is reported
     /// before the edit exists. The object keeps its id, name, layer and place
     /// among the objects, and takes a new revision (`Object`); undo gives
     /// back its shape, mesh, edges and revision. Rejected on a locked layer.
-    /// The object keeps its role.
+    /// The object keeps its role. Rejected on a gem (`ModelError::GemShape`):
+    /// a gem's shape is its cut's, and no other.
     [[nodiscard]] static std::expected<Edit, GeometryError> replace_shape(
         ObjectId id, const Shape& shape, core::Millimetres deflection);
     /// `object` placed by `placement`: its shape (`geometry::transform`,
     /// meshed for display now as `replace_shape` meshes it) and its role
     /// together, so that no caller can move a shape and leave behind what
     /// its role says of its place. A plain or a metal role says nothing of
-    /// a place, and stays as it is. Rejected as `replace_shape` is.
+    /// a place, and stays as it is; a gem is placed too (`core::transformed`),
+    /// its frame moved and turned and its size scaled, and its solid made
+    /// again from the placed gem (`make_gem`) rather than moved, so that it
+    /// stays the solid of its gem (`is_solid_of`) at any scale. A scale
+    /// that would take the gem out of 0.5 to 30 mm is refused here, as
+    /// `InvalidArgument`. Rejected as `replace_shape` is, but for the gem.
     [[nodiscard]] static std::expected<Edit, GeometryError> transform_object(
         const Object& object, const core::Transform& placement, core::Millimetres deflection);
     /// Makes object `id` metal of `alloy`, or plain if `alloy` is none. Not
-    /// geometry: its revision stays (`Object`). Rejected on a locked layer.
+    /// geometry: its revision stays (`Object`). Rejected on a locked layer,
+    /// and on a gem (`ModelError::GemShape`).
     [[nodiscard]] static Edit set_metal(ObjectId id, std::optional<core::Alloy> alloy);
     [[nodiscard]] static Edit remove_object(ObjectId id);
     [[nodiscard]] static Edit move_to_layer(ObjectId id, core::LayerId layer);
