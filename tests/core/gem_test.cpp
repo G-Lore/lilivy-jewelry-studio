@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <expected>
 #include <limits>
 #include <optional>
@@ -105,6 +106,44 @@ TEST(ParseGemSize, RefusesWhatIsNotASize) {
                                         "inf", "nan", "7*5", "7xx5", "1e1", "7e0x5", "6.5E0"}) {
         SCOPED_TRACE(std::string{text});
         EXPECT_EQ(parse_gem_size(text).error(), GemError::Malformed);
+    }
+}
+
+// --- Cuts --------------------------------------------------------------------
+
+TEST(Cut, EveryCutIsFoundByItsKeyInEitherCase) {
+    for (const CutFacts& row : kCuts) {
+        SCOPED_TRACE(std::string{row.key});
+        EXPECT_EQ(facts(row.cut).key, row.key);
+        EXPECT_EQ(parse_cut(row.key), row.cut);
+        std::string upper{row.key};
+        std::ranges::transform(upper, upper.begin(), [](char letter) {
+            return letter >= 'a' && letter <= 'z' ? static_cast<char>(letter - 'a' + 'A') : letter;
+        });
+        EXPECT_EQ(parse_cut(upper), row.cut);
+    }
+    EXPECT_EQ(parse_cut("Round"), Cut::RoundBrilliant);
+}
+
+TEST(Cut, KeysAreDistinctLowerCaseWords) {
+    for (const CutFacts& row : kCuts) {
+        SCOPED_TRACE(std::string{row.key});
+        EXPECT_FALSE(row.key.empty());
+        for (const char letter : row.key) {
+            EXPECT_TRUE((letter >= 'a' && letter <= 'z') || letter == '-');
+        }
+        for (const CutFacts& other : kCuts) {
+            if (other.cut != row.cut) {
+                EXPECT_NE(other.key, row.key);
+            }
+        }
+    }
+}
+
+TEST(Cut, AnUnknownKeyIsNoCut) {
+    for (const std::string_view key : {"", "rond", "round ", " round", "round-brilliant", "r"}) {
+        SCOPED_TRACE(std::string{key});
+        EXPECT_FALSE(parse_cut(key).has_value());
     }
 }
 

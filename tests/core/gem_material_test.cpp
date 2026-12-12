@@ -79,5 +79,21 @@ TEST(GemMaterial, KeysAreDistinctLowerCaseWords) {
     }
 }
 
+TEST(GemMaterial, EveryMaterialIsFoundByItsKeyInEitherCase) {
+    for (const GemMaterialFacts& row : kGemMaterials) {
+        SCOPED_TRACE(std::string{row.key});
+        EXPECT_EQ(parse_gem_material(row.key), row.material);
+    }
+    EXPECT_EQ(parse_gem_material("Cubic-Zirconia"), GemMaterial::CubicZirconia);
+    EXPECT_EQ(parse_gem_material("DIAMOND"), GemMaterial::Diamond);
+}
+
+TEST(GemMaterial, AnUnknownKeyIsNoMaterial) {
+    for (const std::string_view key : {"", "diamonds", "cubic zirconia", "glass", "diamond "}) {
+        SCOPED_TRACE(std::string{key});
+        EXPECT_FALSE(parse_gem_material(key).has_value());
+    }
+}
+
 }  // namespace
 }  // namespace lilivy::core
