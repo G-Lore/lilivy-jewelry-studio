@@ -29,10 +29,14 @@
 #include <span>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
@@ -795,6 +799,46 @@ private Q_SLOTS:
         type_line(panel, u"union"_s);
         QCOMPARE(objects().size(), 1U);
         QVERIFY(objects().front().role == core::ObjectRole{core::Plain{}});
+    }
+
+    // A gem keeps the shape of its cut and is never metal (ADR022): every
+    // command that would change a shape or a role refuses a selection that
+    // holds one, naming it, before it computes anything.
+    void shape_and_role_commands_refuse_a_gem() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto gem = core::Gem::make(core::Cut::RoundBrilliant,
+                                         core::GemSize::diameter(core::Millimetres{6.5}).value(),
+                                         core::GemMaterial::Diamond, core::Frame::world());
+        QVERIFY(gem.has_value());
+        auto added =
+            geometry::Edit::add_gem("Round 6.50 mm Diamond", core::LayerTable::kDefaultLayer, *gem,
+                                    core::Millimetres{0.05});
+        QVERIFY(added.has_value());
+        QVERIFY(document.push(*std::move(added)));
+        type_line(panel, u"box 2 2 2"_s);
+        const auto model = [&document] { return document.document().model().objects(); };
+        const geometry::ObjectId stone = model().front().id;
+        const geometry::ObjectId box = model().back().id;
+        const QString refused =
+            u"'Round 6.50 mm Diamond' is a gem, which keeps the shape of its cut and is never "
+            "metal: deselect it first"_s;
+
+        for (const QString& line : {u"union"_s, u"difference"_s, u"intersection"_s}) {
+            document.set_selection(std::array{box, stone});
+            type_line(panel, line);
+            QCOMPARE(log_of(panel).last(), refused);
+        }
+        document.set_selection(std::array{stone});
+        for (const QString& line : {u"fillet 0.1"_s, u"chamfer 0.1"_s, u"metal 18k-yellow"_s}) {
+            type_line(panel, line);
+            QCOMPARE(log_of(panel).last(), refused);
+            QVERIFY(!panel.waiting());
+        }
+        QCOMPARE(model().size(), 2U);
+        QVERIFY(std::holds_alternative<core::Gem>(model().front().role));
+        QCOMPARE(model().front().revision, 0U);
     }
 
     // Placing a metal object moves its shape and keeps its alloy.
