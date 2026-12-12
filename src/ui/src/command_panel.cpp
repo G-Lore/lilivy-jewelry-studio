@@ -1106,6 +1106,9 @@ void CommandPanel::run_loft(const ParsedCommand& /*command*/) {
 }
 
 void CommandPanel::run_union(const ParsedCommand& /*command*/) {
+    if (refuses_a_gem()) {
+        return;
+    }
     const auto solids = selected_shapes(2, kAny, tr("Select two solids or more to unite"));
     if (!solids) {
         return;
@@ -1115,6 +1118,9 @@ void CommandPanel::run_union(const ParsedCommand& /*command*/) {
 }
 
 void CommandPanel::run_difference(const ParsedCommand& /*command*/) {
+    if (refuses_a_gem()) {
+        return;
+    }
     const auto picked =
         selected_shapes(2, kAny, tr("Select the target, then one tool or more, in that order"));
     if (!picked) {
@@ -1128,6 +1134,9 @@ void CommandPanel::run_difference(const ParsedCommand& /*command*/) {
 }
 
 void CommandPanel::run_intersection(const ParsedCommand& /*command*/) {
+    if (refuses_a_gem()) {
+        return;
+    }
     const auto solids = selected_shapes(2, 2, tr("Select the two solids to intersect"));
     if (!solids) {
         return;
@@ -1148,6 +1157,9 @@ void CommandPanel::run_metal(const ParsedCommand& command) {
     const auto ids = document_->selection().ids();
     if (ids.empty()) {
         report(tr("Nothing is selected"));
+        return;
+    }
+    if (refuses_a_gem()) {
         return;
     }
     const std::string name = text_at(command, 0);
@@ -1278,6 +1290,9 @@ void CommandPanel::start_edge_prompt(EdgeOperation operation, const ParsedComman
         rounds ? tr("Select one solid to fillet") : tr("Select one solid to chamfer");
     const auto selected = selected_shapes(1, 1, wanted);
     if (!selected) {
+        return;
+    }
+    if (refuses_a_gem()) {
         return;
     }
     // As for the size: a curve or a surface could never be rounded.
@@ -1494,6 +1509,18 @@ const geometry::Object& CommandPanel::selected_object(geometry::ObjectId id) con
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
     return object->get();
+}
+
+bool CommandPanel::refuses_a_gem() {
+    const auto ids = document_->selection().ids();
+    const auto gem = std::ranges::find_if(ids, [this](geometry::ObjectId id) {
+        return std::holds_alternative<core::Gem>(selected_object(id).role);
+    });
+    if (gem == ids.end()) {
+        return false;
+    }
+    report(gem_refusal(selected_object(*gem)));
+    return true;
 }
 
 std::optional<std::vector<geometry::Shape>> CommandPanel::selected_shapes(std::size_t least,

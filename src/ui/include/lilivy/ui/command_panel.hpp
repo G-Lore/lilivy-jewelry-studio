@@ -349,6 +349,10 @@ private:
     /// only objects of the model.
     [[nodiscard]] const geometry::Object& selected_object(geometry::ObjectId id) const;
 
+    /// Whether the selection holds a gem, which a command that would change a
+    /// shape or a role leaves alone (ADR022); if so, logs the first by name.
+    [[nodiscard]] bool refuses_a_gem();
+
     /// The shapes of the selected objects, in pick order, if from `least`
     /// to `most` are selected; else logs `wanted` with the count selected,
     /// and returns none.
