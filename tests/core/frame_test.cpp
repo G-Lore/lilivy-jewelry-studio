@@ -6,8 +6,10 @@
 #include <cmath>
 #include <expected>
 #include <limits>
+#include <numbers>
 
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
 namespace {
@@ -150,6 +152,77 @@ TEST(Frame, SubnormalVectorsGiveFiniteUnitAxes) {
                                      Vector3{.x = 0.0, .y = 0.0, .z = 1e-315});
     ASSERT_TRUE(oblique.has_value());
     expect_orthonormal(*oblique);
+}
+
+// On a surface: z is the normal, the origin sinks `depth` along it, and x
+// is the hint across the normal; with no turn, as `make` gives them.
+TEST(FrameOnSurface, TableAlongTheNormalAndTheGirdleDepthBelow) {
+    const Point3 point{.x = 1.0, .y = 2.0, .z = 3.0};
+    const Vector3 normal{.x = 0.0, .y = 3.0, .z = 4.0};
+    const Vector3 hint{.x = 1.0, .y = 0.0, .z = 0.0};
+    const auto frame = Frame::on_surface(point, normal, Millimetres{0.5}, hint, Degrees{0.0});
+    ASSERT_TRUE(frame.has_value());
+    expect_orthonormal(*frame);
+    expect_vector(frame->z(), 0.0, 0.6, 0.8);
+    expect_vector(frame->x(), 1.0, 0.0, 0.0);
+    EXPECT_NEAR(frame->origin().x, 1.0, kTolerance);
+    EXPECT_NEAR(frame->origin().y, 2.0 - 0.3, kTolerance);
+    EXPECT_NEAR(frame->origin().z, 3.0 - 0.4, kTolerance);
+
+    // A depth of 0 leaves the girdle on the surface; a negative one lifts it.
+    const auto level = Frame::on_surface(point, normal, Millimetres{0.0}, hint, Degrees{0.0});
+    ASSERT_TRUE(level.has_value());
+    EXPECT_NEAR(level->origin().y, 2.0, kTolerance);
+    const auto raised = Frame::on_surface(point, normal, Millimetres{-1.0}, hint, Degrees{0.0});
+    ASSERT_TRUE(raised.has_value());
+    EXPECT_NEAR(raised->origin().z, 3.8, kTolerance);
+}
+
+// The angle turns x about z, counter-clockwise seen from above the table.
+TEST(FrameOnSurface, TheAngleTurnsTheGirdleAboutTheNormal) {
+    const Vector3 up{.x = 0.0, .y = 0.0, .z = 1.0};
+    const Vector3 hint{.x = 1.0, .y = 0.0, .z = 0.0};
+    const auto quarter = Frame::on_surface(kOrigin, up, Millimetres{0.0}, hint, Degrees{90.0});
+    ASSERT_TRUE(quarter.has_value());
+    expect_orthonormal(*quarter);
+    expect_vector(quarter->x(), 0.0, 1.0, 0.0);
+    expect_vector(quarter->y(), -1.0, 0.0, 0.0);
+    expect_vector(quarter->z(), 0.0, 0.0, 1.0);
+
+    const auto eighth = Frame::on_surface(kOrigin, up, Millimetres{0.0}, hint, Degrees{45.0});
+    ASSERT_TRUE(eighth.has_value());
+    expect_vector(eighth->x(), std::sqrt(0.5), std::sqrt(0.5), 0.0);
+
+    // On a slanted surface the turn is still about its normal.
+    const Vector3 slant{.x = 1.0, .y = 0.0, .z = 1.0};
+    const auto turned = Frame::on_surface(kOrigin, slant, Millimetres{0.0},
+                                          Vector3{.x = 0.0, .y = 1.0, .z = 0.0}, Degrees{30.0});
+    ASSERT_TRUE(turned.has_value());
+    expect_orthonormal(*turned);
+    EXPECT_NEAR(dot(turned->x(), turned->z()), 0.0, kTolerance);
+    EXPECT_NEAR(dot(turned->x(), Vector3{.x = 0.0, .y = 1.0, .z = 0.0}),
+                std::cos(std::numbers::pi / 6.0), kTolerance);
+}
+
+TEST(FrameOnSurface, RefusesWhatMakeRefusesAndAnInfiniteDepthOrAngle) {
+    const Vector3 up{.x = 0.0, .y = 0.0, .z = 1.0};
+    const Vector3 hint{.x = 1.0, .y = 0.0, .z = 0.0};
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(Frame::on_surface(kOrigin, up, Millimetres{inf}, hint, Degrees{0.0}).error(),
+              FrameError::NotFinite);
+    EXPECT_EQ(Frame::on_surface(kOrigin, up, Millimetres{0.0}, hint, Degrees{nan}).error(),
+              FrameError::NotFinite);
+    EXPECT_EQ(Frame::on_surface(kOrigin, Vector3{.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{0.0},
+                                hint, Degrees{0.0})
+                  .error(),
+              FrameError::NoNormal);
+    EXPECT_EQ(Frame::on_surface(kOrigin, up, Millimetres{0.0}, up, Degrees{0.0}).error(),
+              FrameError::HintAlongNormal);
+    // A depth that carries the origin past the largest double.
+    const Point3 far{.x = 0.0, .y = 0.0, .z = -1e308};
+    EXPECT_EQ(Frame::on_surface(far, up, Millimetres{1e308}, hint, Degrees{0.0}).error(),
+              FrameError::NotFinite);
 }
 
 }  // namespace
