@@ -963,8 +963,23 @@ std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedComm
             }
             case core::GemError::Ratio:
                 report_error(command.arguments.at(1).column,
-                             tr("The %1 cut has one diameter: type one number, such as 6.5")
-                                 .arg(cut_title(*cut).toLower()));
+                             *cut == core::Cut::RoundBrilliant
+                                 ? tr("The %1 cut has one diameter: type one number, such as 6.5")
+                                       .arg(cut_title(*cut).toLower())
+                                 : tr("The %1 cut is at most %2 times as long as it is wide")
+                                       .arg(cut_title(*cut).toLower())
+                                       .arg(core::maximum_ratio(*cut).value_or(1.0)));
+                return std::nullopt;
+            case core::GemError::SizeOutOfRange:
+                // A fancy cut given one size: the width its ratio gives is
+                // too small.
+                report_error(command.arguments.at(1).column,
+                             tr("The %1 cut is %2 times as long as it is wide, and no gem is "
+                                "under %3 mm across: type a longer length, or a length and a "
+                                "width")
+                                 .arg(cut_title(*cut).toLower())
+                                 .arg(core::standard_ratio(*cut).value_or(1.0))
+                                 .arg(core::GemSize::kMinimum));
                 return std::nullopt;
             default:
                 report(tr("No gem of that cut and size can be made"));
