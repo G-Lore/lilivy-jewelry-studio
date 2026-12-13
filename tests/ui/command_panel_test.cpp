@@ -916,6 +916,36 @@ private Q_SLOTS:
         QCOMPARE(model().size(), 2U);
     }
 
+    // A fancy cut takes a length and a width, or one size as its length and
+    // the width its standard ratio gives; the name says both.
+    void gem_adds_a_fancy_cut() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto last_gem = [&document] {
+            return std::get<core::Gem>(document.document().model().objects().back().role);
+        };
+
+        type_line(panel, u"gem oval 7x5"_s);
+        type_line(panel, u"0,0,0"_s);
+        type_line(panel, QString{});
+        QCOMPARE(document.document().model().objects().back().name,
+                 std::string{"Oval 7.00 x 5.00 mm Diamond"});
+        QCOMPARE(last_gem().cut(), core::Cut::Oval);
+
+        type_line(panel, u"gem heart 6 ruby"_s);
+        type_line(panel, u"0,0,0"_s);
+        type_line(panel, QString{});
+        QCOMPARE(document.document().model().objects().back().name,
+                 std::string{"Heart 6.00 x 6.00 mm Ruby"});
+
+        type_line(panel, u"gem marquise 8"_s);
+        type_line(panel, u"0,0,0"_s);
+        type_line(panel, QString{});
+        QCOMPARE(last_gem().size().width().value(), 4.0);
+        QCOMPARE(document.document().model().objects().size(), 3U);
+    }
+
     // A refused `gem` says why under the word it refuses, adds nothing and
     // asks for no point.
     void gem_refuses_what_it_cannot_make() {
@@ -937,6 +967,10 @@ private Q_SLOTS:
         refused(u"gem round big"_s, 10, u"Type the size in millimetres"_s);
         refused(u"gem round 40"_s, 10, u"A gem is 0.5 to 30 mm across"_s);
         refused(u"gem round 7x5"_s, 10, u"The round cut has one diameter"_s);
+        refused(u"gem pear 10x5"_s, 9,
+                u"The pear cut is at most 1.8 times as long as it is wide"_s);
+        refused(u"gem marquise 0.9"_s, 13,
+                u"The marquise cut is 2 times as long as it is wide, and no gem is under 0.5 mm"_s);
         refused(u"gem round 1.5 opal"_s, 14,
                 u"No gem material is named 'opal'; type one of diamond, moissanite"_s);
         QVERIFY(document.document().model().objects().empty());

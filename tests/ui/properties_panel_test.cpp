@@ -318,6 +318,26 @@ private Q_SLOTS:
         document.select_none();
         QVERIFY(!shown(panel, u"properties_carat"_s));
     }
+
+    // A fancy cut is named, with its length and width.
+    void an_oval_shows_its_cut_and_its_length_and_width() {
+        DocumentController document;
+        const PropertiesPanel panel(document);
+        const auto gem =
+            core::Gem::make(core::Cut::Oval,
+                            core::GemSize::length_width(Millimetres{7.0}, Millimetres{5.0}).value(),
+                            core::GemMaterial::Diamond, core::Frame::world());
+        QVERIFY(gem.has_value());
+        auto added =
+            geometry::Edit::add_gem("Oval", LayerTable::kDefaultLayer, *gem, kDisplayDeflection);
+        QVERIFY(added.has_value());
+        QVERIFY(document.push(*std::move(added)));
+        document.select_all();
+        const QLocale locale;
+        QCOMPARE(text_of(panel, u"properties_cut"_s), u"Oval"_s);
+        QCOMPARE(text_of(panel, u"properties_stone"_s),
+                 u"%1 × %2 mm"_s.arg(locale.toString(7.0, 'f', 3), locale.toString(5.0, 'f', 3)));
+    }
 };
 
 }  // namespace

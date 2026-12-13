@@ -93,9 +93,11 @@ namespace lilivy::ui {
 /// a solid has a casting weight (`PropertiesPanel`).
 ///
 /// `gem <cut> <size> [<material>] [<depth>] [<angle>]` places gems of the
-/// library (`Edit::add_gem`): a cut by its key (`round`, `core::kCuts`;
-/// only round can be made yet), a size in millimetres (`6.5`, or `7x5` for
-/// the cuts that take a length and a width, `core::parse_gem_size`), and a
+/// library (`Edit::add_gem`): a cut by its key (`round`, `core::kCuts`; the
+/// round and the five fancy brilliants can be made yet, the cuts with a
+/// `core::standard_ratio`), a size in millimetres (`6.5`, or `7x5` for the
+/// fancy cuts, which take one number as their length and the width from
+/// their standard ratio; `core::parse_gem_size`), and a
 /// material by its key (`ruby`, `core::kGemMaterials`; diamond if none),
 /// all checked first. It then waits for points on surfaces, and places one
 /// gem at each: its table along the surface's outward normal, its girdle
