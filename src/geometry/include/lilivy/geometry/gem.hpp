@@ -17,14 +17,24 @@ namespace lilivy::geometry {
 /// there, so no tolerance decides which edges are one. The faces face out,
 /// as the polyhedron winds them. A `KernelFailure` if the kernel finds the
 /// result invalid; a gem that exists has nothing to refuse beforehand.
+///
+/// A cabochon, which has no facets, is its dome (`core::dome`): the
+/// kernel's sphere between its base and its pole, a solid of revolution
+/// with a flat base; an oval's stretched along its length by the kernel's
+/// general transform, which turns the sphere into a spline surface. That
+/// stretch is the one transform in the geometry layer that is not a
+/// similarity, and it stays inside this function.
 [[nodiscard]] std::expected<Shape, GeometryError> make_gem(const core::Gem& gem) noexcept;
 
 /// Whether `shape` is the solid of `gem`, as `make_gem` makes it: a solid
 /// whose vertices are the corners of the gem's facets, one for one, each
 /// within the modeling tolerance, and that encloses their volume to one
-/// part in a million. What a gem's solid read from a file must be
-/// (ADR022): false for a solid of another size, place or shape, and a
-/// `GeometryError` only if the kernel cannot measure `shape`.
+/// part in a million. A cabochon's must enclose its dome's volume
+/// (`core::volume`) as closely, and, brought back to the gem's frame,
+/// reach as far as its dome along each axis to a millionth of its length.
+/// What a gem's solid read from a file must be (ADR022): false for a solid
+/// of another size, place or shape, and a `GeometryError` only if the
+/// kernel cannot measure `shape`.
 [[nodiscard]] std::expected<bool, GeometryError> is_solid_of(const Shape& shape,
                                                              const core::Gem& gem) noexcept;
 
