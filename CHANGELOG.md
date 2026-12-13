@@ -146,8 +146,13 @@ Headings within a section, in this order, omitting any that are empty:
   boolean's result takes the metal of the first object picked, and moving,
   filleting or saving keeps it. Files saved now are format version 2;
   older files still open, their objects plain.
-- **Gems.** `gem round <diameter> <x,y,z> [material]` adds a round
-  brilliant of 0.5 to 30 mm at the point, table up, on a Gems layer that
+- **Gems.** `gem round <diameter> [material] [depth] [angle]` sets round
+  brilliants of 0.5 to 30 mm on the surfaces you click, one per click,
+  until Enter or Esc: each sits on the exact surface, its table facing
+  out along the surface's normal (marked by a short line under the
+  cursor), sunk by `depth` and turned by `angle` about that normal. A
+  typed point sets one table up instead. Each stone is its own undo
+  step. Gems go on a Gems layer that
   it makes if the document has none, named for its cut, size and material
   (`Round 6.50 mm Diamond`); the material is `diamond` unless named, one of
   fourteen such as `ruby`, `sapphire` or `moissanite`. The command line

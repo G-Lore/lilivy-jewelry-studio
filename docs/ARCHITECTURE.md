@@ -24,7 +24,8 @@ from a `.lilivy` file.
 - **Holds:** domain values and rules that are true independent of any shape:
   strong unit types (`Millimetres`), ring-size scales, the display mesh and
   the viewport camera (`Camera`, with its vectors and matrices), the
-  arithmetic of picking (`Ray`, `Camera::ray_at`, `pick_mesh`,
+  arithmetic of picking (`Ray`, `Camera::ray_at`, `pick_mesh`, and
+  `pick_mesh_hit` with the point and the interpolated normal of the hit,
   `screen_distance`) and of snapping (`snap.hpp`: each view's
   `ConstructionPlane`, and `find_snap`, which measures on the screen the
   snap candidates the geometry layer found in advance, and the grid's:
@@ -42,7 +43,8 @@ from a `.lilivy` file.
   modelling edit may give, which never holds a gem), gems
   (`gem_material.hpp`: each material's specific gravity, refractive index
   and dispersion, cited; `frame.hpp`: the orthonormal `Frame` a gem sits
-  in; `gem.hpp`: the twelve cuts, a size, cited standard proportions and
+  in, and `Frame::on_surface`, a gem's frame at a surface point: table
+  along the normal, girdle a depth below, turned by an angle; `gem.hpp`: the twelve cuts, a size, cited standard proportions and
   the `Gem` made of them, valid by construction; `facets.hpp`: a faceted
   gem as a `Polyhedron`, built by clipping a box with the facets' planes so
   every face is planar, its volume and carat estimate; the numbers and
@@ -89,7 +91,11 @@ from a `.lilivy` file.
   before anything is allocated, every shape checked as a STEP part is:
   ADR021; format version 3 keeps each gem beside its solid), the gem
   solid of `gem.hpp` (`make_gem`: a `core::Gem`'s facets as planar faces
-  joined by shared edges into one closed solid, with no sewing), and
+  joined by shared edges into one closed solid, with no sewing), the
+  exact point and normal of a shape near a point (`surface.hpp`:
+  `surface_frame`, the nearest face point, the normal outward on a solid
+  and toward the eye on an open surface, the face nearer the eye's side
+  on an edge), and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them, and the shape's snap candidates (its
@@ -248,7 +254,9 @@ from a `.lilivy` file.
   were made on. The result replaces the solid's shape in place
   (`Edit::replace_shape`), so the object keeps its id and stays selected.
 - **The prompt state:** the panel holds at most one waiting command, a
-  `std::variant` of the edge wait above and an argument wait. A command
+  `std::variant` of the edge wait above, an argument wait and a wait for
+  points on surfaces (all three in `command_prompts.cpp`, the commands in
+  `command_panel.cpp`). A command
   typed without all its arguments (`CommandRegistry::parse_leading`) asks
   for the rest one at a time, by name; the answer is typed
   (`core::parse_argument`) or, for a point, a click (`PickRequest` names
@@ -266,10 +274,23 @@ from a `.lilivy` file.
   on, and the status bar's `StatusToggles` switches the snaps as a whole,
   the gumball, Grid Snap and Ortho, each kept with `QSettings`; it also
   shows the point a click under the cursor would give. While a point is asked for, each `hovered` move
-  marks where a click would put it. Both waits share the same rules:
+  marks where a click would put it. The edge and argument waits share these rules:
   clicks go to the panel, the first click of a double-click is taken
   back (and the command it ran undone), Esc or any change to the document or the selection cancels, and
   nothing is pushed until the command runs.
+- **Surface picking:** the wait for points on surfaces (`gem`) answers
+  each click on an object's faces, or each typed point (normal +Z), and
+  goes on until Enter or Esc, each answer its own undo step: the wait
+  stays while its edit is pushed (`answering_`), so the change neither
+  cancels it nor brings the gumball back.
+  While the cursor moves, only the display mesh is read
+  (`core::pick_mesh_hit`, its normals interpolated): the hit is marked
+  and its normal drawn as a short overlay line, with no kernel call at
+  the cursor. The click asks the kernel once (`geometry::surface_frame`)
+  for the exact point and normal, which the mesh, within the display
+  deflection, only approximates. The views make a double-click a second
+  click while this wait lasts (`ViewportGrid::set_clicks_only`): two quick
+  clicks are two gems, and nothing is taken back or maximised.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
