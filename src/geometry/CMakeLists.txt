@@ -7,6 +7,7 @@ add_library(lilivy_geometry STATIC
     src/boolean.cpp
     src/box.cpp
     src/curves.cpp
+    src/cutter.cpp
     src/display.cpp
     src/edit.cpp
     src/fillet.cpp
