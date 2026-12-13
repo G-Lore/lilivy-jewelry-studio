@@ -15,11 +15,11 @@ namespace lilivy::ui {
 
 /// A tab of the ribbon, in the order the ribbon shows them. A tab is shown
 /// if and only if a row of `kCommands` names it (`ribbon_tabs`).
-enum class RibbonTab : std::uint8_t { Curve, Surface, Solid, Transform, View };
+enum class RibbonTab : std::uint8_t { Curve, Surface, Solid, Transform, Gems, View };
 
 /// Every tab there can be, in enum order.
-inline constexpr std::array kRibbonTabs{RibbonTab::Curve, RibbonTab::Surface, RibbonTab::Solid,
-                                        RibbonTab::Transform, RibbonTab::View};
+inline constexpr std::array kRibbonTabs{RibbonTab::Curve,     RibbonTab::Surface, RibbonTab::Solid,
+                                        RibbonTab::Transform, RibbonTab::Gems,    RibbonTab::View};
 
 /// What a command's button needs before it is enabled: nothing, something
 /// selected, something to undo or something to redo.
@@ -262,8 +262,8 @@ inline constexpr std::array kCommands{
         .group = 3,
         .quick = false,
         .needs = Needs::Selection},
-    // On Solid, not the Gems tab to come: an alloy is what a solid is cast
-    // in, and a gem can never be made metal.
+    // On Solid, not Gems: an alloy is what a solid is cast in, and a gem can
+    // never be made metal.
     CommandDescriptor{
         .name = "metal",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Metal"),
@@ -297,6 +297,15 @@ inline constexpr std::array kCommands{
                       .group = 1,
                       .quick = true,
                       .needs = Needs::Selection},
+    CommandDescriptor{.name = "gem",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Gem"),
+                      .tooltip = QT_TRANSLATE_NOOP(
+                          "lilivy::ui::CommandActions",
+                          "A gem of the cut and size typed (round 1.5), at a point, table up"),
+                      .tab = RibbonTab::Gems,
+                      .group = 1,
+                      .quick = false,
+                      .needs = Needs::Nothing},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

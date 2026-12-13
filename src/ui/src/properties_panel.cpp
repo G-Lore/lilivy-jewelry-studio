@@ -20,21 +20,27 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <numeric>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/facets.hpp"
+#include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/role.hpp"
+#include "lilivy/core/units.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/sweep.hpp"
 #include "lilivy/ui/alloy_title.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/gem_titles.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/placement.hpp"
 
@@ -53,6 +59,11 @@ constexpr int kDecimals = 3;
 /// Weights are written with this many: a hundredth of a gram, as a
 /// jeweller's scale shows.
 constexpr int kWeightDecimals = 2;
+/// Carats are written with this many: a thousandth of a carat, as a
+/// diamond's weight is quoted.
+constexpr int kCaratDecimals = 3;
+/// A fraction as a percentage.
+constexpr double kPercent = 100.0;
 
 constexpr std::array kKinds{ObjectKind::Solid, ObjectKind::ClosedCurve, ObjectKind::Curve,
                             ObjectKind::Surface};
@@ -114,6 +125,8 @@ QString number(double value) { return QLocale().toString(value, 'f', kDecimals);
 
 QString grams(double value) { return QLocale().toString(value, 'f', kWeightDecimals); }
 
+QString locale_carats(double value) { return QLocale().toString(value, 'f', kCaratDecimals); }
+
 QString count(std::size_t value) { return QLocale().toString(static_cast<qulonglong>(value)); }
 
 /// The label of a form row: right aligned in its column, in the secondary
@@ -151,6 +164,11 @@ PropertiesPanel::PropertiesPanel(DocumentController& document)
       volume_{&value_label(*this, u"properties_volume"_s)},
       metal_{&value_label(*this, u"properties_metal"_s)},
       weight_{&value_label(*this, u"properties_weight"_s)},
+      cut_{&value_label(*this, u"properties_cut"_s)},
+      stone_{&value_label(*this, u"properties_stone"_s)},
+      material_{&value_label(*this, u"properties_material"_s)},
+      proportions_{&value_label(*this, u"properties_proportions"_s)},
+      carat_{&value_label(*this, u"properties_carat"_s)},
       mesh_{&value_label(*this, u"properties_mesh"_s)},
       objects_{&value_label(*this, u"properties_objects"_s)},
       layers_{&value_label(*this, u"properties_layers"_s)},
@@ -177,6 +195,11 @@ PropertiesPanel::PropertiesPanel(DocumentController& document)
     form_->addRow(&row_label(*this, tr("Volume")), volume_);
     form_->addRow(&row_label(*this, tr("Metal")), metal_);
     form_->addRow(&row_label(*this, tr("Weight")), weight_);
+    form_->addRow(&row_label(*this, tr("Cut")), cut_);
+    form_->addRow(&row_label(*this, tr("Stone")), stone_);
+    form_->addRow(&row_label(*this, tr("Material")), material_);
+    form_->addRow(&row_label(*this, tr("Proportions")), proportions_);
+    form_->addRow(&row_label(*this, tr("Carat")), carat_);
     form_->addRow(&row_label(*this, tr("Mesh")), mesh_);
     form_->addRow(&row_label(*this, tr("Objects")), objects_);
     form_->addRow(&row_label(*this, tr("Layers")), layers_);
@@ -207,7 +230,8 @@ void PropertiesPanel::show_nothing() {
     const geometry::Document& document = document_->document();
     heading_->setText(tr("Nothing selected"));
     for (QWidget* field :
-         std::array<QWidget*, 8>{name_, kind_, layer_, size_, volume_, metal_, weight_, mesh_}) {
+         std::array<QWidget*, 13>{name_, kind_, layer_, size_, volume_, metal_, weight_, cut_,
+                                  stone_, material_, proportions_, carat_, mesh_}) {
         set_row_visible(*field, false);
     }
     for (QWidget* field : std::array<QWidget*, 4>{current_layer_, objects_, layers_, units_}) {
@@ -301,6 +325,7 @@ void PropertiesPanel::show_objects() {
     }
 
     show_metals(metals);
+    show_gems(objects);
 
     set_row_visible(*mesh_, true);
     mesh_->setText(tr("%1 triangles, %2 edges").arg(count(triangles), count(edges)));
@@ -310,7 +335,9 @@ void PropertiesPanel::count_metal(Metals& metals, const geometry::Object& object
                                   const Facts& facts) {
     const auto* metal = std::get_if<core::Metal>(&object.role);
     if (metal == nullptr) {
-        metals.any_plain = true;
+        // A gem is neither: it has rows of its own, and leaves the metal's
+        // alone.
+        metals.any_plain = metals.any_plain || std::holds_alternative<core::Plain>(object.role);
         return;
     }
     if (!metals.alloy) {
@@ -343,6 +370,47 @@ void PropertiesPanel::show_metals(const Metals& metals) {
         weight_->setText(tr("%1 g").arg(grams(metals.weight)));
         weight_->setToolTip({});
     }
+}
+
+void PropertiesPanel::show_gems(std::span<const geometry::Object* const> objects) {
+    std::vector<const core::Gem*> gems;
+    for (const geometry::Object* object : objects) {
+        if (const auto* gem = std::get_if<core::Gem>(&object->role)) {
+            gems.push_back(gem);
+        }
+    }
+    const core::Gem* only = objects.size() == 1 && gems.size() == 1 ? gems.front() : nullptr;
+    for (QWidget* field : std::array<QWidget*, 4>{cut_, stone_, material_, proportions_}) {
+        set_row_visible(*field, only != nullptr);
+    }
+    if (only != nullptr) {
+        const core::GemSize& size = only->size();
+        cut_->setText(cut_title(only->cut()));
+        stone_->setText(size.is_diameter() ? tr("%1 mm").arg(number(size.length().value()))
+                                           : tr("%1 × %2 mm")
+                                                 .arg(number(size.length().value()),
+                                                      number(size.width().value())));
+        material_->setText(gem_material_title(only->material()));
+        const core::ProportionValues& values = only->proportions().values();
+        const QLocale locale;
+        const auto percent = [&locale](double fraction) {
+            return locale.toString(fraction * kPercent, 'f', 1);
+        };
+        const auto degrees = [&locale](core::Degrees angle) {
+            return locale.toString(angle.value(), 'f', 2);
+        };
+        proportions_->setText(tr("Table %1 %, crown %2°, pavilion %3°, girdle %4 %")
+                                  .arg(percent(values.table), degrees(values.crown_angle),
+                                       degrees(values.pavilion_angle), percent(values.girdle)));
+        proportions_->setToolTip(
+            tr("Star %1 %, lower half %2 %, culet %3 %")
+                .arg(percent(values.star), percent(values.lower_half), percent(values.culet)));
+    }
+    set_row_visible(*carat_, !gems.empty());
+    const double carats = std::accumulate(
+        gems.begin(), gems.end(), 0.0,
+        [](double sum, const core::Gem* gem) { return sum + core::estimate_carat(*gem).value(); });
+    carat_->setText(tr("%1 ct").arg(locale_carats(carats)));
 }
 
 const PropertiesPanel::Facts& PropertiesPanel::facts_of(const geometry::Object& object) {

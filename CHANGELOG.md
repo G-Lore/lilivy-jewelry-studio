@@ -146,6 +146,19 @@ Headings within a section, in this order, omitting any that are empty:
   boolean's result takes the metal of the first object picked, and moving,
   filleting or saving keeps it. Files saved now are format version 2;
   older files still open, their objects plain.
+- **Gems.** `gem round <diameter> <x,y,z> [material]` adds a round
+  brilliant of 0.5 to 30 mm at the point, table up, on a Gems layer that
+  it makes if the document has none, named for its cut, size and material
+  (`Round 6.50 mm Diamond`); the material is `diamond` unless named, one of
+  fourteen such as `ruby`, `sapphire` or `moissanite`. The command line
+  gives its estimated weight in carats, and the Properties panel shows a
+  selected gem's cut, size, material, proportions and carat weight. The
+  button is on a new Gems tab of the ribbon. A gem can be moved, rotated
+  and scaled, but union, difference, intersection, fillet, chamfer and
+  `metal` refuse a selection that holds one: a stone keeps the shape of
+  its cut and is never metal. The other cuts are named but not yet made.
+  Files saved now are format version 3, which keeps each gem; older
+  files still open.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
   to move them by that vector, `scale <factor>` to scale them about their
   centre, or `rotate <angle>` to turn them about their centre, in degrees

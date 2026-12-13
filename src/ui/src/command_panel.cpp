@@ -10,6 +10,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
+#include <QLocale>
 #include <QObject>
 #include <QPlainTextEdit>
 #include <QString>
@@ -37,6 +38,10 @@
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/facets.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
@@ -61,6 +66,7 @@
 #include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/alloy_title.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/gem_titles.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/osnap.hpp"
@@ -128,6 +134,20 @@ ArgumentSpec number(std::string name) {
 /// A point a command may go without, taking its own default.
 ArgumentSpec optional_point(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Point, .optional = true};
+}
+
+/// A word, a length or an angle a command may go without, taking its own
+/// default.
+ArgumentSpec optional_text(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Text, .optional = true};
+}
+
+ArgumentSpec optional_length(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Length, .optional = true};
+}
+
+ArgumentSpec optional_angle(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Angle, .optional = true};
 }
 
 /// One point or more: the last argument of a command.
@@ -398,6 +418,10 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("fillet", {length("radius")}, &CommandPanel::run_fillet);
     add_command("chamfer", {length("distance")}, &CommandPanel::run_chamfer);
     add_command("metal", {text("alloy")}, &CommandPanel::run_metal);
+    add_command("gem",
+                {text("cut"), text("size"), point("point"), optional_text("material"),
+                 optional_length("depth"), optional_angle("angle")},
+                &CommandPanel::run_gem);
     add_command("move", {point("vector")}, &CommandPanel::run_move);
     add_command("rotate",
                 {angle("angle"), optional_point("axis point"), optional_point("axis direction")},
@@ -1201,6 +1225,98 @@ void CommandPanel::run_metal(const ParsedCommand& command) {
                              : tr("%1 objects are now %2").arg(parts.size()).arg(what);
     // One edit, one undo step; an object on a locked layer refuses all of it.
     push(Edit::group(std::move(parts)), done);
+}
+
+void CommandPanel::run_gem(const ParsedCommand& command) {
+    const auto keys_of = [](const auto& table) {
+        QStringList keys;
+        for (const auto& each : table) {
+            keys.append(
+                QString::fromUtf8(each.key.data(), static_cast<qsizetype>(each.key.size())));
+        }
+        return keys.join(u", "_s);
+    };
+    const std::string typed_cut = text_at(command, 0);
+    const std::optional<core::Cut> cut = core::parse_cut(typed_cut);
+    if (!cut) {
+        report_error(command.arguments.at(0).column,
+                     tr("No cut is named '%1'; type one of %2")
+                         .arg(QString::fromStdString(typed_cut), keys_of(core::kCuts)));
+        return;
+    }
+    const auto size = core::parse_gem_size(text_at(command, 1));
+    if (!size) {
+        report_error(command.arguments.at(1).column,
+                     size.error() == core::GemError::Malformed
+                         ? tr("Type the size in millimetres: a diameter (6.5) or a length and a "
+                              "width (7x5)")
+                         : tr("A gem is %1 to %2 mm across, its length no less than its width")
+                               .arg(core::GemSize::kMinimum)
+                               .arg(core::GemSize::kMaximum));
+        return;
+    }
+    core::GemMaterial material = core::GemMaterial::Diamond;
+    if (command.arguments.size() > 3) {
+        const std::string typed_material = text_at(command, 3);
+        const std::optional<core::GemMaterial> parsed = core::parse_gem_material(typed_material);
+        if (!parsed) {
+            report_error(
+                command.arguments.at(3).column,
+                tr("No gem material is named '%1'; type one of %2")
+                    .arg(QString::fromStdString(typed_material), keys_of(core::kGemMaterials)));
+            return;
+        }
+        material = *parsed;
+    }
+    // Table up, along world +Z, until gems sit on surfaces (ROADMAP M3, A6):
+    // the depth and the angle are taken now and used from then.
+    constexpr core::Vector3 kAcross{.x = 1.0, .y = 0.0, .z = 0.0};
+    const auto frame = core::Frame::make(point_at(command, 2), kUp, kAcross);
+    const auto gem =
+        frame
+            ? core::Gem::make(*cut, *size, material, *frame)
+            : std::expected<core::Gem, core::GemError>{std::unexpected{core::GemError::NotFinite}};
+    if (!gem) {
+        switch (gem.error()) {
+            case core::GemError::NotYetSupported:
+                report_error(command.arguments.at(0).column,
+                             tr("The %1 cut is not in the library yet; type round")
+                                 .arg(cut_title(*cut).toLower()));
+                return;
+            case core::GemError::Ratio:
+                report_error(command.arguments.at(1).column,
+                             tr("The %1 cut has one diameter: type one number, such as 6.5")
+                                 .arg(cut_title(*cut).toLower()));
+                return;
+            default:
+                report(tr("The point must be finite"));
+                return;
+        }
+    }
+
+    // On the Gems layer, made in the same step if the document has none:
+    // the id the table will give it is known before the group is applied.
+    const core::LayerTable& layers = document_->document().layers();
+    const std::optional<core::LayerId> existing = layers.id_of(kGemsLayer);
+    const core::LayerId layer = existing.value_or(layers.next_id());
+    std::vector<Edit> parts;
+    if (!existing) {
+        parts.push_back(Edit::add_layer(std::string{kGemsLayer}, kGemsLayerColour));
+    }
+    const std::string name = gem_object_name(*gem);
+    auto added = Edit::add_gem(name, layer, *gem, kDisplayDeflection);
+    if (!added) {
+        report(QString::fromStdString(added.error().message));
+        return;
+    }
+    parts.push_back(*std::move(added));
+    QString done = tr("Added %1, %2 ct")
+                       .arg(QString::fromStdString(name),
+                            QLocale().toString(core::estimate_carat(*gem).value(), 'f', 3));
+    if (command.arguments.size() > 4) {
+        done += tr("; the depth and the angle take effect once gems sit on surfaces");
+    }
+    push(parts.size() == 1 ? std::move(parts.front()) : Edit::group(std::move(parts)), done);
 }
 
 void CommandPanel::run_move(const ParsedCommand& command) {

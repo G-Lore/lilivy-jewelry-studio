@@ -88,6 +88,22 @@ namespace lilivy::ui {
 /// objects keep their shapes and revisions. Any object may take one; only
 /// a solid has a casting weight (`PropertiesPanel`).
 ///
+/// `gem <cut> <size> <point> [<material>] [<depth>] [<angle>]` adds a gem
+/// of the library (`Edit::add_gem`): a cut by its key (`round`,
+/// `core::kCuts`; only round can be made yet), a size in millimetres
+/// (`6.5`, or `7x5` for the cuts that take a length and a width,
+/// `core::parse_gem_size`), a point typed or clicked, where the girdle's
+/// centre goes, and a material by its key (`ruby`, `core::kGemMaterials`;
+/// diamond if none). Its table faces world +Z until gems sit on surfaces;
+/// a depth and an angle are taken now, and take effect then. It goes on
+/// the Gems layer (`kGemsLayer`), made in the same undo step if the
+/// document has none, named by its cut, size and material
+/// (`gem_object_name`), and the log gives its carat estimate.
+///
+/// `union`, `difference`, `intersection`, `fillet`, `chamfer` and `metal`
+/// refuse a selection that holds a gem, naming it, before they compute
+/// anything: a gem keeps the shape of its cut and is never metal (ADR022).
+///
 /// `move <vector>`, `rotate <angle> [<axis point>] [<axis direction>]` and
 /// `scale <factor>` place the selected objects, in place and as one undo
 /// step (`placement_edit`), as a gumball drag does: angles in degrees
@@ -273,6 +289,7 @@ private:
     void run_fillet(const core::ParsedCommand& command);
     void run_chamfer(const core::ParsedCommand& command);
     void run_metal(const core::ParsedCommand& command);
+    void run_gem(const core::ParsedCommand& command);
     void run_move(const core::ParsedCommand& command);
     void run_rotate(const core::ParsedCommand& command);
     void run_scale(const core::ParsedCommand& command);
