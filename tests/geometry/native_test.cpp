@@ -478,6 +478,32 @@ TEST_F(Native, RoundTripKeepsAGem) {
     expect_gem(*read);
 }
 
+// A fancy cut needs nothing version 3 lacks: an oval's length and width
+// are a size the format already keeps, and its solid is checked as any
+// gem's is.
+TEST_F(Native, RoundTripKeepsAnOval) {
+    const auto size = core::GemSize::length_width(Millimetres{7.0}, Millimetres{5.0});
+    ASSERT_TRUE(size.has_value());
+    const auto oval = core::Gem::make(core::Cut::Oval, size.value(), core::GemMaterial::Sapphire,
+                                      core::Frame::world());
+    ASSERT_TRUE(oval.has_value());
+    Document document = design();
+    push(document, Edit::add_gem("Oval 7.00 × 5.00 mm Sapphire", document.layers().layers()[1].id,
+                                 oval.value(), kDeflection));
+    const auto path = file("oval.lilivy");
+    ASSERT_TRUE(save_document(path, document).has_value());
+    const auto read = load_document(path, kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    const Object& object = read->model().objects().back();
+    const auto* gem = std::get_if<core::Gem>(&object.role);
+    ASSERT_NE(gem, nullptr);
+    EXPECT_EQ(gem->cut(), core::Cut::Oval);
+    EXPECT_FALSE(gem->size().is_diameter());
+    EXPECT_EQ(gem->size().length().value(), 7.0);
+    EXPECT_EQ(gem->size().width().value(), 5.0);
+    expect_volume(object.shape, core::volume(core::facets(oval.value())));
+}
+
 // A solid that does not enclose what its gem's facets do is refused: an
 // edited file cannot carry a false carat.
 TEST_F(Native, RefusesAGemWhoseSolidDisagrees) {
@@ -521,12 +547,13 @@ TEST_F(Native, RefusesAnUnknownCutOrGemMaterialByName) {
 TEST_F(Native, RefusesAGemTheCoreRefuses) {
     const Parts parts = split(saved_gem());
     const std::vector<std::pair<std::string, std::string>> edits{
-        {R"("cut": "oval")", "objects[0]'s gem is of a cut this version cannot make yet"},
+        {R"("cut": "emerald")", "objects[0]'s gem is of a cut this version cannot make yet"},
         {R"("metal": "18k-rose")", "objects[0] is both metal and a gem"},
     };
-    Parts oval = parts;
-    oval.manifest = replaced(oval.manifest, R"("cut": "round")", edits[0].first);
-    expect_refused(load_bytes("oval.lilivy", join(oval)), file("oval.lilivy"), edits[0].second);
+    Parts emerald = parts;
+    emerald.manifest = replaced(emerald.manifest, R"("cut": "round")", edits[0].first);
+    expect_refused(load_bytes("emerald.lilivy", join(emerald)), file("emerald.lilivy"),
+                   edits[0].second);
     Parts both = parts;
     both.manifest = replaced(both.manifest, R"("metal": null)", edits[1].first);
     expect_refused(load_bytes("both.lilivy", join(both)), file("both.lilivy"), edits[1].second);

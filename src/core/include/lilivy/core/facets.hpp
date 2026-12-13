@@ -48,7 +48,61 @@ struct Polyhedron {
     std::vector<std::vector<std::uint32_t>> faces;
 };
 
+/// A point in a gem's girdle plane, in millimetres, in the gem's own
+/// frame: `x` along its length, `y` across it, the origin at its centre.
+struct Point2 {
+    double x;
+    double y;
+};
+
+/// A closed polygon in a gem's girdle plane, counter-clockwise seen from
+/// the table's side; the last point joins the first.
+struct Outline {
+    std::vector<Point2> points;
+};
+
+/// The outline of `gem`'s girdle: the polygon its flat girdle facets make,
+/// in its own frame, `length()` long along x and `width()` wide along y.
+/// - Round brilliant: tangent to the circle of its diameter at 64 places.
+/// - Oval: an ellipse. Cushion: a superellipse of exponent 4 (the project's
+///   choice of a square with rounded corners and gently bowed sides).
+/// - Marquise: two arcs meeting at the two points.
+/// - Pear: a half circle of the width at −x, and two arcs tangent to it
+///   meeting at the point at +x.
+/// - Heart: a pear's two arcs from the point at +x, each ending on a lobe,
+///   a circle of 0.3 widths (the project's choice) at −x, the lobes meeting
+///   in the cleft on the x axis; the one outline that is not convex.
+///
+/// A fancy's girdle facets are tangent to its curves: where a bezel, a
+/// main or a hill between two of them touches the girdle; where the
+/// outline is longest and widest, so that it is exactly the gem's length
+/// and width; at both sides of every point and of the heart's cleft, which
+/// stay sharp; and wherever the curve's normal has turned by another
+/// 5.625°, unless one of those others is within half that.
+[[nodiscard]] Outline girdle_outline(const Gem& gem);
+
 /// The facets of `gem`, placed at its frame, in millimetres.
+///
+/// A fancy brilliant (oval, pear, marquise, cushion, heart) lays the
+/// round's facets around `girdle_outline`. Its bezels and mains touch the
+/// girdle along rays from a centre (the middle; the pear's and the heart's
+/// round end's), every 45° once stretched to the outline's length and
+/// width, and slope at the crown and pavilion angles square to the
+/// outline there; a main on a point faces along x, one in the heart's
+/// cleft as the lobe does. A star's tip lies on the bezels' ridge nearest
+/// the share `star` of the way from the table's edge to the girdle, lower
+/// if need be so that no star is steeper than the bezels; a lower half's
+/// tip lies on the mains' ridge as far in as on a round as wide, deeper if
+/// need be so that no lower half is shallower than the mains. Either tip
+/// stays inside the girdle and on its own side of the keel, which comes
+/// first: by a pear's or a marquise's point, even at its standard
+/// ratio, and by a long heart's, the girdle stops a star's tip before it
+/// is low enough, and that star is steeper than the bezels beside it. The table's height
+/// comes from the width. The heart is built as two convex halves, each
+/// clipped at the plane y = 0 through its point and its cleft, and joined
+/// there: a facet of one half that lies in the same plane as its mirror
+/// (the table, those on the point, a culet) is one face across the join,
+/// and the table, notched at the cleft, is not convex.
 ///
 /// A round brilliant has 57 facets: the table, 8 bezels, 8 stars and 16
 /// upper halves on the crown; 8 mains and 16 lower halves on the pavilion
@@ -59,10 +113,14 @@ struct Polyhedron {
 /// frame's `x`.
 ///
 /// Built by clipping a box with the facets' planes, so every face is
-/// planar and convex by construction. The girdle's thickness is where the
+/// planar and, but for the heart's faces across its join, convex by
+/// construction. The girdle's thickness is where the
 /// bezels and the mains meet it (at the eight places GIA measures it) and
 /// where the upper and lower halves meet it between them; between those
-/// points it is a little thinner, as a real girdle's scallops are.
+/// points it is a little thinner, as a real girdle's scallops are. On a
+/// fancy brilliant, where the outline bulges far past the line from a
+/// main to a hill (a cushion's corners, a heart's lobes, the arcs by a
+/// point), the halves cut the girdle through (issue #105).
 [[nodiscard]] Polyhedron facets(const Gem& gem);
 
 /// The volume `polyhedron` encloses, in cubic millimetres, by the

@@ -35,6 +35,11 @@ lilivy_set_warnings(lilivy_core_tests)
 
 # One CTest test per executable keeps Valgrind runs cheap (one process).
 add_test(NAME lilivy_core_tests COMMAND lilivy_core_tests)
+# Under Valgrind on CI's runner it took 782 s once the fancy cuts' sweeps
+# over every corner of the proportion ranges came in: an hour, as the ui
+# suites have (below), keeps a slow day from failing it at CTest's default
+# of 1500 s.
+set_tests_properties(lilivy_core_tests PROPERTIES TIMEOUT 3600)
 
 add_executable(lilivy_geometry_tests
     geometry/boolean_test.cpp
@@ -79,6 +84,10 @@ set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
 # Main Window: its COST ranks it between them in the ui suites' order
 # (below), so a fresh tree starts it early rather than last.
 set_tests_properties(lilivy_geometry_tests PROPERTIES COST 11.5)
+# Under Valgrind on CI's runner it took 1294 s with the round brilliant
+# alone, and passed CTest's default of 1500 s once the fancy cuts' solids
+# came in: an hour, as the ui suites have.
+set_tests_properties(lilivy_geometry_tests PROPERTIES TIMEOUT 3600)
 
 # The native reader's fuzz target (ADR021), with Clang and AddressSanitizer
 # only: libFuzzer comes with Clang, and MSVC's has no place in the gates.
