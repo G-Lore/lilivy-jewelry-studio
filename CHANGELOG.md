@@ -170,6 +170,16 @@ Headings within a section, in this order, omitting any that are empty:
   intersection, fillet, chamfer and `metal` refuse a selection that holds
   one: a stone keeps the shape of its cut and is never metal. Files saved
   now are format version 3, which keeps each gem; older files still open.
+- **Cutters.** Select gems and type `cutter` (or press Cutter on the Gems
+  tab) for a cutting solid round each: the whole stone with at least 0.05 mm to
+  spare round its girdle and under its pavilion, a straight wall rising 2
+  mm above it, and a hole below, half the stone's width across. The
+  cutters, named for their gems (`Cutter — Round 6.50 mm Diamond`), go
+  on a Cutters layer that it makes if the document has none, all in one
+  undo step. Then select the metal and the cutters, in that order, and
+  type `difference` to cut the seats. A cutter is a plain solid: moving
+  its gem later leaves it where it was. A selection with anything but
+  gems in it is refused.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
   to move them by that vector, `scale <factor>` to scale them about their
   centre, or `rotate <angle>` to turn them about their centre, in degrees

@@ -49,7 +49,15 @@ from a `.lilivy` file.
   gem as a `Polyhedron`, built by clipping a box with the facets' planes so
   every face is planar, a cabochon as a `Dome` (a spherical cap, no
   facets), and each one's volume and carat estimate; the numbers and
-  their sources are in [gems.md](gems.md)), and — as they land — setting
+  their sources are in [gems.md](gems.md); `cutter.hpp`: a gem's cutter,
+  the solid that takes its seat out of the metal, from a `CutterSpec`
+  valid by construction: a profile to turn for the round brilliant and the
+  cabochons, else sections, the girdle's outline scaled about its centre,
+  point for point, so that a ruled solid through them never crosses
+  itself and is a cone; its slope, at the pavilion's angle across the
+  width, set just low enough to hold every pavilion edge by the
+  clearance, as if it ran on past the hole, so that the stone is always
+  inside its cutter), and — as they land — setting
   rules. The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
   a GPU. The undo stack is a template
@@ -95,7 +103,16 @@ from a `.lilivy` file.
   joined by shared edges into one closed solid, with no sewing; a
   cabochon's dome as the kernel's sphere cut at its base, an oval's
   stretched by the one transform in the layer that is not a similarity,
-  `BRepBuilderAPI_GTransform`, kept inside `make_gem`), the
+  `BRepBuilderAPI_GTransform`, kept inside `make_gem`), the cutter of
+  `cutter.hpp` (`make_cutter`: `core::cutter_profile` turned about the
+  stone's axis, exact cylinders, cones and planes, an oval cabochon's
+  the same parts as elliptic prisms, fused; else flat faces through
+  `core::cutter_sections`, a wall per side between two sections, each
+  one flat face since each section is the one above it scaled, so that
+  it is the ruled cutter the sections describe, with no spline face to
+  mesh;
+  placed at the gem's frame, a plain solid with no link to its gem,
+  ADR013, which the existing `boolean_difference` subtracts), the
   exact point and normal of a shape near a point (`surface.hpp`:
   `surface_frame`, the nearest face point, the normal outward on a solid
   and toward the eye on an open surface, the face nearer the eye's side
