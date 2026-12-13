@@ -47,7 +47,8 @@ from a `.lilivy` file.
   along the normal, girdle a depth below, turned by an angle; `gem.hpp`: the twelve cuts, a size, cited standard proportions and
   the `Gem` made of them, valid by construction; `facets.hpp`: a faceted
   gem as a `Polyhedron`, built by clipping a box with the facets' planes so
-  every face is planar, its volume and carat estimate; the numbers and
+  every face is planar, a cabochon as a `Dome` (a spherical cap, no
+  facets), and each one's volume and carat estimate; the numbers and
   their sources are in [gems.md](gems.md)), and — as they land — setting
   rules. The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
@@ -91,7 +92,10 @@ from a `.lilivy` file.
   before anything is allocated, every shape checked as a STEP part is:
   ADR021; format version 3 keeps each gem beside its solid), the gem
   solid of `gem.hpp` (`make_gem`: a `core::Gem`'s facets as planar faces
-  joined by shared edges into one closed solid, with no sewing), the
+  joined by shared edges into one closed solid, with no sewing; a
+  cabochon's dome as the kernel's sphere cut at its base, an oval's
+  stretched by the one transform in the layer that is not a similarity,
+  `BRepBuilderAPI_GTransform`, kept inside `make_gem`), the
   exact point and normal of a shape near a point (`surface.hpp`:
   `surface_frame`, the nearest face point, the normal outward on a solid
   and toward the eye on an open surface, the face nearer the eye's side

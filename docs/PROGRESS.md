@@ -4,7 +4,7 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-12** — M2, the modeling core, has landed, and so
+> Snapshot: **2026-12-13** — M2, the modeling core, has landed, and so
 > has the themed shell that M3's jewelry tools will stand in.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
@@ -37,9 +37,11 @@
 > input's role, and fillets, placement and the file keep it.
 > `core` knows what a gem is: fourteen materials, the round brilliant's
 > cited proportions, its facets as a planar polyhedron and its carat
-> estimate (a 6.5 mm diamond is 1.0 ct), and the oval, pear, marquise,
+> estimate (a 6.5 mm diamond is 1.0 ct), the oval, pear, marquise,
 > cushion and heart laid out round their girdle outlines at cited
-> ratios. The `gem` command, on its own
+> ratios, the emerald, asscher, baguette and princess in steps along
+> their girdles' sides, and round and oval cabochons as domes: the whole
+> library of twelve cuts. The `gem` command, on its own
 > Gems tab, sets these on the surfaces clicked, one per click,
 > the table along the surface's normal, the girdle a depth below it and
 > turned by an angle; each is a solid that keeps its gem: placing it moves both, the commands that would reshape it or make
@@ -72,9 +74,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 62% | 230 | Ring sizes, the mesh and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and the round and five fancy brilliants' outlines, facets and carat estimates done; the step cuts, cabochons and settings rules to come |
-| geometry | In build | 62% | 212 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); the round and fancy brilliants as solids that keep their gems (ADR022); the exact point and normal of a shape near a click; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 83% | 161 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the other modeling tools to come |
+| core | In build | 66% | 251 | Ring sizes, the mesh and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome) and carat estimates done; the settings rules to come |
+| geometry | In build | 62% | 217 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); the exact point and normal of a shape near a click; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
+| ui | In build | 83% | 162 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -118,8 +120,8 @@ and stable in real use).
       arguments (`parse_leading`), and one argument at a time
       (`parse_argument`), for the prompts that ask for the rest
 - [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
-- [ ] Gem cuts with standard proportions and carat-weight estimate:
-      partly, the round and the five fancy brilliants. Fourteen gem materials (`GemMaterial`)
+- [x] Gem cuts with standard proportions and carat-weight estimate:
+      all twelve library cuts in three families (`CutFamily`). Fourteen gem materials (`GemMaterial`)
       with specific gravity, refractive index and dispersion, cited; the
       gem's `Frame`, and its frame on a surface (`Frame::on_surface`); the twelve library cuts declared (`Cut`), sizes
       parsed from `6.5` or `7x5`, cited standard proportions; the round
@@ -128,7 +130,11 @@ and stable in real use).
       pear, marquise, cushion and heart at cited standard ratios, each
       with a maximum, their girdle outlines (`girdle_outline`) and the
       round's facets laid round them, the heart joined from two convex
-      halves ([gems.md](gems.md)); the step cuts and cabochons to come
+      halves; the emerald, asscher, baguette and princess at cited ratios
+      and proportions, in planar steps parallel to their girdles' sides,
+      the princess's inner pavilion steps chevrons; the round and oval
+      cabochons as spherical-cap domes (`dome`), their volume the cap's
+      ([gems.md](gems.md))
 - [x] Metal alloys with density and casting weight: twelve casting alloys
       (`Alloy`: 24k to 10k gold, sterling, platinum and palladium 950),
       each with its fineness and a density whose source the table cites;
@@ -176,8 +182,9 @@ and stable in real use).
       addition, kept by a new shape, and placed with the shape by
       `Edit::transform_object`; format version 2 keeps it, and version 1
       files read as plain
-- [x] Gems as objects (ADR022): a round or fancy brilliant's facets made a closed
-      solid with no sewing (`make_gem`), added by `Edit::add_gem` with the
+- [x] Gems as objects (ADR022): a faceted gem's facets made a closed
+      solid with no sewing (`make_gem`), a cabochon the kernel's sphere
+      cut at its base and stretched for an oval, added by `Edit::add_gem` with the
       `core::Gem` as its role, placed with its frame by
       `Edit::transform_object`, its solid made again from the placed gem (a
       scale out of 0.5 to 30 mm refused), and
