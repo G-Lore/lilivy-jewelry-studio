@@ -399,12 +399,29 @@ void PropertiesPanel::show_gems(std::span<const geometry::Object* const> objects
         const auto degrees = [&locale](core::Degrees angle) {
             return locale.toString(angle.value(), 'f', 2);
         };
-        proportions_->setText(tr("Table %1 %, crown %2°, pavilion %3°, girdle %4 %")
-                                  .arg(percent(values.table), degrees(values.crown_angle),
-                                       degrees(values.pavilion_angle), percent(values.girdle)));
-        proportions_->setToolTip(
-            tr("Star %1 %, lower half %2 %, culet %3 %")
-                .arg(percent(values.star), percent(values.lower_half), percent(values.culet)));
+        switch (core::family(only->cut())) {
+            case core::CutFamily::Brilliant:
+            case core::CutFamily::Step:
+                proportions_->setText(tr("Table %1 %, crown %2°, pavilion %3°, girdle %4 %")
+                                          .arg(percent(values.table), degrees(values.crown_angle),
+                                               degrees(values.pavilion_angle),
+                                               percent(values.girdle)));
+                proportions_->setToolTip(core::family(only->cut()) == core::CutFamily::Brilliant
+                                             ? tr("Star %1 %, lower half %2 %, culet %3 %")
+                                                   .arg(percent(values.star),
+                                                        percent(values.lower_half),
+                                                        percent(values.culet))
+                                             : tr("Culet %1 %").arg(percent(values.culet)));
+                break;
+            case core::CutFamily::Cabochon: {
+                const std::optional<core::Dome> cap = core::dome(*only);
+                proportions_->setText(tr("Dome %1 % of the width high, %2° at its edge")
+                                          .arg(percent(cap ? cap->height / cap->width : 0.0),
+                                               degrees(values.crown_angle)));
+                proportions_->setToolTip(QString{});
+                break;
+            }
+        }
     }
     set_row_visible(*carat_, !gems.empty());
     const double carats = std::accumulate(
