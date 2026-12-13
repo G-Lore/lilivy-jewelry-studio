@@ -38,8 +38,8 @@ from a `.lilivy` file.
   command-line parser (`CommandRegistry`), and —
   the casting alloys (`alloy.hpp`: each alloy's fineness and density,
   its source cited, and `casting_weight`), what an object is in the jewel
-  (`role.hpp`: `ObjectRole`, plain or metal, and `BodyRole`, the roles a
-  modelling edit may give, which will never hold a gem), gems
+  (`role.hpp`: `ObjectRole`, plain, metal or a gem, and `BodyRole`, the roles a
+  modelling edit may give, which never holds a gem), gems
   (`gem_material.hpp`: each material's specific gravity, refractive index
   and dispersion, cited; `frame.hpp`: the orthonormal `Frame` a gem sits
   in; `gem.hpp`: the twelve cuts, a size, cited standard proportions and
@@ -87,7 +87,9 @@ from a `.lilivy` file.
   manifest of layers and objects read through a SAX handler, and each
   shape in OpenCASCADE's binary B-rep; every length and count checked
   before anything is allocated, every shape checked as a STEP part is:
-  ADR021), and
+  ADR021; format version 3 keeps each gem beside its solid), the gem
+  solid of `gem.hpp` (`make_gem`: a `core::Gem`'s facets as planar faces
+  joined by shared edges into one closed solid, with no sewing), and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them, and the shape's snap candidates (its
@@ -101,7 +103,13 @@ from a `.lilivy` file.
   role, `core::ObjectRole`, which is not geometry: `Edit::set_metal`
   changes it without a new revision, a new shape keeps it, and
   `Edit::transform_object` places an object's shape and role together, so
-  no caller moves a shape and leaves its role behind), `Edit` (the
+  no caller moves a shape and leaves its role behind. A gem is a solid
+  whose role is its `core::Gem` (ADR022): it enters through
+  `Edit::add_gem`, which makes the solid from the gem, is placed with its
+  frame by `transform_object`, which makes its solid again from the
+  placed gem, and is refused by `replace_shape` and
+  `set_metal`; the booleans, which remove their operands and add the
+  result, are refused a gem by their commands alone), `Edit` (the
   edit records, a closed `std::variant`, each applying and reverting itself;
   `Edit::group` makes several one, rejected whole and undone whole) and
   `Document` (the layers, the model and their `core::UndoStack`). The model
@@ -322,7 +330,8 @@ Reading a `.lilivy` file (`geometry::load_document`) takes the edit path
 too, on a new `Document`: the reader checks the container and the
 manifest, reads and checks every shape, and only then pushes edits, in an
 order a locked layer cannot refuse — layer 0 renamed and recoloured, the
-other layers added, the objects added (each meshed for display), then
+other layers added, the objects added (each meshed for display; a gem
+only once its solid is the gem's, `is_solid_of`, ADR022), then
 visibility, locks and the current layer. The layer table and the records
 check what the file says as they check an edit in the editor. The
 document then forgets those edits (`Document::clear_history`) and is

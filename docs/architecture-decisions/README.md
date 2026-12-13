@@ -27,6 +27,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR019](adr019-one-command-table-buttons-run-by-name.md) | One command table drives the ribbon and Quick Commands; a button runs its command by name through the command line | Accepted |
 | [ADR020](adr020-valgrind-memcheck-runs-in-ci.md) | Valgrind memcheck is a required CI gate, and leaves the local gate list | Accepted |
 | [ADR021](adr021-native-document-format.md) | The native document format: one `.lilivy` file, a JSON manifest read through SAX, shapes in OpenCASCADE's binary B-rep | Accepted |
+| [ADR022](adr022-gems-are-b-rep-solids-with-metadata.md) | Gems are B-rep solids carrying their gem as a role, made only from it | Accepted |
 
 ## When to write one
 

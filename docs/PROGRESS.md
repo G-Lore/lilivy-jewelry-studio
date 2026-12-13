@@ -35,9 +35,13 @@
 > casts the selection in one of twelve alloys, and Properties shows the
 > alloy and the casting weight. A boolean's result takes its first
 > input's role, and fillets, placement and the file keep it.
-> Underneath, `core` knows what a gem is, with no kernel yet: fourteen
-> materials, the round brilliant's cited proportions, its facets as a
-> planar polyhedron and its carat estimate (a 6.5 mm diamond is 1.0 ct).
+> `core` knows what a gem is: fourteen materials, the round brilliant's
+> cited proportions, its facets as a planar polyhedron and its carat
+> estimate (a 6.5 mm diamond is 1.0 ct). The `gem` command, on its own
+> Gems tab, adds a round brilliant at a point, as a solid that keeps its
+> gem: placing it moves both, the commands that would reshape it or make
+> it metal refuse it, Properties shows its cut and carat, and the file
+> keeps it (ADR022).
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -65,9 +69,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 62% | 197 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame and the round brilliant's facets and carat estimate done; the other cuts and settings rules to come |
-| geometry | In build | 62% | 178 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain or metal); STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 83% | 151 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the other modeling tools to come |
+| core | In build | 62% | 204 | Ring sizes, the mesh and wireframe types, the viewport camera, picking and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame and the round brilliant's facets and carat estimate done; the other cuts and settings rules to come |
+| geometry | In build | 62% | 199 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); the round brilliant as a solid that keeps its gem (ADR022); STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
+| ui | In build | 83% | 156 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, and a gem's cut and carat in Properties; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -165,6 +169,14 @@ and stable in real use).
       addition, kept by a new shape, and placed with the shape by
       `Edit::transform_object`; format version 2 keeps it, and version 1
       files read as plain
+- [x] Gems as objects (ADR022): the round brilliant's facets made a closed
+      solid with no sewing (`make_gem`), added by `Edit::add_gem` with the
+      `core::Gem` as its role, placed with its frame by
+      `Edit::transform_object`, its solid made again from the placed gem (a
+      scale out of 0.5 to 30 mm refused), and
+      refused by `Edit::replace_shape` and `Edit::set_metal`; format
+      version 3 keeps the gem beside its solid and refuses a file whose
+      solid and gem disagree
 
 ### ui
 
@@ -209,6 +221,13 @@ and stable in real use).
       a button on the Solid tab; a boolean's result takes its first input's
       role, and fillets, chamfers and placement keep it; Properties shows
       the alloy (or Varies) and the casting weight of the metal solids
+- [x] Gems: `gem <cut> <size> <point> [material] [depth] [angle]` adds a
+      round brilliant on a Gems layer (made in the same undo step when
+      missing), a button on its own Gems tab; the booleans, fillet,
+      chamfer and `metal` refuse a selection holding a gem; Properties
+      shows one gem's cut, size, material and proportions, and the carat
+      weight of the gems selected; depth and angle are taken, and used once
+      gems sit on surfaces
 - [x] Move, rotate and scale: `move`, `rotate` and `scale` commands on the
       selection, and a gumball in every view whose arrows, rings and scale
       squares drag it, previewed without touching the document, snapped to
