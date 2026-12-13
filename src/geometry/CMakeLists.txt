@@ -15,6 +15,7 @@ add_library(lilivy_geometry STATIC
     src/interchange.cpp
     src/model.cpp
     src/native.cpp
+    src/polyhedron_solid.cpp
     src/primitives.cpp
     src/shape.cpp
     src/surface.cpp
