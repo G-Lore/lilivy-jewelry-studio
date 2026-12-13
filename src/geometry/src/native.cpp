@@ -1074,8 +1074,6 @@ std::string_view gem_refusal(core::GemError error) {
             return "has a size its cut does not take";
         case core::GemError::ProportionsOutOfRange:
             return "has proportions outside the ranges its cut holds";
-        case core::GemError::NotYetSupported:
-            return "is of a cut this version cannot make yet";
         case core::GemError::Malformed:
             return "has a malformed size";
     }
@@ -1103,14 +1101,14 @@ std::expected<core::Gem, std::string> gem_of(const ManifestGem& stated) {
         return std::unexpected(std::string{"has no frame: its z and x are not two directions"});
     }
     const auto& values = stated.proportions;
-    const auto proportions =
-        core::Proportions::make(core::ProportionValues{.table = values[0],
-                                                       .crown_angle = core::Degrees{values[1]},
-                                                       .pavilion_angle = core::Degrees{values[2]},
-                                                       .girdle = values[3],
-                                                       .star = values[4],
-                                                       .lower_half = values[5],
-                                                       .culet = values[6]});
+    const auto proportions = core::Proportions::make(
+        core::family(stated.cut), core::ProportionValues{.table = values[0],
+                                                         .crown_angle = core::Degrees{values[1]},
+                                                         .pavilion_angle = core::Degrees{values[2]},
+                                                         .girdle = values[3],
+                                                         .star = values[4],
+                                                         .lower_half = values[5],
+                                                         .culet = values[6]});
     if (!proportions) {
         return std::unexpected(std::string{gem_refusal(proportions.error())});
     }

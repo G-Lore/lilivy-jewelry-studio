@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -43,9 +44,7 @@ Gem round_with(double millimetres, const ProportionValues& values) {
         .value();
 }
 
-ProportionValues standard_values() {
-    return standard_proportions(Cut::RoundBrilliant).value().values();
-}
+ProportionValues standard_values() { return standard_proportions(Cut::RoundBrilliant).values(); }
 
 struct Normal {
     double x;
@@ -461,9 +460,9 @@ bool turns_left_only(const Outline& outline) {
 /// `length` by the widths `cut` is made at its standard ratio, as long as
 /// it is wide, and at its longest.
 std::array<std::pair<double, double>, 3> sizes_of(Cut cut, double length) {
-    return {{{length, length / standard_ratio(cut).value()},
+    return {{{length, length / standard_ratio(cut)},
              {length, length},
-             {length, length / maximum_ratio(cut).value()}}};
+             {length, length / maximum_ratio(cut)}}};
 }
 
 TEST(FancyFacets, EveryFancyCutIsClosedAndPlanar) {
@@ -528,9 +527,8 @@ TEST(FancyFacets, TheDepthIsTheRoundsAgainstTheWidth) {
     // As on a round of the same proportions: 61.2 % of the width (gems.md).
     for (const Cut cut : {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion}) {
         SCOPED_TRACE(facts(cut).key);
-        EXPECT_NEAR(
-            depth_share(facets(fancy_at_ratio(cut, 9.0)), 9.0 / standard_ratio(cut).value()), 0.612,
-            0.0005);
+        EXPECT_NEAR(depth_share(facets(fancy_at_ratio(cut, 9.0)), 9.0 / standard_ratio(cut)), 0.612,
+                    0.0005);
     }
     // A heart's girdle comes nearer its middle at the cleft than a round's
     // does, and its mains slope at the round's angle from there: its culet is
@@ -591,7 +589,7 @@ TEST(FancyFacets, OneSizeIsTheLengthAndTheWidthComesFromTheRatio) {
         SCOPED_TRACE(facts(cut).key);
         const Extent extent = extent_of(facets(fancy_at_ratio(cut, 8.0)));
         EXPECT_NEAR(extent.length, 8.0, kTolerance * 8.0);
-        EXPECT_NEAR(extent.length / extent.width, standard_ratio(cut).value(), kTolerance);
+        EXPECT_NEAR(extent.length / extent.width, standard_ratio(cut), kTolerance);
     }
 }
 
@@ -634,7 +632,7 @@ TEST(FancyFacets, AGirdleStepOnAPointsSideAddsNoSliver) {
 
 TEST(FancyFacets, TheSmallestAndLargestStonesAreWhole) {
     for (const Cut cut : kFancyCuts) {
-        const double longest = maximum_ratio(cut).value();
+        const double longest = maximum_ratio(cut);
         for (const auto& [length, width] :
              {std::pair{GemSize::kMinimum, GemSize::kMinimum},
               std::pair{GemSize::kMinimum * longest, GemSize::kMinimum},
@@ -674,7 +672,7 @@ TEST(FancyFacets, EveryCornerOfTheProportionRangesKeepsTheLayout) {
                                           .culet = pick.at(6)};
             SCOPED_TRACE(testing::Message() << facts(cut).key << " corner " << corner);
             // At its longest, the hardest place to keep the girdle.
-            const double width = 8.0 / maximum_ratio(cut).value();
+            const double width = 8.0 / maximum_ratio(cut);
             const Polyhedron polyhedron = facets(fancy(cut, 8.0, width, values));
             expect_closed(polyhedron);
             expect_planar(polyhedron, 8.0);
@@ -682,6 +680,389 @@ TEST(FancyFacets, EveryCornerOfTheProportionRangesKeepsTheLayout) {
             EXPECT_NEAR(extent.length, 8.0, kTolerance * 8.0);
             EXPECT_NEAR(extent.width, width, kTolerance * 8.0);
         }
+    }
+}
+
+// --- Step cuts ---------------------------------------------------------------
+
+constexpr std::array kStepCuts{Cut::Emerald, Cut::Asscher, Cut::Baguette, Cut::Princess};
+
+/// A `cut` stone `length` by `width` with `values` as its family's proportions.
+Gem made_as(Cut cut, double length, double width, const ProportionValues& values) {
+    return Gem::make(cut, GemSize::length_width(Millimetres{length}, Millimetres{width}).value(),
+                     GemMaterial::Diamond, Frame::world(),
+                     Proportions::make(family(cut), values).value())
+        .value();
+}
+
+Gem made_as(Cut cut, double length, double width) {
+    return made_as(cut, length, width, standard_proportions(cut).values());
+}
+
+/// How many faces of `polyhedron` are steps (neither flat nor upright),
+/// and how many of those do not lie along a side of `outline`: whose
+/// normal, seen from above, is not square to one of its sides.
+struct StepCount {
+    std::size_t steps;
+    std::size_t astray;
+};
+
+StepCount count_steps(const Polyhedron& polyhedron, const Outline& outline) {
+    StepCount count{.steps = 0, .astray = 0};
+    const std::size_t sides = outline.points.size();
+    for (const auto& face : polyhedron.faces) {
+        const auto [normal, centre] = plane_of(polyhedron, face);
+        const double across = std::hypot(normal.x, normal.y);
+        if (across < kTolerance || std::abs(normal.z) < kTolerance) {
+            continue;  // The table, a culet or a girdle facet.
+        }
+        ++count.steps;
+        bool along = false;
+        for (std::size_t index = 0; index < sides; ++index) {
+            const Point2& from = outline.points.at(index);
+            const Point2& to = outline.points.at((index + 1) % sides);
+            const double run = std::hypot(to.x - from.x, to.y - from.y);
+            // The side's outward normal: its direction turned clockwise.
+            const double side_x = (to.y - from.y) / run;
+            const double side_y = (from.x - to.x) / run;
+            along = along || std::abs((normal.x / across) - side_x) +
+                                     std::abs((normal.y / across) - side_y) <
+                                 1e-9;
+        }
+        if (!along) {
+            ++count.astray;
+        }
+    }
+    return count;
+}
+
+/// The angles, in degrees and from the girdle in, of the steps whose
+/// normals lean along +y, the crown's if `up`, the pavilion's otherwise.
+std::vector<double> step_angles_along_y(const Polyhedron& polyhedron, bool up) {
+    std::vector<std::pair<double, double>> found;  // (how far out, angle)
+    for (const auto& face : polyhedron.faces) {
+        const auto [normal, centre] = plane_of(polyhedron, face);
+        if (std::abs(normal.x) < kTolerance && normal.y > kTolerance &&
+            (up ? normal.z > kTolerance : normal.z < -kTolerance)) {
+            found.emplace_back(centre.y, std::acos(std::abs(normal.z)) * 180.0 / std::numbers::pi);
+        }
+    }
+    std::ranges::sort(found, std::greater{});
+    std::vector<double> angles;
+    for (const auto& [out, angle] : found) {
+        angles.push_back(angle);
+    }
+    return angles;
+}
+
+TEST(StepFacets, EveryStepCutIsClosedPlanarConvexAndItsSize) {
+    for (const Cut cut : kStepCuts) {
+        for (const auto& [length, width] : sizes_of(cut, 9.0)) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+            const Polyhedron polyhedron = facets(made_as(cut, length, width));
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, length);
+            expect_convex(polyhedron, length);
+            EXPECT_GT(volume(polyhedron), 0.0);
+            const Extent extent = extent_of(polyhedron);
+            EXPECT_NEAR(extent.length, length, kTolerance * length);
+            EXPECT_NEAR(extent.width, width, kTolerance * length);
+        }
+    }
+}
+
+TEST(StepFacets, EachCutHasItsFacets) {
+    // Table, girdle, crown and pavilion steps (facets.hpp, gems.md): an
+    // emerald's corners close half way down its pavilion, an asscher's
+    // larger ones only near its point, and a princess's pavilion is a
+    // plain step and two rings of chevrons.
+    const std::array<std::pair<Cut, std::size_t>, 4> expected{{
+        {Cut::Emerald, 1 + 8 + 24 + (8 + 8 + 4)},
+        {Cut::Asscher, 1 + 8 + 24 + (8 + 8 + 8)},
+        {Cut::Baguette, 1 + 4 + 12 + 12},
+        {Cut::Princess, 1 + 4 + 12 + (4 + 16)},
+    }};
+    for (const auto& [cut, faces] : expected) {
+        SCOPED_TRACE(facts(cut).key);
+        EXPECT_EQ(facets(made_as(cut, 9.0, 9.0 / standard_ratio(cut))).faces.size(), faces);
+    }
+}
+
+TEST(StepFacets, EveryStepLiesAlongAGirdleSide) {
+    for (const Cut cut : {Cut::Emerald, Cut::Asscher, Cut::Baguette}) {
+        SCOPED_TRACE(facts(cut).key);
+        const Gem gem = made_as(cut, 9.0, 9.0 / standard_ratio(cut));
+        const StepCount count = count_steps(facets(gem), girdle_outline(gem));
+        EXPECT_GT(count.steps, 0U);
+        EXPECT_EQ(count.astray, 0U);
+    }
+    // A princess's crown steps do; its chevrons, turned toward the corners,
+    // are the 16 that do not.
+    const Gem princess = made_as(Cut::Princess, 7.0, 7.0);
+    const StepCount count = count_steps(facets(princess), girdle_outline(princess));
+    EXPECT_EQ(count.steps, 12U + 4U + 16U);
+    EXPECT_EQ(count.astray, 16U);
+}
+
+TEST(StepFacets, TheStepsFallByTheirBreaks) {
+    // An emerald's crown steps at 35°, 28° and 21°, its pavilion's at 54°,
+    // 43° and 35.5° (gem.hpp: the AGS's 7-7 and 11-7.5).
+    const Polyhedron emerald = facets(made_as(Cut::Emerald, 9.0, 9.0 / 1.4));
+    const std::vector<double> crown = step_angles_along_y(emerald, true);
+    const std::vector<double> pavilion = step_angles_along_y(emerald, false);
+    ASSERT_EQ(crown.size(), 3U);
+    ASSERT_EQ(pavilion.size(), 3U);
+    EXPECT_NEAR(crown.at(0), 35.0, 1e-7);
+    EXPECT_NEAR(crown.at(1), 28.0, 1e-7);
+    EXPECT_NEAR(crown.at(2), 21.0, 1e-7);
+    EXPECT_NEAR(pavilion.at(0), 54.0, 1e-7);
+    EXPECT_NEAR(pavilion.at(1), 43.0, 1e-7);
+    EXPECT_NEAR(pavilion.at(2), 35.5, 1e-7);
+    // A princess's one plain pavilion step is at its pavilion angle.
+    const std::vector<double> princess =
+        step_angles_along_y(facets(made_as(Cut::Princess, 7.0, 7.0)), false);
+    ASSERT_EQ(princess.size(), 1U);
+    EXPECT_NEAR(princess.at(0), 54.0, 1e-7);
+}
+
+TEST(StepFacets, APrincesssInnerChevronsMeetOnEachSidesMiddle) {
+    // Its plain step reaches down past the outer chevrons on each side's
+    // middle, so they stay by the corners; the inner ones meet there, on an
+    // edge from that step down to the point: four such edges, one a side.
+    const Polyhedron princess = facets(made_as(Cut::Princess, 7.0, 7.0));
+    const double bottom = std::ranges::min(princess.positions, {}, &Point3::z).z;
+    const auto on_a_middle = [](const Point3& point) {
+        return std::abs(point.x) < kTolerance || std::abs(point.y) < kTolerance;
+    };
+    std::size_t meetings = 0;
+    for (const std::vector<std::uint32_t>& face : princess.faces) {
+        for (std::size_t index = 0; index < face.size(); ++index) {
+            const Point3& from = princess.positions.at(face.at(index));
+            const Point3& to = princess.positions.at(face.at((index + 1) % face.size()));
+            if (from.z < 0.0 && to.z < 0.0 && on_a_middle(from) && on_a_middle(to)) {
+                ++meetings;
+                EXPECT_NEAR(std::min(from.z, to.z), bottom, kTolerance);
+            }
+        }
+    }
+    EXPECT_EQ(meetings, 4U * 2U);  // Each edge counted by both its facets.
+}
+
+TEST(StepFacets, TheTableIsItsShareOfTheWidth) {
+    for (const Cut cut : kStepCuts) {
+        SCOPED_TRACE(facts(cut).key);
+        const double width = 9.0 / standard_ratio(cut);
+        const Polyhedron polyhedron = facets(made_as(cut, 9.0, width));
+        const double top = std::ranges::max(polyhedron.positions, {}, &Point3::z).z;
+        double least = std::numeric_limits<double>::infinity();
+        double most = -std::numeric_limits<double>::infinity();
+        for (const Point3& point : polyhedron.positions) {
+            if (std::abs(point.z - top) < kTolerance) {
+                least = std::min(least, point.y);
+                most = std::max(most, point.y);
+            }
+        }
+        EXPECT_NEAR(most - least, standard_proportions(cut).values().table * width,
+                    kTolerance * 9.0);
+    }
+}
+
+TEST(StepFacets, AnEmeraldHasAKeelAndAnAsscherAPoint) {
+    const auto lowest = [](const Polyhedron& polyhedron) {
+        const double bottom = std::ranges::min(polyhedron.positions, {}, &Point3::z).z;
+        return std::ranges::count_if(polyhedron.positions, [bottom](const Point3& point) {
+            return std::abs(point.z - bottom) < kTolerance;
+        });
+    };
+    EXPECT_EQ(lowest(facets(made_as(Cut::Emerald, 9.0, 9.0 / 1.4))), 2);
+    EXPECT_EQ(lowest(facets(made_as(Cut::Baguette, 6.0, 3.0))), 2);
+    EXPECT_EQ(lowest(facets(made_as(Cut::Asscher, 7.0, 7.0))), 1);
+    EXPECT_EQ(lowest(facets(made_as(Cut::Princess, 7.0, 7.0))), 1);
+}
+
+TEST(StepFacets, ACuletIsAFlatAlongTheKeel) {
+    ProportionValues values = standard_proportions(Cut::Emerald).values();
+    values.culet = 0.05;
+    const Polyhedron polyhedron = facets(made_as(Cut::Emerald, 9.0, 6.0, values));
+    const double bottom = std::ranges::min(polyhedron.positions, {}, &Point3::z).z;
+    double least = std::numeric_limits<double>::infinity();
+    double most = -std::numeric_limits<double>::infinity();
+    for (const Point3& point : polyhedron.positions) {
+        if (std::abs(point.z - bottom) < kTolerance) {
+            least = std::min(least, point.y);
+            most = std::max(most, point.y);
+        }
+    }
+    EXPECT_NEAR(most - least, 0.05 * 6.0, kTolerance * 9.0);
+    EXPECT_EQ(facets(made_as(Cut::Emerald, 9.0, 6.0, values)).faces.size(), 54U);
+}
+
+TEST(StepFacets, APrincesssCuletIsAnOctagonItsShareAcrossItsCorners) {
+    // Its last chevrons, turned 10°, reach out 1 + tan 10° times as far on
+    // each side's middle as at the corners (facets.hpp).
+    ProportionValues values = standard_proportions(Cut::Princess).values();
+    values.culet = 0.05;
+    const Polyhedron polyhedron = facets(made_as(Cut::Princess, 7.0, 7.0, values));
+    const double bottom = std::ranges::min(polyhedron.positions, {}, &Point3::z).z;
+    const double corner = 0.05 * 7.0 / 2.0;
+    std::size_t corners = 0;
+    double reach = 0.0;
+    for (const Point3& point : polyhedron.positions) {
+        if (std::abs(point.z - bottom) < kTolerance) {
+            ++corners;
+            reach = std::max(reach, std::abs(point.x));
+            if (std::abs(point.x) > kTolerance && std::abs(point.y) > kTolerance) {
+                EXPECT_NEAR(std::abs(point.x), corner, kTolerance * 7.0);
+                EXPECT_NEAR(std::abs(point.y), corner, kTolerance * 7.0);
+            }
+        }
+    }
+    EXPECT_EQ(corners, 8U);
+    EXPECT_NEAR(reach, corner * (1.0 + std::tan(10.0 * std::numbers::pi / 180.0)),
+                kTolerance * 7.0);
+}
+
+TEST(StepFacets, TheDepthsAreThoseGemsMdGives) {
+    // An emerald 63.1 % of its width deep, inside Mervis Diamond's 60-65 %;
+    // a princess 73.2 %, near StoneAlgo's commonest 72.7 % (gems.md).
+    EXPECT_NEAR(depth_share(facets(made_as(Cut::Emerald, 7.0, 5.0)), 5.0), 0.6314, 0.0001);
+    EXPECT_NEAR(depth_share(facets(made_as(Cut::Princess, 7.0, 7.0)), 7.0), 0.7319, 0.0001);
+}
+
+TEST(StepFacets, TheOutlineIsTheGirdlesSides) {
+    for (const Cut cut : kStepCuts) {
+        SCOPED_TRACE(facts(cut).key);
+        const Gem gem = made_as(cut, 9.0, 9.0 / standard_ratio(cut));
+        const Outline outline = girdle_outline(gem);
+        const bool cornered = cut == Cut::Emerald || cut == Cut::Asscher;
+        EXPECT_EQ(outline.points.size(), cornered ? 8U : 4U);
+        EXPECT_GT(signed_area(outline), 0.0);
+        EXPECT_TRUE(turns_left_only(outline));
+        const Extent extent = extent_of(outline);
+        EXPECT_NEAR(extent.length, 9.0, kTolerance);
+        EXPECT_NEAR(extent.width, 9.0 / standard_ratio(cut), kTolerance);
+        // Every point of the outline is a corner of the girdle.
+        const Polyhedron polyhedron = facets(gem);
+        const double half_girdle = gem.girdle_thickness().value() / 2.0;
+        for (const Point2& point : outline.points) {
+            EXPECT_TRUE(std::ranges::any_of(polyhedron.positions, [&](const Point3& each) {
+                return std::hypot(each.x - point.x, each.y - point.y, each.z - half_girdle) <
+                       kTolerance;
+            }));
+        }
+    }
+    // An emerald's corners are cut 0.14 widths along each side, an
+    // asscher's 0.25 (facets.hpp).
+    const Outline emerald = girdle_outline(made_as(Cut::Emerald, 7.0, 5.0));
+    EXPECT_NEAR(emerald.points.at(1).y, 2.5 - (0.14 * 5.0), kTolerance);
+    const Outline asscher = girdle_outline(made_as(Cut::Asscher, 6.0, 6.0));
+    EXPECT_NEAR(asscher.points.at(1).y, 3.0 - (0.25 * 6.0), kTolerance);
+}
+
+TEST(StepFacets, TheSmallestAndLargestStonesAreWhole) {
+    for (const Cut cut : kStepCuts) {
+        const double longest = maximum_ratio(cut);
+        for (const auto& [length, width] :
+             {std::pair{GemSize::kMinimum, GemSize::kMinimum},
+              std::pair{GemSize::kMinimum * longest, GemSize::kMinimum},
+              std::pair{GemSize::kMaximum, GemSize::kMaximum},
+              std::pair{GemSize::kMaximum, GemSize::kMaximum / longest}}) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+            const Polyhedron polyhedron = facets(made_as(cut, length, width));
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, length);
+        }
+    }
+}
+
+TEST(StepFacets, EveryCornerOfTheProportionRangesKeepsTheLayout) {
+    const std::array<std::pair<double, double>, 5> ranges{{
+        {Proportions::kStepTableMinimum, Proportions::kStepTableMaximum},
+        {Proportions::kStepCrownAngleMinimum, Proportions::kStepCrownAngleMaximum},
+        {Proportions::kStepPavilionAngleMinimum, Proportions::kStepPavilionAngleMaximum},
+        {Proportions::kStepGirdleMinimum, Proportions::kStepGirdleMaximum},
+        {0.0, Proportions::kCuletMaximum},
+    }};
+    for (const Cut cut : kStepCuts) {
+        const std::size_t standard_faces =
+            facets(made_as(cut, 8.0, 8.0 / standard_ratio(cut))).faces.size();
+        for (unsigned corner = 0; corner < (1U << ranges.size()); ++corner) {
+            std::array<double, 5> pick{};
+            for (std::size_t index = 0; index < ranges.size(); ++index) {
+                pick.at(index) = ((corner >> index) & 1U) != 0 ? ranges.at(index).second
+                                                               : ranges.at(index).first;
+            }
+            const ProportionValues values{.table = pick.at(0),
+                                          .crown_angle = Degrees{pick.at(1)},
+                                          .pavilion_angle = Degrees{pick.at(2)},
+                                          .girdle = pick.at(3),
+                                          .star = 0.0,
+                                          .lower_half = 0.0,
+                                          .culet = pick.at(4)};
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " corner " << corner);
+            const double width = 8.0 / maximum_ratio(cut);
+            const Gem gem = made_as(cut, 8.0, width, values);
+            const Polyhedron polyhedron = facets(gem);
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, 8.0);
+            const Extent extent = extent_of(polyhedron);
+            EXPECT_NEAR(extent.length, 8.0, kTolerance * 8.0);
+            EXPECT_NEAR(extent.width, width, kTolerance * 8.0);
+            // Every facet kept, and a culet's flat as one more.
+            EXPECT_EQ(polyhedron.faces.size(), standard_faces + (pick.at(4) > 0.0 ? 1U : 0U));
+            if (cut != Cut::Princess) {
+                EXPECT_EQ(count_steps(polyhedron, girdle_outline(gem)).astray, 0U);
+            }
+        }
+    }
+}
+
+// --- Cabochons ---------------------------------------------------------------
+
+TEST(Cabochons, TheDomeIsAsHighAsItsAngleSays) {
+    const Gem gem = made_as(Cut::RoundCabochon, 8.0, 8.0);
+    const std::optional<Dome> cap = dome(gem);
+    ASSERT_TRUE(cap.has_value());
+    // 70° at its edge: tan(35°) / 2 of its width, 0.35 (gem.hpp).
+    EXPECT_NEAR(cap->height / cap->width, 0.3501, 1e-4);
+    // The sphere passes through the base's edge and the pole.
+    const double centre = cap->height - cap->radius;
+    EXPECT_NEAR(std::hypot(4.0, centre), cap->radius, kTolerance);
+    EXPECT_FALSE(dome(round(6.5)).has_value());
+}
+
+TEST(Cabochons, VolumeIsTheSphericalCaps) {
+    // A half sphere, 90° at its edge: two thirds of π a³, a known volume.
+    ProportionValues half = standard_proportions(Cut::RoundCabochon).values();
+    half.crown_angle = Degrees{90.0};
+    EXPECT_NEAR(volume(made_as(Cut::RoundCabochon, 8.0, 8.0, half)),
+                2.0 / 3.0 * std::numbers::pi * 64.0, 1e-9);
+    // The standard dome: π h (3 a² + h²) / 6, h = a tan 35°.
+    const double height = 4.0 * std::tan(35.0 * std::numbers::pi / 180.0);
+    const double cap = std::numbers::pi * height * ((3.0 * 16.0) + (height * height)) / 6.0;
+    EXPECT_NEAR(volume(made_as(Cut::RoundCabochon, 8.0, 8.0)), cap, 1e-9);
+    // An oval is the round of its width stretched along its length.
+    const double round_of_width = volume(made_as(Cut::RoundCabochon, 6.0, 6.0));
+    EXPECT_NEAR(volume(made_as(Cut::OvalCabochon, 8.0, 6.0)), round_of_width * 8.0 / 6.0, 1e-9);
+    // And it weighs as its volume says.
+    const Gem quartz = Gem::make(Cut::RoundCabochon, GemSize::diameter(Millimetres{8.0}).value(),
+                                 GemMaterial::Quartz, Frame::world())
+                           .value();
+    EXPECT_NEAR(estimate_carat(quartz).value(), cap * 2.65 / 1000.0 * 5.0, 1e-9);
+}
+
+TEST(Cabochons, HaveNoFacetsAndABaseOnTheirCurve) {
+    const Gem gem = made_as(Cut::OvalCabochon, 8.0, 6.0);
+    EXPECT_TRUE(facets(gem).faces.empty());
+    const Outline outline = girdle_outline(gem);
+    ASSERT_EQ(outline.points.size(), 64U);
+    EXPECT_GT(signed_area(outline), 0.0);
+    EXPECT_TRUE(turns_left_only(outline));
+    const Extent extent = extent_of(outline);
+    EXPECT_NEAR(extent.length, 8.0, kTolerance);
+    EXPECT_NEAR(extent.width, 6.0, kTolerance);
+    for (const Point2& point : outline.points) {
+        EXPECT_NEAR(std::pow(point.x / 4.0, 2.0) + std::pow(point.y / 3.0, 2.0), 1.0, kTolerance);
     }
 }
 

@@ -189,6 +189,10 @@ constexpr core::Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
 /// No upper bound on how many objects a command takes.
 constexpr std::size_t kAny = std::numeric_limits<std::size_t>::max();
 
+/// The significant digits a cut's ratio is told in: 1.33 for an oval
+/// cabochon's 4/3, 1.05 for an asscher's.
+constexpr int kRatioDigits = 3;
+
 /// Whether every one of `shapes` is a flat closed curve: what capping
 /// them into a solid needs.
 bool all_flat_closed(std::span<const geometry::Shape> shapes) {
@@ -943,42 +947,29 @@ std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedComm
         }
         material = *parsed;
     }
-    // A gem of the cut and the size, anywhere: what the library cannot
-    // make is refused before any point is asked for.
+    // A gem of the cut and the size, anywhere: a size the cut does not
+    // take is refused before any point is asked for.
     const auto probe = core::Gem::make(*cut, *size, material, core::Frame::world());
     if (!probe) {
         switch (probe.error()) {
-            case core::GemError::NotYetSupported: {
-                QStringList made;
-                for (const core::CutFacts& each : core::kCuts) {
-                    if (core::standard_ratio(each.cut)) {
-                        made.append(QString::fromUtf8(each.key.data(),
-                                                      static_cast<qsizetype>(each.key.size())));
-                    }
-                }
-                report_error(command.arguments.at(0).column,
-                             tr("%1 is not in the library yet; type one of %2")
-                                 .arg(cut_title(*cut), made.join(u", "_s)));
-                return std::nullopt;
-            }
             case core::GemError::Ratio:
                 report_error(command.arguments.at(1).column,
-                             *cut == core::Cut::RoundBrilliant
+                             core::takes_one_diameter(*cut)
                                  ? tr("The %1 cut has one diameter: type one number, such as 6.5")
                                        .arg(cut_title(*cut).toLower())
                                  : tr("The %1 cut is at most %2 times as long as it is wide")
                                        .arg(cut_title(*cut).toLower())
-                                       .arg(core::maximum_ratio(*cut).value_or(1.0)));
+                                       .arg(core::maximum_ratio(*cut), 0, 'g', kRatioDigits));
                 return std::nullopt;
             case core::GemError::SizeOutOfRange:
-                // A fancy cut given one size: the width its ratio gives is
-                // too small.
+                // A cut with a length and a width given one size: the width
+                // its ratio gives is too small.
                 report_error(command.arguments.at(1).column,
                              tr("The %1 cut is %2 times as long as it is wide, and no gem is "
                                 "under %3 mm across: type a longer length, or a length and a "
                                 "width")
                                  .arg(cut_title(*cut).toLower())
-                                 .arg(core::standard_ratio(*cut).value_or(1.0))
+                                 .arg(core::standard_ratio(*cut), 0, 'g', kRatioDigits)
                                  .arg(core::GemSize::kMinimum));
                 return std::nullopt;
             default:

@@ -3,6 +3,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "lilivy/core/gem.hpp"
@@ -72,6 +73,14 @@ struct Outline {
 /// - Heart: a pear's two arcs from the point at +x, each ending on a lobe,
 ///   a circle of 0.3 widths (the project's choice) at −x, the lobes meeting
 ///   in the cleft on the x axis; the one outline that is not convex.
+/// - Emerald and asscher: a rectangle with its corners cut at 45°, each cut
+///   corner's leg along a side 0.14 widths for the emerald (the "corner
+///   ratio" of 14 % of the patent `standard_proportions` cites, read as
+///   that leg over the width) and 0.25 for the asscher (the project's
+///   choice of the asscher's larger corners). Baguette and princess: a
+///   rectangle. These are the girdle's sides themselves.
+/// - Round and oval cabochon: 64 points on the circle or the ellipse of
+///   its base, the first at +x; the stone's base is the curve itself.
 ///
 /// A fancy's girdle facets are tangent to its curves: where a bezel, a
 /// main or a hill between two of them touches the girdle; where the
@@ -80,6 +89,21 @@ struct Outline {
 /// stay sharp; and wherever the curve's normal has turned by another
 /// 5.625°, unless one of those others is within half that.
 [[nodiscard]] Outline girdle_outline(const Gem& gem);
+
+/// A cabochon's dome, in its own frame: a spherical cap of a sphere
+/// `radius` in radius, `height` high above its flat base, which is the
+/// girdle plane z = 0 and the local origin its centre; the cap `width`
+/// across, and stretched along x to `length` for an oval.
+struct Dome {
+    double length;
+    double width;
+    double height;
+    double radius;
+};
+
+/// The dome of `gem`, or none if it is not a cabochon: `height` from its
+/// dome angle, as `ProportionValues` says.
+[[nodiscard]] std::optional<Dome> dome(const Gem& gem) noexcept;
 
 /// The facets of `gem`, placed at its frame, in millimetres.
 ///
@@ -103,6 +127,30 @@ struct Outline {
 /// there: a facet of one half that lies in the same plane as its mirror
 /// (the table, those on the point, a culet) is one face across the join,
 /// and the table, notched at the cleft, is not convex.
+///
+/// A step cut (emerald, asscher, baguette, princess) is made by clipping
+/// with planes parallel to the girdle's sides, ring by ring, the girdle
+/// standing on its outline (`girdle_outline`): three crown steps of equal
+/// width from the girdle to the table, and three pavilion steps of equal
+/// width from the girdle to half the width in, where the pavilion's sides
+/// meet in a keel along x (a point on a square). The outermost step of each
+/// is at the proportions' angle, and each further in is shallower by the
+/// cut's breaks: the AGS's common 7° and 7° on every crown and 11° and 7.5°
+/// on the emerald's, asscher's and baguette's pavilion, as the patent
+/// `standard_proportions` cites reports them; 6° and 6° on the
+/// princess's, the project's choice. The princess's two inner pavilion
+/// steps are its chevrons: on either side of each side's middle a facet
+/// turned 10° toward that side's corner (the project's choice), through
+/// the ring's corner. Its outer step is plain, so its girdle stays whole,
+/// and reaches down past the outer chevrons on each side's middle: they
+/// are small facets by the corners. The inner chevrons meet on the middle
+/// down to the point, so that seen from below they make a chevron pointing
+/// at the girdle. A culet above 0 is a flat along the keel, that share of
+/// the width across; a princess's, cut by its turned chevrons, is an
+/// octagon that share across its corners and 1 + tan 10° (1.18) times it
+/// across each side's middle.
+///
+/// A cabochon has no facets: an empty polyhedron. `dome` describes it.
 ///
 /// A round brilliant has 57 facets: the table, 8 bezels, 8 stars and 16
 /// upper halves on the crown; 8 mains and 16 lower halves on the pavilion
@@ -129,8 +177,13 @@ struct Outline {
 /// positions makes the volume NaN.
 [[nodiscard]] double volume(const Polyhedron& polyhedron) noexcept;
 
-/// The weight of `gem` in carats, estimated from its facets: volume
-/// (mm³) × specific gravity / 1000 gives grams, and a carat is 0.2 g.
+/// The volume of `gem`, in cubic millimetres: its facets', or a cabochon's
+/// spherical cap, π h (3 a² + h²) / 6 for a base a in radius and a dome h
+/// high, × length / width for an oval, the cap stretched along x.
+[[nodiscard]] double volume(const Gem& gem);
+
+/// The weight of `gem` in carats, estimated from its volume: volume (mm³)
+/// × specific gravity / 1000 gives grams, and a carat is 0.2 g.
 [[nodiscard]] Carats estimate_carat(const Gem& gem);
 
 }  // namespace lilivy::core
