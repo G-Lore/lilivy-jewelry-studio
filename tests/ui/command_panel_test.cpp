@@ -958,6 +958,59 @@ private Q_SLOTS:
         QCOMPARE(document.document().model().objects().size(), 5U);
     }
 
+    // `cutter` on three gems adds three plain solids, each named for its
+    // gem, on a Cutters layer made in the same step: one undo takes back
+    // all of it. A selection with anything but gems in it is refused,
+    // naming what is not a gem, and adds nothing.
+    void cutter_adds_one_per_selected_gem() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto model = [&document] { return document.document().model().objects(); };
+        const auto cutters_layer = [&document] {
+            return document.document().layers().id_of(kCuttersLayer);
+        };
+        for (const QString& line :
+             {u"gem round 1.5"_s, u"gem emerald 7"_s, u"gem oval-cabochon 8x6"_s}) {
+            type_line(panel, line);
+            type_line(panel, u"0,0,0"_s);
+            type_line(panel, QString{});
+        }
+        QCOMPARE(model().size(), 3U);
+        const std::array stones{model()[0].id, model()[1].id, model()[2].id};
+        const std::size_t layer_count = document.document().layers().layers().size();
+
+        type_line(panel, u"box 2 2 2"_s);
+        document.set_selection(std::array{stones.at(0), model().back().id});
+        type_line(panel, u"cutter"_s);
+        QCOMPARE(log_of(panel).last(),
+                 u"'Box' is not a gem: select only gems to make their cutters"_s);
+        QCOMPARE(model().size(), 4U);
+        QVERIFY(!cutters_layer().has_value());
+        document.undo();  // The box.
+
+        document.set_selection(stones);
+        type_line(panel, u"cutter"_s);
+        QCOMPARE(log_of(panel).last(), u"Added 3 cutters"_s);
+        QCOMPARE(model().size(), 6U);
+        QVERIFY(cutters_layer().has_value());
+        QCOMPARE(document.document().layers().layers().size(), layer_count + 1);
+        const auto layer = document.document().layers().layer(*cutters_layer());
+        QVERIFY(layer.has_value());
+        QVERIFY(layer->get().colour == kCuttersLayerColour);
+        for (std::size_t at = 0; at < stones.size(); ++at) {
+            const geometry::Object& cutter = model()[3 + at];
+            QCOMPARE(cutter.name, "Cutter — " + model()[at].name);
+            QCOMPARE(cutter.layer, *cutters_layer());
+            QVERIFY(cutter.role == core::ObjectRole{core::Plain{}});
+            QVERIFY(geometry::is_solids(cutter.shape));
+        }
+
+        document.undo();
+        QCOMPARE(model().size(), 3U);
+        QVERIFY(!cutters_layer().has_value());
+    }
+
     // A refused `gem` says why under the word it refuses, adds nothing and
     // asks for no point.
     void gem_refuses_what_it_cannot_make() {

@@ -119,6 +119,15 @@ namespace lilivy::ui {
 /// normal there as a short line; the first click of a double-click is not
 /// taken back in this wait: two quick clicks are two answers.
 ///
+/// `cutter` adds, for each selected gem, its cutting solid made to the
+/// standard spec (`geometry::make_cutter`, `core::CutterSpec::standard`):
+/// a plain solid named "Cutter — <the gem's name>", on the Cutters layer
+/// (`kCuttersLayer`), made in the same step if the document has none, all
+/// of them one undo step. It refuses a selection that holds anything but
+/// gems, naming the first such object, and adds nothing if any cutter
+/// cannot be made. A cutter keeps no link to its gem (ADR013): `difference`
+/// then cuts the seats, the metal its target and the cutters its tools.
+///
 /// `union`, `difference`, `intersection`, `fillet`, `chamfer` and `metal`
 /// refuse a selection that holds a gem, naming it, before they compute
 /// anything: a gem keeps the shape of its cut and is never metal (ADR022).
@@ -332,6 +341,7 @@ private:
     void run_chamfer(const core::ParsedCommand& command);
     void run_metal(const core::ParsedCommand& command);
     void run_gem(const core::ParsedCommand& command);
+    void run_cutter(const core::ParsedCommand& command);
     /// The cut, size and material `command` names, checked as a gem of
     /// them can be made; or, logged under the word at fault, why not.
     [[nodiscard]] std::optional<GemChoice> gem_choice(const core::ParsedCommand& command);
