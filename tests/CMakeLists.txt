@@ -46,6 +46,7 @@ add_executable(lilivy_geometry_tests
     geometry/boolean_test.cpp
     geometry/box_test.cpp
     geometry/curves_test.cpp
+    geometry/cutter_test.cpp
     geometry/display_test.cpp
     geometry/document_test.cpp
     geometry/fillet_test.cpp
