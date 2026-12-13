@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
+#include <numbers>
 
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
 
@@ -14,6 +16,9 @@ namespace {
 /// How short, against the hint's own length, the hint's part across the
 /// normal may be before the hint counts as along the normal.
 constexpr double kAlongNormal = 1e-9;
+
+/// Degrees in half a turn, which is π radians.
+constexpr double kHalfTurn = 180.0;
 
 bool finite(const Vector3& vector) noexcept {
     return std::isfinite(vector.x) && std::isfinite(vector.y) && std::isfinite(vector.z);
@@ -89,6 +94,36 @@ std::expected<Frame, FrameError> Frame::make(const Point3& origin, const Vector3
     const Vector3 square = without(divided(across, across_length), unit_z);
     const Vector3 unit_x = divided(square, norm(square));
     return Frame{origin, unit_x, cross(unit_z, unit_x), unit_z};
+}
+
+std::expected<Frame, FrameError> Frame::on_surface(const Point3& point, const Vector3& normal,
+                                                   Millimetres depth, const Vector3& x_hint,
+                                                   Degrees angle) noexcept {
+    if (!std::isfinite(depth.value()) || !std::isfinite(angle.value())) {
+        return std::unexpected{FrameError::NotFinite};
+    }
+    // The axes at the point, before the turn and the sinking.
+    const auto upright = make(point, normal, x_hint);
+    if (!upright) {
+        return upright;
+    }
+    const Vector3& unit_z = upright->z();
+    const double radians = angle.value() * std::numbers::pi / kHalfTurn;
+    const double cosine = std::cos(radians);
+    const double sine = std::sin(radians);
+    const Vector3& x0 = upright->x();
+    const Vector3& y0 = upright->y();
+    const Vector3 unit_x{.x = (cosine * x0.x) + (sine * y0.x),
+                         .y = (cosine * x0.y) + (sine * y0.y),
+                         .z = (cosine * x0.z) + (sine * y0.z)};
+    const double sink = depth.value();
+    const Point3 girdle{.x = point.x - (sink * unit_z.x),
+                        .y = point.y - (sink * unit_z.y),
+                        .z = point.z - (sink * unit_z.z)};
+    if (!std::isfinite(girdle.x) || !std::isfinite(girdle.y) || !std::isfinite(girdle.z)) {
+        return std::unexpected{FrameError::NotFinite};
+    }
+    return Frame{girdle, unit_x, cross(unit_z, unit_x), unit_z};
 }
 
 Point3 Frame::place(const Point3& local) const noexcept {

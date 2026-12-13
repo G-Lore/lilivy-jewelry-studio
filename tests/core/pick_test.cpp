@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -161,6 +162,136 @@ TEST(PickMesh, TriangleWithAnIndexOutOfRangeIsMissed) {
         triangle[2] = 1000;
     }
     EXPECT_FALSE(pick_mesh(ray({0.5F, 0.5F, 5.0F}, {0.0F, 0.0F, -1.0F}), mesh).has_value());
+}
+
+// A sphere of `radius` about the origin, `rings` × 2·`rings` quads of
+// latitude and longitude (the poles' quads are triangles), wound outward,
+// with its exact normals: what tessellation gives a smooth face.
+Mesh sphere(double radius, std::uint32_t rings) {
+    Mesh mesh;
+    const std::uint32_t segments = 2 * rings;
+    for (std::uint32_t ring = 0; ring <= rings; ++ring) {
+        const double polar = std::numbers::pi * ring / rings;
+        for (std::uint32_t segment = 0; segment <= segments; ++segment) {
+            const double azimuth = 2.0 * std::numbers::pi * segment / segments;
+            const Point3 unit{.x = std::sin(polar) * std::cos(azimuth),
+                              .y = std::sin(polar) * std::sin(azimuth),
+                              .z = std::cos(polar)};
+            mesh.positions.push_back(
+                {.x = radius * unit.x, .y = radius * unit.y, .z = radius * unit.z});
+            mesh.normals.push_back({.x = static_cast<float>(unit.x),
+                                    .y = static_cast<float>(unit.y),
+                                    .z = static_cast<float>(unit.z)});
+        }
+    }
+    const auto at = [segments](std::uint32_t ring, std::uint32_t segment) {
+        return (ring * (segments + 1)) + segment;
+    };
+    for (std::uint32_t ring = 0; ring < rings; ++ring) {
+        for (std::uint32_t segment = 0; segment < segments; ++segment) {
+            // Seen from outside, down the polar angle and round the azimuth
+            // is counter-clockwise.
+            mesh.triangles.push_back(
+                {at(ring, segment), at(ring + 1, segment), at(ring + 1, segment + 1)});
+            mesh.triangles.push_back(
+                {at(ring, segment), at(ring + 1, segment + 1), at(ring, segment + 1)});
+        }
+    }
+    return mesh;
+}
+
+double norm(const Vector3& vector) { return std::hypot(vector.x, vector.y, vector.z); }
+
+// The angle between two unit vectors, in radians.
+double angle_between(const Vector3& lhs, const Vector3& rhs) {
+    const double cosine = (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
+    return std::acos(std::clamp(cosine, -1.0, 1.0));
+}
+
+// A ray at a sphere meets it where it should, and the normal there is the
+// radial direction, to the coarse mesh's facets: a 32-ring sphere's
+// triangles lean up to about 6° from the sphere, which interpolated
+// normals bring down to far less.
+TEST(PickMeshHit, OnASphereThePointIsOnItAndTheNormalRadial) {
+    constexpr double kRadius = 5.0;
+    const Mesh ball = sphere(kRadius, 32);
+    for (const Vec3 direction : {Vec3{-1.0F, 0.0F, 0.0F}, Vec3{0.0F, -0.6F, -0.8F},
+                                 normalized(Vec3{-0.3F, -0.4F, -0.5F})}) {
+        const Ray toward = ray(direction * -20.0F, direction);
+        const auto hit = pick_mesh_hit(toward, ball);
+        ASSERT_TRUE(hit.has_value());
+        EXPECT_NEAR(hit->distance, 15.0F, 0.05F);
+        EXPECT_NEAR(std::hypot(hit->point.x, hit->point.y, hit->point.z), kRadius, 0.05);
+        const double out = std::hypot(hit->point.x, hit->point.y, hit->point.z);
+        const Vector3 radial{
+            .x = hit->point.x / out, .y = hit->point.y / out, .z = hit->point.z / out};
+        EXPECT_NEAR(norm(hit->normal), 1.0, 1e-9);
+        EXPECT_LT(angle_between(hit->normal, radial), 0.01);
+        EXPECT_LT(hit->triangle, ball.triangles.size());
+    }
+}
+
+// On a flat face of a mesh with no normals, the normal is the face's own,
+// out of the solid, also for a ray from inside that meets it from behind.
+TEST(PickMeshHit, OnABoxFaceTheNormalIsTheFaces) {
+    const auto top = pick_mesh_hit(ray({0.25F, 0.75F, 5.0F}, {0.0F, 0.0F, -1.0F}), unit_cube());
+    ASSERT_TRUE(top.has_value());
+    EXPECT_NEAR(top->distance, 4.0F, kTolerance);
+    EXPECT_NEAR(top->point.x, 0.25, 1e-6);
+    EXPECT_NEAR(top->point.y, 0.75, 1e-6);
+    EXPECT_NEAR(top->point.z, 1.0, 1e-6);
+    EXPECT_NEAR(top->normal.z, 1.0, 1e-12);
+    // The +Z face is the second face: its triangles are 2 and 3.
+    EXPECT_TRUE(top->triangle == 2 || top->triangle == 3) << top->triangle;
+
+    const auto side = pick_mesh_hit(ray({0.5F, 0.5F, 0.5F}, {1.0F, 0.0F, 0.0F}), unit_cube());
+    ASSERT_TRUE(side.has_value());
+    EXPECT_NEAR(side->point.x, 1.0, 1e-6);
+    EXPECT_NEAR(side->normal.x, 1.0, 1e-12);
+}
+
+TEST(PickMeshHit, AMissIsNone) {
+    EXPECT_FALSE(
+        pick_mesh_hit(ray({2.0F, 2.0F, 5.0F}, {0.0F, 0.0F, -1.0F}), unit_cube()).has_value());
+    EXPECT_FALSE(pick_mesh_hit(ray({0.0F, 0.0F, 9.0F}, {0.0F, 0.0F, -1.0F}), Mesh{}).has_value());
+}
+
+// The normal is the corners' normals weighted by where the point lies, not
+// the triangle's own: at the centroid of a flat triangle whose corner
+// normals lean outward, as a smooth face's do, the hit's normal is their
+// mean, which the triangle's (straight up) is not.
+TEST(PickMeshHit, OnASmoothFaceTheNormalIsInterpolated) {
+    const float lean = std::sqrt(0.5F);
+    const Mesh smooth{.positions = {{0, 0, 0}, {3, 0, 0}, {0, 3, 0}},
+                      .normals = {{-lean, 0, lean}, {lean, 0, lean}, {0, lean, lean}},
+                      .triangles = {{0, 1, 2}}};
+    const auto hit = pick_mesh_hit(ray({1.0F, 1.0F, 4.0F}, {0.0F, 0.0F, -1.0F}), smooth);
+    ASSERT_TRUE(hit.has_value());
+    const double mean_x = 0.0;
+    const double mean_y = static_cast<double>(lean) / 3.0;
+    const double mean_z = static_cast<double>(lean);
+    const double mean_norm = std::hypot(mean_x, mean_y, mean_z);
+    EXPECT_NEAR(hit->normal.x, mean_x / mean_norm, 1e-6);
+    EXPECT_NEAR(hit->normal.y, mean_y / mean_norm, 1e-6);
+    EXPECT_NEAR(hit->normal.z, mean_z / mean_norm, 1e-6);
+
+    // Normals of no length (unused positions may have them) leave the
+    // triangle's own.
+    const Mesh unset{.positions = smooth.positions,
+                     .normals = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}},
+                     .triangles = {{0, 1, 2}}};
+    const auto flat = pick_mesh_hit(ray({1.0F, 1.0F, 4.0F}, {0.0F, 0.0F, -1.0F}), unset);
+    ASSERT_TRUE(flat.has_value());
+    EXPECT_NEAR(flat->normal.z, 1.0, 1e-12);
+}
+
+// `pick_mesh` is the hit's distance.
+TEST(PickMeshHit, PickMeshGivesItsDistance) {
+    const Ray down = ray({0.5F, 0.5F, 5.0F}, {0.0F, 0.0F, -1.0F});
+    const auto distance = pick_mesh(down, unit_cube());
+    const auto hit = pick_mesh_hit(down, unit_cube());
+    ASSERT_TRUE(distance.has_value() && hit.has_value());
+    EXPECT_EQ(*distance, hit->distance);
 }
 
 // Through the identity matrix, x and y in [−1, 1] fill a 200 × 200 view:

@@ -5,6 +5,7 @@
 #include <expected>
 
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
 
@@ -32,6 +33,19 @@ public:
     [[nodiscard]] static std::expected<Frame, FrameError> make(const Point3& origin,
                                                                const Vector3& normal,
                                                                const Vector3& x_hint) noexcept;
+
+    /// The frame of a gem set on a surface at `point`, whose outward normal
+    /// there is `normal`: `z` is the normal at unit length, so the table
+    /// faces out of the surface; the origin, the girdle's centre, lies
+    /// `depth` below `point` along it (a negative depth raises it); and `x`
+    /// is the part of `x_hint` across the normal (as `make` takes it),
+    /// turned by `angle` about `z`, counter-clockwise seen from above the
+    /// table. A depth or an angle that is not finite is `NotFinite`.
+    [[nodiscard]] static std::expected<Frame, FrameError> on_surface(const Point3& point,
+                                                                     const Vector3& normal,
+                                                                     Millimetres depth,
+                                                                     const Vector3& x_hint,
+                                                                     Degrees angle) noexcept;
 
     /// The frame of model space itself: the origin and the x, y, z axes.
     [[nodiscard]] static constexpr Frame world() noexcept {

@@ -2,6 +2,7 @@
 #include "lilivy/core/pick.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,11 @@ D3 widen(Vec3 vector) noexcept {
             .z = static_cast<double>(vector.z)};
 }
 D3 widen(const Point3& point) noexcept { return {.x = point.x, .y = point.y, .z = point.z}; }
+D3 widen(const Vec3f& normal) noexcept {
+    return {.x = static_cast<double>(normal.x),
+            .y = static_cast<double>(normal.y),
+            .z = static_cast<double>(normal.z)};
+}
 
 D3 operator-(const D3& lhs, const D3& rhs) noexcept {
     return {.x = lhs.x - rhs.x, .y = lhs.y - rhs.y, .z = lhs.z - rhs.z};
@@ -49,12 +55,20 @@ D3 cross(const D3& lhs, const D3& rhs) noexcept {
 /// triangle's plane, or the triangle has no area.
 constexpr double kParallel = 1e-12;
 
-/// The distance along `ray` (origin `origin`, direction `direction`) to the
-/// triangle (`a`, `b`, `c`), if the ray meets it in front of its origin:
-/// Möller and Trumbore, "Fast, Minimum Storage Ray/Triangle Intersection"
-/// (1997), with both sides of the triangle counted.
-std::optional<double> hit(const D3& origin, const D3& direction, const D3& a, const D3& b,
-                          const D3& c) noexcept {
+/// Where a ray meets a triangle (`a`, `b`, `c`): `distance` along it, and
+/// the point's weights `u` on `b` and `v` on `c` (and 1 − u − v on `a`).
+struct TriangleHit {
+    double distance;
+    double u;
+    double v;
+};
+
+/// Where the ray (origin `origin`, direction `direction`) meets the
+/// triangle (`a`, `b`, `c`), if it does in front of its origin: Möller and
+/// Trumbore, "Fast, Minimum Storage Ray/Triangle Intersection" (1997), with
+/// both sides of the triangle counted.
+std::optional<TriangleHit> hit(const D3& origin, const D3& direction, const D3& a, const D3& b,
+                               const D3& c) noexcept {
     const D3 edge1 = b - a;
     const D3 edge2 = c - a;
     const D3 p = cross(direction, edge2);
@@ -77,7 +91,40 @@ std::optional<double> hit(const D3& origin, const D3& direction, const D3& a, co
     if (distance <= 0.0) {
         return std::nullopt;
     }
-    return distance;
+    return TriangleHit{.distance = distance, .u = u, .v = v};
+}
+
+/// `vector` at unit length, or none if it has no length to scale.
+std::optional<Vector3> unit(const D3& vector) noexcept {
+    const double size = std::hypot(vector.x, vector.y, vector.z);
+    if (!(size > 0.0) || !std::isfinite(size)) {
+        return std::nullopt;
+    }
+    return Vector3{.x = vector.x / size, .y = vector.y / size, .z = vector.z / size};
+}
+
+/// The normal of `mesh` at the point `weights` places on its `triangle`
+/// (corners `a`, `b`, `c`): `MeshHit::normal`.
+Vector3 normal_at(const Mesh& mesh, const std::array<std::uint32_t, 3>& triangle, const D3& a,
+                  const D3& b, const D3& c, const TriangleHit& weights) noexcept {
+    const std::size_t count = mesh.normals.size();
+    if (std::ranges::all_of(triangle, [count](std::uint32_t index) { return index < count; })) {
+        // Every index is below the count of normals, just checked.
+        const D3 n0 = widen(mesh.normals[triangle[0]]);
+        const D3 n1 = widen(mesh.normals[triangle[1]]);
+        const D3 n2 = widen(mesh.normals[triangle[2]]);
+        const double w0 = 1.0 - weights.u - weights.v;
+        const D3 blended{.x = (w0 * n0.x) + (weights.u * n1.x) + (weights.v * n2.x),
+                         .y = (w0 * n0.y) + (weights.u * n1.y) + (weights.v * n2.y),
+                         .z = (w0 * n0.z) + (weights.u * n1.z) + (weights.v * n2.z)};
+        if (const std::optional<Vector3> smooth = unit(blended)) {
+            return *smooth;
+        }
+    }
+    // The triangle has an area (the ray met it), so its own normal has a
+    // length: a unit vector, by the right-hand rule of its winding.
+    const std::optional<Vector3> flat = unit(cross(b - a, c - a));
+    return flat.value_or(Vector3{.x = 0.0, .y = 0.0, .z = 1.0});
 }
 
 using detail::Clip;
@@ -98,29 +145,53 @@ float segment_distance(Pixel point, Pixel from, Pixel to) noexcept {
 
 }  // namespace
 
-std::optional<float> pick_mesh(const Ray& ray, const Mesh& mesh) noexcept {
+std::optional<MeshHit> pick_mesh_hit(const Ray& ray, const Mesh& mesh) noexcept {
     const D3 origin = widen(ray.origin);
     const D3 direction = widen(ray.direction);
     const std::size_t count = mesh.positions.size();
-    std::optional<double> nearest;
-    for (const auto& triangle : mesh.triangles) {
+    std::optional<TriangleHit> nearest;
+    std::size_t nearest_index = 0;
+    for (std::size_t index = 0; index < mesh.triangles.size(); ++index) {
+        // index < size(): in range, and this loop runs over every triangle
+        // of every object.
+        const auto& triangle = mesh.triangles[index];
         if (std::ranges::any_of(triangle,
-                                [count](std::uint32_t index) { return index >= count; })) {
+                                [count](std::uint32_t corner) { return corner >= count; })) {
             continue;
         }
         // Every index is below count, just checked: [] cannot read past
-        // the end, and this loop runs over every triangle of every object.
-        const auto distance =
+        // the end.
+        const auto met =
             hit(origin, direction, widen(mesh.positions[triangle[0]]),
                 widen(mesh.positions[triangle[1]]), widen(mesh.positions[triangle[2]]));
-        if (distance && (!nearest || *distance < *nearest)) {
-            nearest = distance;
+        if (met && (!nearest || met->distance < nearest->distance)) {
+            nearest = met;
+            nearest_index = index;
         }
     }
     if (!nearest) {
         return std::nullopt;
     }
-    return static_cast<float>(*nearest);
+    // Only the nearest triangle's corners and normals are read again.
+    const auto& triangle = mesh.triangles[nearest_index];
+    const D3 a = widen(mesh.positions[triangle[0]]);
+    const D3 b = widen(mesh.positions[triangle[1]]);
+    const D3 c = widen(mesh.positions[triangle[2]]);
+    const double distance = nearest->distance;
+    return MeshHit{.distance = static_cast<float>(distance),
+                   .triangle = static_cast<std::uint32_t>(nearest_index),
+                   .point = Point3{.x = origin.x + (direction.x * distance),
+                                   .y = origin.y + (direction.y * distance),
+                                   .z = origin.z + (direction.z * distance)},
+                   .normal = normal_at(mesh, triangle, a, b, c, *nearest)};
+}
+
+std::optional<float> pick_mesh(const Ray& ray, const Mesh& mesh) noexcept {
+    const std::optional<MeshHit> met = pick_mesh_hit(ray, mesh);
+    if (!met) {
+        return std::nullopt;
+    }
+    return met->distance;
 }
 
 float screen_distance(const Polyline& line, const Mat4& view_projection, float width, float height,
