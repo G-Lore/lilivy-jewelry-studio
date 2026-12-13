@@ -49,6 +49,7 @@ add_executable(lilivy_geometry_tests
     geometry/interchange_test.cpp
     geometry/native_test.cpp
     geometry/primitives_test.cpp
+    geometry/surface_test.cpp
     geometry/sweep_test.cpp
     geometry/tessellate_test.cpp
     geometry/transform_test.cpp)
