@@ -503,6 +503,50 @@ TEST_F(Native, RoundTripKeepsAnOval) {
     expect_volume(object.shape, core::volume(core::facets(oval.value())));
 }
 
+// Nor do a step cut and a cabochon: their proportions are the seven
+// numbers every gem keeps, read as their family reads them, and a
+// cabochon's dome is checked against its solid as a faceted gem's corners
+// are.
+TEST_F(Native, RoundTripKeepsAnEmeraldAndACabochon) {
+    const auto size = core::GemSize::length_width(Millimetres{8.0}, Millimetres{6.0});
+    ASSERT_TRUE(size.has_value());
+    const auto emerald = core::Gem::make(core::Cut::Emerald, size.value(),
+                                         core::GemMaterial::Emerald, core::Frame::world());
+    const auto cabochon = core::Gem::make(core::Cut::OvalCabochon, size.value(),
+                                          core::GemMaterial::Quartz, core::Frame::world());
+    ASSERT_TRUE(emerald.has_value() && cabochon.has_value());
+    Document document = design();
+    const core::LayerId stones = document.layers().layers()[1].id;
+    push(document, Edit::add_gem("Emerald", stones, emerald.value(), kDeflection));
+    push(document, Edit::add_gem("Cabochon", stones, cabochon.value(), kDeflection));
+    const auto path = file("step-and-dome.lilivy");
+    ASSERT_TRUE(save_document(path, document).has_value());
+    const auto read = load_document(path, kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    const auto& objects = read->model().objects();
+    ASSERT_GE(objects.size(), 2U);
+    const Object& first = objects[objects.size() - 2];
+    const Object& second = objects.back();
+    const auto* step = std::get_if<core::Gem>(&first.role);
+    const auto* dome = std::get_if<core::Gem>(&second.role);
+    ASSERT_NE(step, nullptr);
+    ASSERT_NE(dome, nullptr);
+    EXPECT_TRUE(*step == emerald.value());
+    EXPECT_TRUE(*dome == cabochon.value());
+    expect_volume(first.shape, core::volume(emerald.value()));
+    expect_volume(second.shape, core::volume(cabochon.value()));
+
+    // A dome edited higher in the file is no longer its solid's.
+    const auto bytes = [&path] {
+        std::ifstream in{path, std::ios::binary};
+        return std::string{std::istreambuf_iterator<char>{in}, {}};
+    }();
+    Parts parts = split(bytes);
+    parts.manifest = replaced(parts.manifest, R"("crown_angle": 70)", R"("crown_angle": 80)");
+    expect_refused(load_bytes("higher.lilivy", join(parts)), file("higher.lilivy"),
+                   "objects[4]'s shape is not the solid of its gem");
+}
+
 // A solid that does not enclose what its gem's facets do is refused: an
 // edited file cannot carry a false carat.
 TEST_F(Native, RefusesAGemWhoseSolidDisagrees) {

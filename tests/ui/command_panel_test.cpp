@@ -944,13 +944,18 @@ private Q_SLOTS:
         type_line(panel, QString{});
         QCOMPARE(last_gem().size().width().value(), 4.0);
 
-        // A step cut.
+        // A step cut and a cabochon, the library's last two families.
         type_line(panel, u"gem emerald 7"_s);
         type_line(panel, u"0,0,0"_s);
         type_line(panel, QString{});
         QCOMPARE(last_gem().cut(), core::Cut::Emerald);
         QCOMPARE(last_gem().size().width().value(), 5.0);
-        QCOMPARE(document.document().model().objects().size(), 4U);
+        type_line(panel, u"gem round-cabochon 8 quartz"_s);
+        type_line(panel, u"0,0,0"_s);
+        type_line(panel, QString{});
+        QCOMPARE(document.document().model().objects().back().name,
+                 std::string{"Round cabochon 8.00 mm Quartz"});
+        QCOMPARE(document.document().model().objects().size(), 5U);
     }
 
     // A refused `gem` says why under the word it refuses, adds nothing and

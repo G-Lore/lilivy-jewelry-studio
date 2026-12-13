@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/gem.hpp"
 
+#include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
@@ -22,7 +24,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <numbers>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -93,10 +97,11 @@ TopoDS_Shape solid_of(const Gem& gem) {
 }
 
 /// The volume the kernel measures, signed as the shape faces: positive
-/// for a solid whose faces face out.
+/// for a solid whose faces face out. Adaptive, to a relative error of
+/// 1e-9, as `volume` measures: the fixed rule is not exact on a spline.
 double signed_volume(const TopoDS_Shape& shape) {
     GProp_GProps properties;
-    BRepGProp::VolumeProperties(shape, properties);
+    BRepGProp::VolumeProperties(shape, properties, 1e-9);
     return properties.Mass();
 }
 
@@ -272,6 +277,104 @@ TEST(MakeGem, EveryStepCutIsTheSolidOfItsFacets) {
             EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
         }
     }
+}
+
+/// The bounds of `shape`, as tight as the kernel finds them.
+std::array<double, 6> bounds_of(const TopoDS_Shape& shape) {
+    Bnd_Box box;
+    BRepBndLib::AddOptimal(shape, box, false, false);
+    std::array<double, 6> bounds{};
+    box.Get(bounds[0], bounds[1], bounds[2], bounds[3], bounds[4], bounds[5]);
+    return bounds;
+}
+
+/// A spherical cap's volume, π h (3 a² + h²) / 6, for a base `base` in
+/// radius and a dome `angle` degrees steep at its edge.
+double cap_volume(double base, double angle) {
+    const double height = base * std::tan(angle / 2.0 * std::numbers::pi / 180.0);
+    return std::numbers::pi * height * ((3.0 * base * base) + (height * height)) / 6.0;
+}
+
+TEST(MakeGem, ARoundCabochonIsASphericalCap) {
+    const Gem gem = fancy(Cut::RoundCabochon, 8.0, 8.0);
+    const TopoDS_Shape solid = solid_of(gem);
+    ASSERT_FALSE(solid.IsNull());
+    EXPECT_EQ(count_of(solid, TopAbs_SOLID), 1);
+    // The dome and its flat base.
+    EXPECT_EQ(count_of(solid, TopAbs_FACE), 2);
+    EXPECT_NEAR(signed_volume(solid), cap_volume(4.0, 70.0), cap_volume(4.0, 70.0) * kRelative);
+    const std::array<double, 6> bounds = bounds_of(solid);
+    const double height = 4.0 * std::tan(35.0 * std::numbers::pi / 180.0);
+    const std::array<double, 6> expected{-4.0, -4.0, 0.0, 4.0, 4.0, height};
+    for (std::size_t at = 0; at < bounds.size(); ++at) {
+        EXPECT_NEAR(bounds.at(at), expected.at(at), 1e-6) << at;
+    }
+}
+
+TEST(MakeGem, AnOvalCabochonIsTheRoundOfItsWidthStretched) {
+    const Gem gem = fancy(Cut::OvalCabochon, 8.0, 6.0);
+    const TopoDS_Shape solid = solid_of(gem);
+    ASSERT_FALSE(solid.IsNull());
+    EXPECT_EQ(count_of(solid, TopAbs_SOLID), 1);
+    const double expected = cap_volume(3.0, 70.0) * 8.0 / 6.0;
+    EXPECT_NEAR(signed_volume(solid), expected, expected * 1e-6);
+    // Its length and its width, and as high as the round of its width.
+    const std::array<double, 6> bounds = bounds_of(solid);
+    EXPECT_NEAR(bounds[3] - bounds[0], 8.0, 1e-6);
+    EXPECT_NEAR(bounds[4] - bounds[1], 6.0, 1e-6);
+    EXPECT_NEAR(bounds[5], 3.0 * std::tan(35.0 * std::numbers::pi / 180.0), 1e-6);
+    // And it is drawn: the stretched sphere meshes.
+    const auto made = make_gem(gem);
+    ASSERT_TRUE(made.has_value());
+    const auto drawn = display(*made, Millimetres{0.01});
+    ASSERT_TRUE(drawn.has_value()) << drawn.error().message;
+    EXPECT_FALSE(drawn->mesh.triangles.empty());
+}
+
+// The corners of a cabochon's range: the lowest dome and a half sphere,
+// round and at the oval's longest, each a solid of its gem's volume.
+TEST(MakeGem, EveryCornerOfTheCabochonsRangeIsASolid) {
+    const double longest = core::maximum_ratio(Cut::OvalCabochon);
+    for (const double angle :
+         {core::Proportions::kDomeAngleMinimum, core::Proportions::kDomeAngleMaximum}) {
+        for (const auto& [cut, length] :
+             {std::pair{Cut::RoundCabochon, 6.0}, std::pair{Cut::OvalCabochon, 6.0 * longest}}) {
+            SCOPED_TRACE(std::to_string(angle) + " " + std::string{core::facts(cut).key});
+            core::ProportionValues values = core::standard_proportions(cut).values();
+            values.crown_angle = core::Degrees{angle};
+            const auto proportions = core::Proportions::make(core::CutFamily::Cabochon, values);
+            ASSERT_TRUE(proportions.has_value());
+            const auto size = GemSize::length_width(Millimetres{length}, Millimetres{6.0});
+            ASSERT_TRUE(size.has_value());
+            const auto gem =
+                Gem::make(cut, size.value(), GemMaterial::Diamond, tilted(), proportions.value());
+            ASSERT_TRUE(gem.has_value());
+            const auto made = make_gem(gem.value());
+            ASSERT_TRUE(made.has_value()) << made.error().message;
+            EXPECT_TRUE(is_solid_of(*made, gem.value()).value_or(false));
+            EXPECT_EQ(count_of(solid_of(gem.value()), TopAbs_SOLID), 1);
+        }
+    }
+}
+
+TEST(MakeGem, ACabochonIsTheSolidOfItsGemAlone) {
+    const Gem gem = fancy(Cut::OvalCabochon, 8.0, 6.0, tilted());
+    const auto made = make_gem(gem);
+    ASSERT_TRUE(made.has_value()) << made.error().message;
+    EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
+    // Not the same stone elsewhere, turned a quarter about its axis, nor a
+    // round of its volume.
+    EXPECT_FALSE(is_solid_of(*made, fancy(Cut::OvalCabochon, 8.0, 6.0)).value_or(true));
+    const Frame& frame = gem.frame();
+    const auto turned = Frame::make(frame.origin(), frame.z(), frame.y());
+    ASSERT_TRUE(turned.has_value());
+    EXPECT_FALSE(is_solid_of(*made, fancy(Cut::OvalCabochon, 8.0, 6.0, *turned)).value_or(true));
+    // Upside down: the same volume and reach, its dome below its base.
+    const Vector3 down{.x = -frame.z().x, .y = -frame.z().y, .z = -frame.z().z};
+    const auto flipped = Frame::make(frame.origin(), down, frame.x());
+    ASSERT_TRUE(flipped.has_value());
+    EXPECT_FALSE(is_solid_of(*made, fancy(Cut::OvalCabochon, 8.0, 6.0, *flipped)).value_or(true));
+    EXPECT_FALSE(is_solid_of(*made, fancy(Cut::RoundBrilliant, 6.0, 6.0, frame)).value_or(true));
 }
 
 }  // namespace
