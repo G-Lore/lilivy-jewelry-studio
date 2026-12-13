@@ -9,6 +9,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/command_catalogue.hpp
     include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/document_controller.hpp
+    include/lilivy/ui/gem_titles.hpp
     include/lilivy/ui/file_path.hpp
     include/lilivy/ui/gumball.hpp
     include/lilivy/ui/icons.hpp
@@ -34,6 +35,7 @@ add_library(lilivy_ui STATIC
     src/command_catalogue.cpp
     src/command_panel.cpp
     src/document_controller.cpp
+    src/gem_titles.cpp
     src/gumball.cpp
     src/icons.cpp
     src/interchange.cpp
@@ -88,6 +90,7 @@ qt_add_resources(lilivy_ui "icons"
         icons/dock-float.svg
         icons/extrude.svg
         icons/fillet.svg
+        icons/gem.svg
         icons/intersection.svg
         icons/layer-current.svg
         icons/layer-hidden.svg

@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPlainTextEdit>
@@ -34,6 +35,7 @@
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/facets.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/gem_material.hpp"
@@ -839,6 +841,79 @@ private Q_SLOTS:
         QCOMPARE(model().size(), 2U);
         QVERIFY(std::holds_alternative<core::Gem>(model().front().role));
         QCOMPARE(model().front().revision, 0U);
+    }
+
+    // `gem` adds a round brilliant at the point, named for its cut, size
+    // and material, on a Gems layer it makes in the same step when the
+    // document has none: one undo takes back both. A second gem reuses
+    // the layer, and the log gives each one's estimated weight.
+    void gem_adds_a_stone_on_the_gems_layer() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto carats = [](const geometry::Object& object) {
+            return QLocale().toString(
+                core::estimate_carat(std::get<core::Gem>(object.role)).value(), 'f', 3);
+        };
+        const auto model = [&document] { return document.document().model().objects(); };
+        const auto gems_layer = [&document] {
+            return document.document().layers().id_of(kGemsLayer);
+        };
+
+        type_line(panel, u"gem round 1.5 2,3,1"_s);
+        QCOMPARE(model().size(), 1U);
+        const geometry::Object& first = model().front();
+        QCOMPARE(first.name, std::string{"Round 1.50 mm Diamond"});
+        QCOMPARE(log_of(panel).last(), u"Added Round 1.50 mm Diamond, %1 ct"_s.arg(carats(first)));
+        const auto* gem = std::get_if<core::Gem>(&first.role);
+        QVERIFY(gem != nullptr);
+        QCOMPARE(gem->cut(), core::Cut::RoundBrilliant);
+        QCOMPARE(gem->material(), core::GemMaterial::Diamond);
+        QVERIFY(is_at(gem->frame().origin(), 2.0, 3.0, 1.0));
+        QVERIFY(gems_layer().has_value());
+        QCOMPARE(first.layer, *gems_layer());
+        const auto layer = document.document().layers().layer(*gems_layer());
+        QVERIFY(layer.has_value());
+        QVERIFY(layer->get().colour == kGemsLayerColour);
+
+        document.undo();
+        QVERIFY(model().empty());
+        QVERIFY(!gems_layer().has_value());
+        document.redo();
+        const std::size_t layer_count = document.document().layers().layers().size();
+
+        type_line(panel, u"gem round 6.5 0,0,0 ruby 0.4 15"_s);
+        QCOMPARE(model().size(), 2U);
+        QCOMPARE(model().back().name, std::string{"Round 6.50 mm Ruby"});
+        QCOMPARE(model().back().layer, *gems_layer());
+        QCOMPARE(document.document().layers().layers().size(), layer_count);
+        QCOMPARE(log_of(panel).last(),
+                 u"Added Round 6.50 mm Ruby, %1 ct; the depth and the angle take effect once "
+                 "gems sit on surfaces"_s.arg(carats(model().back())));
+    }
+
+    // A refused `gem` says why under the word it refuses, and adds nothing.
+    void gem_refuses_what_it_cannot_make() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto refused = [&panel](const QString& line, int column, const QString& reason) {
+            type_line(panel, line);
+            const QStringList lines = log_of(panel);
+            QCOMPARE(lines.at(lines.size() - 2), QString(column + 2, u' ') + u'^');
+            QVERIFY2(lines.last().startsWith(reason), qPrintable(lines.last()));
+        };
+
+        refused(u"gem kite 1.5 0,0,0"_s, 4, u"No cut is named 'kite'; type one of round, oval"_s);
+        refused(u"gem oval 7x5 0,0,0"_s, 4,
+                u"The oval cut is not in the library yet; type round"_s);
+        refused(u"gem round big 0,0,0"_s, 10, u"Type the size in millimetres"_s);
+        refused(u"gem round 40 0,0,0"_s, 10, u"A gem is 0.5 to 30 mm across"_s);
+        refused(u"gem round 7x5 0,0,0"_s, 10, u"The round cut has one diameter"_s);
+        refused(u"gem round 1.5 0,0,0 opal"_s, 20,
+                u"No gem material is named 'opal'; type one of diamond, moissanite"_s);
+        QVERIFY(document.document().model().objects().empty());
+        QVERIFY(!document.document().can_undo());
     }
 
     // Placing a metal object moves its shape and keeps its alloy.

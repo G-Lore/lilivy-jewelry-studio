@@ -9,6 +9,7 @@
 #include <expected>
 #include <map>
 #include <optional>
+#include <span>
 
 #include "lilivy/core/alloy.hpp"
 
@@ -47,6 +48,12 @@ enum class ObjectKind : std::uint8_t {
 /// what its metal solids weigh cast (`core::casting_weight`: volume times density), summed,
 /// in grams. Plain objects and metal ones that are not solids add nothing to it. A role is not
 /// geometry: the weight is worked out from the cached volume, with no kernel call.
+///
+/// When one object is shown and it is a gem (`core::Gem`, ADR022), rows give its cut, its
+/// stone size (a diameter, or a length by a width), its material and its proportions (table,
+/// crown and pavilion angles and girdle; the rest as the tooltip). When any object shown is a
+/// gem, a Carat row gives what the gems weigh, summed (`core::estimate_carat`): worked out in
+/// core from the gem's facets, with no kernel call.
 ///
 /// The layer (object name `properties_layer`) is a combo of the document's
 /// layers with their colours: choosing one (a choice, not the wheel over it)
@@ -110,6 +117,8 @@ private:
     /// Shows the metal and weight rows, or hides them when no object shown
     /// is metal.
     void show_metals(const Metals& metals);
+    /// Shows the gem rows for `objects`, the objects shown, or hides them.
+    void show_gems(std::span<const geometry::Object* const> objects);
     /// Counts `object`, of which the kernel says `facts`, into `metals`.
     static void count_metal(Metals& metals, const geometry::Object& object, const Facts& facts);
     /// What the kernel says of `object`, from the cache if it is there.
@@ -134,6 +143,11 @@ private:
     QLabel* volume_;
     QLabel* metal_;
     QLabel* weight_;
+    QLabel* cut_;
+    QLabel* stone_;
+    QLabel* material_;
+    QLabel* proportions_;
+    QLabel* carat_;
     QLabel* mesh_;
     QLabel* objects_;
     QLabel* layers_;

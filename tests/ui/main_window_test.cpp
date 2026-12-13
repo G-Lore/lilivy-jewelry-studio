@@ -24,6 +24,7 @@
 #include <QWidget>
 #include <QtLogging>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -31,9 +32,12 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/facets.hpp"
+#include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/snap.hpp"
@@ -565,6 +569,36 @@ private Q_SLOTS:
         document.select_all();
         QCOMPARE(properties_text(window, u"properties_volume"_s),
                  u"%1 mm³"_s.arg(locale.toString(*sphere_volume, 'f', 3)));
+    }
+
+    // File > Open reads every version of the format the program has
+    // written (ADR021), and Properties shows the gem a version 3 file
+    // keeps as a gem.
+    void open_reads_every_golden_file() {
+        DocumentController document;
+        MainWindow window(document);
+        for (const auto* name : {"v1.lilivy", "v2.lilivy", "v3.lilivy"}) {
+            const QString path =
+                QString::fromUtf8(LILIVY_TEST_DATA_DIR "/native/") + QString::fromUtf8(name);
+            QVERIFY2(window.open_from(path), name);
+            QVERIFY2(!document.document().model().objects().empty(), name);
+        }
+        const auto objects = document.document().model().objects();
+        const auto stone = std::ranges::find_if(objects, [](const geometry::Object& object) {
+            return std::holds_alternative<core::Gem>(object.role);
+        });
+        QVERIFY(stone != objects.end());
+        const geometry::ObjectId stone_id = stone->id;
+        const core::Gem gem = std::get<core::Gem>(stone->role);
+        // The golden file hides the layer the gem is on, and a hidden
+        // object cannot be selected.
+        QVERIFY(document.push(geometry::Edit::set_layer_visible(stone->layer, true)));
+        document.set_selection(std::array{stone_id});
+        QCOMPARE(document.selection().ids().size(), 1U);
+        QCOMPARE(properties_text(window, u"properties_cut"_s), u"Round"_s);
+        QCOMPARE(properties_text(window, u"properties_material"_s), u"Ruby"_s);
+        QCOMPARE(properties_text(window, u"properties_carat"_s),
+                 u"%1 ct"_s.arg(QLocale().toString(core::estimate_carat(gem).value(), 'f', 3)));
     }
 
     // A file that cannot be opened is reported, and the open document stays.

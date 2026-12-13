@@ -22,6 +22,10 @@
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/facets.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
@@ -266,6 +270,53 @@ private Q_SLOTS:
         QVERIFY(!shown(panel, u"properties_weight"_s));
         document.select_none();
         QVERIFY(!shown(panel, u"properties_metal"_s));
+    }
+
+    // One gem: its cut, size, material, proportions and estimated weight,
+    // none of them a metal. Several objects: the weight of the gems among
+    // them alone; no gem, no gem rows.
+    void gem_shows_its_cut_and_carat() {
+        DocumentController document;
+        const PropertiesPanel panel(document);
+        const auto gem = core::Gem::make(core::Cut::RoundBrilliant,
+                                         core::GemSize::diameter(Millimetres{6.5}).value(),
+                                         core::GemMaterial::Sapphire, core::Frame::world());
+        QVERIFY(gem.has_value());
+        auto added =
+            geometry::Edit::add_gem("Stone", LayerTable::kDefaultLayer, *gem, kDisplayDeflection);
+        QVERIFY(added.has_value());
+        QVERIFY(document.push(*std::move(added)));
+        add_cube(document, "Shank", 10.0);
+        const geometry::ObjectId stone = document.document().model().objects()[0].id;
+        const geometry::ObjectId shank = document.document().model().objects()[1].id;
+        const QLocale locale;
+        const QString carat =
+            u"%1 ct"_s.arg(locale.toString(core::estimate_carat(*gem).value(), 'f', 3));
+
+        document.set_selection(std::array{stone});
+        QCOMPARE(text_of(panel, u"properties_cut"_s), u"Round"_s);
+        QCOMPARE(text_of(panel, u"properties_stone"_s),
+                 u"%1 mm"_s.arg(locale.toString(6.5, 'f', 3)));
+        QCOMPARE(text_of(panel, u"properties_material"_s), u"Sapphire"_s);
+        QVERIFY2(text_of(panel, u"properties_proportions"_s).startsWith(u"Table "_s),
+                 qPrintable(text_of(panel, u"properties_proportions"_s)));
+        QCOMPARE(text_of(panel, u"properties_carat"_s), carat);
+        QVERIFY(!shown(panel, u"properties_metal"_s));
+        QVERIFY(!shown(panel, u"properties_weight"_s));
+
+        // A gem beside a metal shank leaves the metal's alloy as it is.
+        QVERIFY(document.push(geometry::Edit::set_metal(shank, core::Alloy::Gold18kYellow)));
+        document.select_all();
+        QVERIFY(!shown(panel, u"properties_cut"_s));
+        QVERIFY(!shown(panel, u"properties_material"_s));
+        QCOMPARE(text_of(panel, u"properties_carat"_s), carat);
+        QCOMPARE(text_of(panel, u"properties_metal"_s), u"18k yellow gold"_s);
+
+        document.set_selection(std::array{shank});
+        QVERIFY(!shown(panel, u"properties_carat"_s));
+        QVERIFY(!shown(panel, u"properties_cut"_s));
+        document.select_none();
+        QVERIFY(!shown(panel, u"properties_carat"_s));
     }
 };
 

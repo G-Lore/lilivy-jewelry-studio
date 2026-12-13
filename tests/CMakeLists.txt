@@ -138,6 +138,9 @@ endif()
 set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
 lilivy_set_warnings(lilivy_ui_tests)
+# The golden document files, which File > Open reads too (ADR021).
+target_compile_definitions(lilivy_ui_tests PRIVATE
+    LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 # The same qt.conf as the application (cmake/QtRuntime.cmake), so the msvc
 # job's run of these tests is also the check that the program finds its
 # plugins.
