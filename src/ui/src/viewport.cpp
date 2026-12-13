@@ -1087,6 +1087,14 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
         QOpenGLWidget::mouseDoubleClickEvent(event);
         return;
     }
+    // The second press of two quick clicks, which Qt sends as a
+    // double-click: a press like the first, whose release is a click.
+    if (clicks_only_) {
+        left_pressed_at_ = event->position().toPoint();
+        last_click_at_.reset();
+        event->accept();
+        return;
+    }
     // Qt sends the first click of a double-click as a click, at the same
     // place; the double-click takes it back.
     const bool withdraws =

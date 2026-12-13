@@ -25,6 +25,8 @@
 #include "command_panel_internal.hpp"
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
@@ -34,9 +36,11 @@
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/fillet.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/surface.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
@@ -185,6 +189,43 @@ std::optional<std::uint32_t> edge_at(const geometry::Object& object,
     return std::ranges::min(candidates, {}, &Candidate::depth).index;
 }
 
+/// A face a click meets while a command waits for points on surfaces: the
+/// object's, and where on its display mesh.
+struct SurfaceHit {
+    geometry::ObjectId object;
+    core::MeshHit hit;
+};
+
+/// The face of an object of `document` that `request`'s ray meets first,
+/// of those on visible layers, if its layer is unlocked (a locked object is
+/// drawn, and hides what is behind it). Gems are left out: they neither
+/// take a gem nor hide the surface they sit on.
+std::optional<SurfaceHit> surface_at(const geometry::Document& document,
+                                     const PickRequest& request) noexcept {
+    const core::LayerTable& layers = document.layers();
+    std::optional<SurfaceHit> nearest;
+    bool nearest_selectable = false;
+    for (const geometry::Object& object : document.model().objects()) {
+        if (!layers.is_visible(object.layer) || std::holds_alternative<core::Gem>(object.role)) {
+            continue;
+        }
+        const std::optional<core::MeshHit> met = core::pick_mesh_hit(request.ray, object.mesh);
+        if (met && (!nearest || met->distance < nearest->hit.distance)) {
+            nearest = SurfaceHit{.object = object.id, .hit = *met};
+            nearest_selectable = selectable(object, layers);
+        }
+    }
+    if (!nearest_selectable) {
+        return std::nullopt;
+    }
+    return nearest;
+}
+
+/// How long the line drawn along the normal under the cursor is.
+constexpr double kNormalLine = 1.0;
+
+/// The words a wait for points on surfaces asks with.
+QString surface_question() { return CommandPanel::tr("Point on surface; Enter or Esc to finish:"); }
 
 }  // namespace
 
@@ -306,6 +347,10 @@ CommandPanel::EdgePrompt* CommandPanel::edge_prompt() noexcept {
     return prompt_ ? std::get_if<EdgePrompt>(&*prompt_) : nullptr;
 }
 
+CommandPanel::SurfacePrompt* CommandPanel::surface_prompt() noexcept {
+    return prompt_ ? std::get_if<SurfacePrompt>(&*prompt_) : nullptr;
+}
+
 CommandPanel::ArgumentPrompt* CommandPanel::argument_prompt() noexcept {
     return prompt_ ? std::get_if<ArgumentPrompt>(&*prompt_) : nullptr;
 }
@@ -375,6 +420,10 @@ QString CommandPanel::describe(const ClickedPoint& clicked) {
 void CommandPanel::hover(const PickRequest& request) {
     last_view_ = request.view;
     last_hover_ = request;
+    if (surface_prompt() != nullptr) {
+        hover_surface(request);
+        return;
+    }
     // One snap search per move, for the marker and the status bar alike.
     const std::optional<ClickedPoint> clicked = clicked_point(request);
     Q_EMIT this->pointed(clicked ? std::optional{clicked->point} : std::nullopt);
@@ -384,6 +433,42 @@ void CommandPanel::hover(const PickRequest& request) {
         return;
     }
     viewports_->set_marker(request.view, clicked->point, describe(*clicked));
+}
+
+void CommandPanel::hover_surface(const PickRequest& request) {
+    SurfacePrompt* placing = surface_prompt();
+    if (placing == nullptr) {
+        return;
+    }
+    // The display mesh only, never the kernel: this runs on every move.
+    const geometry::Document& document = document_->document();
+    const std::optional<SurfaceHit> under = surface_at(document, request);
+    if (!under) {
+        placing->normal_line.reset();
+        show_overlay();
+        viewports_->clear_marker();
+        Q_EMIT this->pointed(std::nullopt);
+        return;
+    }
+    const core::Point3& at = under->hit.point;
+    // Drawn on the side the eye sees, where a click puts the gem: an open
+    // surface's normal is turned so (`geometry::surface_frame`), and a
+    // solid's nearest face already faces the eye.
+    const core::Vector3& wound = under->hit.normal;
+    const double facing = (wound.x * static_cast<double>(request.ray.direction.x)) +
+                          (wound.y * static_cast<double>(request.ray.direction.y)) +
+                          (wound.z * static_cast<double>(request.ray.direction.z));
+    const core::Vector3 normal =
+        facing > 0.0 ? core::Vector3{.x = -wound.x, .y = -wound.y, .z = -wound.z} : wound;
+    placing->normal_line = core::Polyline{.points = {at,
+                                                     {.x = at.x + (kNormalLine * normal.x),
+                                                      .y = at.y + (kNormalLine * normal.y),
+                                                      .z = at.z + (kNormalLine * normal.z)}}};
+    show_overlay();
+    const auto object = document.model().object(under->object);
+    viewports_->set_marker(request.view, at,
+                           object ? QString::fromStdString(object->get().name) : QString{});
+    Q_EMIT this->pointed(at);
 }
 
 void CommandPanel::hover_again() {
@@ -492,6 +577,10 @@ bool CommandPanel::take_click(const PickRequest& request) {
         }
         return true;
     }
+    if (surface_prompt() != nullptr) {
+        take_surface_click(request);
+        return true;
+    }
     EdgePrompt* picking = edge_prompt();
     if (picking == nullptr) {
         return false;
@@ -513,6 +602,37 @@ bool CommandPanel::take_click(const PickRequest& request) {
     return true;
 }
 
+void CommandPanel::take_surface_click(const PickRequest& request) {
+    const WaitCursor busy;  // The kernel finds the point on this thread.
+    const geometry::Document& document = document_->document();
+    const std::optional<SurfaceHit> under = surface_at(document, request);
+    if (!under) {
+        report(tr("No surface is there: click the faces of an object, or type a point"));
+        return;
+    }
+    // The hit names an object of the model, just read.
+    const auto object = document.model().object(under->object);
+    if (!object) {
+        return;
+    }
+    // The kernel's point and normal, once: the mesh lies within the
+    // display deflection of the faces.
+    const core::Vec3 back = request.ray.direction * -1.0F;
+    const auto exact = geometry::surface_frame(object->get().shape, under->hit.point,
+                                               core::Vector3{.x = static_cast<double>(back.x),
+                                                             .y = static_cast<double>(back.y),
+                                                             .z = static_cast<double>(back.z)});
+    if (!exact) {
+        report(QString::fromStdString(exact.error().message));
+        return;
+    }
+    report(kPrompt.toString() + u"%1,%2,%3 (%4)"_s.arg(exact->point.x)
+                                    .arg(exact->point.y)
+                                    .arg(exact->point.z)
+                                    .arg(QString::fromStdString(object->get().name)));
+    answer_surface(*exact);
+}
+
 bool CommandPanel::withdraw_click() {
     if (ArgumentPrompt* asking = argument_prompt()) {
         if (asking->before_click) {
@@ -528,6 +648,12 @@ bool CommandPanel::withdraw_click() {
     if (EdgePrompt* picking = edge_prompt()) {
         picking->picked = picking->before_click;
         show_overlay();
+        return true;
+    }
+    // While a command places on surfaces, the views make a double-click a
+    // second click (`set_clicks_only`): no click is withdrawn, and if one
+    // were, nothing is taken back.
+    if (surface_prompt() != nullptr) {
         return true;
     }
     std::optional<RunByClick> ran = std::exchange(ran_by_click_, std::nullopt);
@@ -576,6 +702,9 @@ void CommandPanel::show_overlay() {
             }
         }
         lines.push_back(std::move(so_far));
+    } else if (const SurfacePrompt* placing = surface_prompt();
+               placing != nullptr && placing->normal_line) {
+        lines.push_back(*placing->normal_line);
     }
     viewports_->set_overlay(lines);
 }
@@ -619,6 +748,46 @@ void CommandPanel::finish_edge_prompt() {
     push(*std::move(edit), done);
 }
 
+void CommandPanel::start_surface_prompt(const ParsedCommand& command, SurfaceHandler handler) {
+    prompt_ = SurfacePrompt{.command = command, .handler = handler, .placed = 0, .normal_line = {}};
+    // Two quick clicks are two points, not a double-click.
+    viewports_->set_clicks_only(true);
+    Q_EMIT this->waiting_changed();
+    const QString asking = surface_question();
+    report(asking);
+    input_->setPlaceholderText(asking);
+    show_overlay();
+    hover_again();
+}
+
+void CommandPanel::answer_surface(const geometry::SurfacePoint& at) {
+    SurfacePrompt* placing = surface_prompt();
+    if (placing == nullptr) {
+        return;
+    }
+    // The command still waits while it pushes its edit, which must not
+    // cancel it: whoever hears of the change (the gumball) sees it waiting.
+    const ParsedCommand command = placing->command;
+    const SurfaceHandler handler = placing->handler;
+    const WaitCursor busy;  // The kernel makes the result on this thread.
+    answering_ = true;
+    const bool placed = std::invoke(handler, this, command, at);
+    answering_ = false;
+    if (SurfacePrompt* still = surface_prompt(); still != nullptr && placed) {
+        ++still->placed;
+    }
+}
+
+void CommandPanel::finish_surface_prompt() {
+    const SurfacePrompt* placing = surface_prompt();
+    if (placing == nullptr) {
+        return;
+    }
+    const std::size_t placed = placing->placed;
+    end_prompt();
+    report(placed == 1 ? tr("Finished: 1 placed") : tr("Finished: %1 placed").arg(placed));
+}
+
 void CommandPanel::cancel_prompt(const QString& why) {
     end_prompt();
     report(why);
@@ -630,6 +799,7 @@ void CommandPanel::end_prompt() {
     input_->setPlaceholderText(command_placeholder());
     show_overlay();
     viewports_->clear_marker();
+    viewports_->set_clicks_only(false);
     if (was_waiting) {
         Q_EMIT this->waiting_changed();
     }

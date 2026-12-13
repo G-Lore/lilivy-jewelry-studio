@@ -56,6 +56,10 @@ public:
     /// Takes the marker away from every view.
     void clear_marker();
 
+    /// Makes a double-click a second click in every view, or not
+    /// (`Viewport::set_clicks_only`).
+    void set_clicks_only(bool on);
+
     /// Draws the gumball at `centre` in every view, or in none
     /// (`Viewport::set_gumball`).
     void set_gumball(const std::optional<core::Point3>& centre);

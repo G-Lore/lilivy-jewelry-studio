@@ -92,6 +92,12 @@ void ViewportGrid::set_overlay(std::span<const core::Polyline> lines) {
     }
 }
 
+void ViewportGrid::set_clicks_only(bool on) {
+    for (Viewport* view : viewports_) {
+        view->set_clicks_only(on);
+    }
+}
+
 void ViewportGrid::set_marker(StandardView view, const std::optional<core::Point3>& point,
                               const QString& text) {
     for (Viewport* each : viewports_) {
