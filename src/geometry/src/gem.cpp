@@ -3,31 +3,19 @@
 
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
-#include <BRepBuilderAPI_MakeEdge.hxx>
-#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
-#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <NCollection_IndexedMap.hxx>
-#include <Precision.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
-#include <TopoDS_Edge.hxx>
-#include <TopoDS_Face.hxx>
-#include <TopoDS_Shell.hxx>
-#include <TopoDS_Solid.hxx>
 #include <TopoDS_Vertex.hxx>
-#include <TopoDS_Wire.hxx>
 #include <gp.hxx>
 #include <gp_Ax2.hxx>
-#include <gp_Ax3.hxx>
-#include <gp_Dir.hxx>
 #include <gp_GTrsf.hxx>
-#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 
@@ -37,14 +25,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <format>
-#include <map>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "errors.hpp"
+#include "frame_placement.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/gem.hpp"
@@ -52,6 +40,7 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "polyhedron_solid.hpp"
 #include "shape_access.hpp"
 #include "valid.hpp"
 
@@ -60,16 +49,6 @@ namespace lilivy::geometry {
 namespace {
 
 gp_Pnt to_pnt(const core::Point3& point) { return {point.x, point.y, point.z}; }
-
-gp_Dir to_dir(const core::Vector3& vector) { return {vector.x, vector.y, vector.z}; }
-
-/// What carries a gem's own frame to where `frame` places it.
-gp_Trsf placement_of(const core::Frame& frame) {
-    gp_Trsf placement;
-    placement.SetDisplacement(gp_Ax3{},
-                              gp_Ax3{to_pnt(frame.origin()), to_dir(frame.z()), to_dir(frame.x())});
-    return placement;
-}
 
 /// How far, against its length, a cabochon's solid may reach past its dome
 /// in the gem's own frame, or fall short of it, and still be its dome: the
@@ -87,7 +66,7 @@ constexpr double kDomeBounds = 1e-6;
 TopoDS_Shape cabochon_solid(const core::Gem& gem, const core::Dome& cap) {
     // `dome` at the gem's frame; null if it could not be placed.
     const auto placed_at_frame = [&gem](const TopoDS_Shape& dome) {
-        BRepBuilderAPI_Transform placed{dome, placement_of(gem.frame()), true};
+        BRepBuilderAPI_Transform placed{dome, detail::placement_of(gem.frame()), true};
         return placed.IsDone() ? placed.Shape() : TopoDS_Shape{};
     };
     // The sphere's centre lies this far below the base.
@@ -109,7 +88,7 @@ TopoDS_Shape cabochon_solid(const core::Gem& gem, const core::Dome& cap) {
 /// along y, and from its base at 0 to its height along z.
 bool spans_dome(const Shape& shape, const core::Gem& gem, const core::Dome& cap) {
     BRepBuilderAPI_Transform local{detail::ShapeAccess::occt(shape),
-                                   placement_of(gem.frame()).Inverted(), true};
+                                   detail::placement_of(gem.frame()).Inverted(), true};
     Bnd_Box box;
     BRepBndLib::AddOptimal(local.Shape(), box, /*useTriangulation=*/false,
                            /*useShapeTolerance=*/false);
@@ -138,46 +117,6 @@ bool spans_dome(const Shape& shape, const core::Gem& gem, const core::Dome& cap)
 /// meets the cap's closed form. Both far below this.
 constexpr double kVolumeAgreement = 1e-6;
 
-/// The plane of `face`, facing the way its positions wind (counter-clockwise
-/// seen from the side its normal points to), through their centroid; none
-/// if they enclose no area. Newell's method, which averages every edge's
-/// part of the normal, so that rounding in one position does not tilt it.
-std::optional<gp_Pln> plane_of(const core::Polyhedron& polyhedron,
-                               const std::vector<std::uint32_t>& face) {
-    double centre_x = 0.0;
-    double centre_y = 0.0;
-    double centre_z = 0.0;
-    for (const std::uint32_t index : face) {
-        const core::Point3& point = polyhedron.positions.at(index);
-        centre_x += point.x;
-        centre_y += point.y;
-        centre_z += point.z;
-    }
-    const auto corners = static_cast<double>(face.size());
-    const core::Point3 centre{
-        .x = centre_x / corners, .y = centre_y / corners, .z = centre_z / corners};
-    double normal_x = 0.0;
-    double normal_y = 0.0;
-    double normal_z = 0.0;
-    for (std::size_t at = 0; at < face.size(); ++at) {
-        const core::Point3& here = polyhedron.positions.at(face[at]);
-        const core::Point3& next = polyhedron.positions.at(face[(at + 1) % face.size()]);
-        const double here_x = here.x - centre.x;
-        const double here_y = here.y - centre.y;
-        const double here_z = here.z - centre.z;
-        const double next_x = next.x - centre.x;
-        const double next_y = next.y - centre.y;
-        const double next_z = next.z - centre.z;
-        normal_x += (here_y * next_z) - (here_z * next_y);
-        normal_y += (here_z * next_x) - (here_x * next_z);
-        normal_z += (here_x * next_y) - (here_y * next_x);
-    }
-    if (std::hypot(normal_x, normal_y, normal_z) <= Precision::Confusion()) {
-        return std::nullopt;
-    }
-    return gp_Pln{to_pnt(centre), gp_Dir{normal_x, normal_y, normal_z}};
-}
-
 }  // namespace
 
 std::expected<Shape, GeometryError> make_gem(const core::Gem& gem) noexcept {
@@ -190,58 +129,12 @@ std::expected<Shape, GeometryError> make_gem(const core::Gem& gem) noexcept {
             }
             return detail::valid(solid, "gem");
         }
-        const core::Polyhedron polyhedron = core::facets(gem);
-        const BRep_Builder builder;
-
-        // One kernel vertex per position, one kernel edge per pair of
-        // positions that faces share: each made once, and every face that
-        // meets there holds the same one, so the faces are joined by
-        // construction and nothing is left for sewing to guess.
-        std::vector<TopoDS_Vertex> vertices(polyhedron.positions.size());
-        for (std::size_t index = 0; index < vertices.size(); ++index) {
-            builder.MakeVertex(vertices[index], to_pnt(polyhedron.positions[index]),
-                               Precision::Confusion());
+        std::string failure;
+        const TopoDS_Shape solid =
+            detail::polyhedron_solid(core::facets(gem), "facet", "the gem", failure);
+        if (solid.IsNull()) {
+            return detail::fail(GeometryErrorKind::KernelFailure, failure);
         }
-        // Keyed by the lower index first; the edge runs from it to the higher.
-        std::map<std::pair<std::uint32_t, std::uint32_t>, TopoDS_Edge> edges;
-        const auto edge_between = [&](std::uint32_t from, std::uint32_t to) {
-            const auto key = std::pair{std::min(from, to), std::max(from, to)};
-            auto found = edges.find(key);
-            if (found == edges.end()) {
-                BRepBuilderAPI_MakeEdge made{vertices.at(key.first), vertices.at(key.second)};
-                found = edges.emplace(key, made.Edge()).first;
-            }
-            // Along the face's winding: reversed where it runs high to low.
-            return from < to ? found->second : TopoDS::Edge(found->second.Reversed());
-        };
-
-        TopoDS_Shell shell;
-        builder.MakeShell(shell);
-        for (std::size_t number = 0; number < polyhedron.faces.size(); ++number) {
-            const std::vector<std::uint32_t>& face = polyhedron.faces[number];
-            const std::optional<gp_Pln> plane = plane_of(polyhedron, face);
-            if (!plane) {
-                return detail::fail(GeometryErrorKind::KernelFailure,
-                                    std::format("facet {} of the gem has no area", number));
-            }
-            TopoDS_Wire wire;
-            builder.MakeWire(wire);
-            for (std::size_t at = 0; at < face.size(); ++at) {
-                builder.Add(wire, edge_between(face[at], face[(at + 1) % face.size()]));
-            }
-            wire.Closed(true);
-            const BRepBuilderAPI_MakeFace made{*plane, wire, true};
-            if (!made.IsDone()) {
-                return detail::fail(GeometryErrorKind::KernelFailure,
-                                    std::format("facet {} of the gem could not be made", number));
-            }
-            builder.Add(shell, made.Face());
-        }
-        shell.Closed(BRep_Tool::IsClosed(shell));
-
-        TopoDS_Solid solid;
-        builder.MakeSolid(solid);
-        builder.Add(solid, shell);
         return detail::valid(solid, "gem");
     });
 }
