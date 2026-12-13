@@ -37,6 +37,7 @@
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/cutter.hpp"
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
@@ -54,6 +55,7 @@
 #include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/curves.hpp"
+#include "lilivy/geometry/cutter.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -280,6 +282,7 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                 {text("cut"), text("size"), optional_text("material"), optional_length("depth"),
                  optional_angle("angle")},
                 &CommandPanel::run_gem);
+    add_command("cutter", {}, &CommandPanel::run_cutter);
     add_command("move", {point("vector")}, &CommandPanel::run_move);
     add_command("rotate",
                 {angle("angle"), optional_point("axis point"), optional_point("axis direction")},
@@ -1026,6 +1029,55 @@ bool CommandPanel::place_gem(const ParsedCommand& command, const geometry::Surfa
                              .arg(QString::fromStdString(name),
                                   QLocale().toString(core::estimate_carat(*gem).value(), 'f', 3));
     return push(parts.size() == 1 ? std::move(parts.front()) : Edit::group(std::move(parts)), done);
+}
+
+void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
+    const auto ids = document_->selection().ids();
+    if (ids.empty()) {
+        report(tr("Nothing is selected"));
+        return;
+    }
+    const auto plain = std::ranges::find_if(ids, [this](geometry::ObjectId id) {
+        return !std::holds_alternative<core::Gem>(selected_object(id).role);
+    });
+    if (plain != ids.end()) {
+        report(tr("'%1' is not a gem: select only gems to make their cutters")
+                   .arg(QString::fromStdString(selected_object(*plain).name)));
+        return;
+    }
+
+    // On the Cutters layer, made in the same step if the document has none:
+    // the id the table will give it is known before the group is applied.
+    const core::LayerTable& layers = document_->document().layers();
+    const std::optional<core::LayerId> existing = layers.id_of(kCuttersLayer);
+    const core::LayerId layer = existing.value_or(layers.next_id());
+    std::vector<Edit> parts;
+    if (!existing) {
+        parts.push_back(Edit::add_layer(std::string{kCuttersLayer}, kCuttersLayerColour));
+    }
+    for (const geometry::ObjectId id : ids) {
+        const geometry::Object& stone = selected_object(id);
+        const auto* gem = std::get_if<core::Gem>(&stone.role);
+        if (gem == nullptr) {
+            return;  // Refused above, before any cutter was made.
+        }
+        const auto cutter = geometry::make_cutter(*gem, core::CutterSpec::standard());
+        if (!cutter) {
+            report(tr("No cutter for '%1': %2")
+                       .arg(QString::fromStdString(stone.name),
+                            QString::fromStdString(cutter.error().message)));
+            return;
+        }
+        auto added = Edit::add_object("Cutter — " + stone.name, layer, *cutter, kDisplayDeflection);
+        if (!added) {
+            report(QString::fromStdString(added.error().message));
+            return;
+        }
+        parts.push_back(*std::move(added));
+    }
+    // One edit, one undo step, the layer with them.
+    push(Edit::group(std::move(parts)),
+         ids.size() == 1 ? tr("Added 1 cutter") : tr("Added %1 cutters").arg(ids.size()));
 }
 
 void CommandPanel::run_move(const ParsedCommand& command) {

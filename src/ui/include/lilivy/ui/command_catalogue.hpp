@@ -307,6 +307,16 @@ inline constexpr std::array kCommands{
         .group = 1,
         .quick = false,
         .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "cutter",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Cutter"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "A cutting solid for each selected gem, for a difference to cut its seat"),
+        .tab = RibbonTab::Gems,
+        .group = 2,
+        .quick = false,
+        .needs = Needs::Selection},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

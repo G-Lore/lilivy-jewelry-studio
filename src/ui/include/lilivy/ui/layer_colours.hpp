@@ -22,4 +22,10 @@ namespace lilivy::ui {
 inline constexpr std::string_view kGemsLayer = "Gems";
 inline constexpr core::Rgb kGemsLayerColour{.red = 226, .green = 232, .blue = 238};
 
+/// The layer every new cutter goes on, made by the `cutter` command when
+/// the document has none, and its colour: a muted red, what is to be taken
+/// away, apart from the metal's gold and the stones' near-white.
+inline constexpr std::string_view kCuttersLayer = "Cutters";
+inline constexpr core::Rgb kCuttersLayerColour{.red = 200, .green = 92, .blue = 80};
+
 }  // namespace lilivy::ui
