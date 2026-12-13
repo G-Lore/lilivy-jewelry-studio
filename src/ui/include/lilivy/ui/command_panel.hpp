@@ -15,15 +15,19 @@
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/fillet.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/surface.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -88,17 +92,30 @@ namespace lilivy::ui {
 /// objects keep their shapes and revisions. Any object may take one; only
 /// a solid has a casting weight (`PropertiesPanel`).
 ///
-/// `gem <cut> <size> <point> [<material>] [<depth>] [<angle>]` adds a gem
-/// of the library (`Edit::add_gem`): a cut by its key (`round`,
-/// `core::kCuts`; only round can be made yet), a size in millimetres
-/// (`6.5`, or `7x5` for the cuts that take a length and a width,
-/// `core::parse_gem_size`), a point typed or clicked, where the girdle's
-/// centre goes, and a material by its key (`ruby`, `core::kGemMaterials`;
-/// diamond if none). Its table faces world +Z until gems sit on surfaces;
-/// a depth and an angle are taken now, and take effect then. It goes on
-/// the Gems layer (`kGemsLayer`), made in the same undo step if the
-/// document has none, named by its cut, size and material
-/// (`gem_object_name`), and the log gives its carat estimate.
+/// `gem <cut> <size> [<material>] [<depth>] [<angle>]` places gems of the
+/// library (`Edit::add_gem`): a cut by its key (`round`, `core::kCuts`;
+/// only round can be made yet), a size in millimetres (`6.5`, or `7x5` for
+/// the cuts that take a length and a width, `core::parse_gem_size`), and a
+/// material by its key (`ruby`, `core::kGemMaterials`; diamond if none),
+/// all checked first. It then waits for points on surfaces, and places one
+/// gem at each: its table along the surface's outward normal, its girdle
+/// `depth` below the surface (0 if none; a negative depth raises it), and
+/// its girdle turned `angle` degrees about the normal (0 if none) from
+/// world +X, or +Y where the normal is nearly along X. Each gem goes on the
+/// Gems layer (`kGemsLayer`), made in the same undo step if the document
+/// has none, named by its cut, size and material (`gem_object_name`), as
+/// an undo step of its own, and the log gives its carat estimate.
+///
+/// The wait for points on surfaces asks "Point on surface" until Enter on
+/// an empty line or Esc. A click answers it on the faces of an object of a
+/// visible, unlocked layer, gems left out, that the click's ray meets
+/// first (a locked object's faces hide what is behind them): the display
+/// mesh finds the object (`core::pick_mesh_hit`), and the kernel the exact
+/// point and normal (`geometry::surface_frame`), once, as the click lands.
+/// A point typed instead is taken with world +Z as its normal. While the
+/// cursor is over a face, the view marks the point and draws the mesh's
+/// normal there as a short line; the first click of a double-click is not
+/// taken back in this wait: two quick clicks are two answers.
 ///
 /// `union`, `difference`, `intersection`, `fillet`, `chamfer` and `metal`
 /// refuse a selection that holds a gem, naming it, before they compute
@@ -228,7 +245,30 @@ private:
         std::optional<std::size_t> before_click;
     };
 
-    using Prompt = std::variant<EdgePrompt, ArgumentPrompt>;
+    /// What a command that waits for points on surfaces does with each:
+    /// returns whether it changed the document.
+    using SurfaceHandler = bool (CommandPanel::*)(const core::ParsedCommand&,
+                                                  const geometry::SurfacePoint&);
+
+    /// A command waiting for points on surfaces: `command`, checked, is
+    /// handed with each point to `handler`.
+    struct SurfacePrompt {
+        core::ParsedCommand command;
+        SurfaceHandler handler;
+        /// How many points changed the document so far.
+        std::size_t placed;
+        /// The normal under the cursor, drawn as a short line, if any.
+        std::optional<core::Polyline> normal_line;
+    };
+
+    using Prompt = std::variant<EdgePrompt, ArgumentPrompt, SurfacePrompt>;
+
+    /// The cut, size and material a `gem` command names.
+    struct GemChoice {
+        core::Cut cut;
+        core::GemSize size;
+        core::GemMaterial material;
+    };
 
     /// A command a click ran: the prompt before that click, and whether
     /// the command changed the document (with one edit, to undo).
@@ -290,6 +330,12 @@ private:
     void run_chamfer(const core::ParsedCommand& command);
     void run_metal(const core::ParsedCommand& command);
     void run_gem(const core::ParsedCommand& command);
+    /// The cut, size and material `command` names, checked as a gem of
+    /// them can be made; or, logged under the word at fault, why not.
+    [[nodiscard]] std::optional<GemChoice> gem_choice(const core::ParsedCommand& command);
+    /// Places one gem of `command` at `at`: what the `gem` command's wait
+    /// for points on surfaces does with each.
+    bool place_gem(const core::ParsedCommand& command, const geometry::SurfacePoint& at);
     void run_move(const core::ParsedCommand& command);
     void run_rotate(const core::ParsedCommand& command);
     void run_scale(const core::ParsedCommand& command);
@@ -307,6 +353,19 @@ private:
     /// Runs the operation on the picked edges and ends the wait; if the
     /// geometry refuses them, logs why and keeps waiting.
     void finish_edge_prompt();
+    /// Starts waiting for points on surfaces, each handed with `command`
+    /// to `handler`.
+    void start_surface_prompt(const core::ParsedCommand& command, SurfaceHandler handler);
+    /// A click while a command waits for points on surfaces: the face under
+    /// it found on the display mesh, its exact point and normal from the
+    /// kernel, handed to the command; or logged, why not.
+    void take_surface_click(const PickRequest& request);
+    /// Hands `at` to the command that waits for points on surfaces, which
+    /// goes on waiting: its edit does not cancel it (`answering_`).
+    void answer_surface(const geometry::SurfacePoint& at);
+    /// Ends the wait for points on surfaces, keeping what it placed, and
+    /// logs how many.
+    void finish_surface_prompt();
     /// Ends the wait, changing nothing, and logs `why`.
     void cancel_prompt(const QString& why);
     /// Ends the wait: no command waits, nothing is drawn picked, and no
@@ -317,6 +376,7 @@ private:
     void show_overlay();
 
     [[nodiscard]] EdgePrompt* edge_prompt() noexcept;
+    [[nodiscard]] SurfacePrompt* surface_prompt() noexcept;
     [[nodiscard]] ArgumentPrompt* argument_prompt() noexcept;
     [[nodiscard]] const ArgumentPrompt* argument_prompt() const noexcept;
 
@@ -359,6 +419,9 @@ private:
     /// Reports where a click would put a point (`pointed`), and marks it
     /// while one is asked for.
     void hover(const PickRequest& request);
+    /// `hover` while a command waits for points on surfaces: marks the
+    /// face point under the cursor and draws its normal.
+    void hover_surface(const PickRequest& request);
     /// `hover` again where the cursor last was, if over a view.
     void hover_again();
 
@@ -396,8 +459,9 @@ private:
     void replace_selection(const std::expected<geometry::Shape, geometry::GeometryError>& shape,
                            const QString& done);
 
-    /// Pushes `edit`, then logs `done` or the reason it was refused.
-    void push(geometry::Edit edit, const QString& done);
+    /// Pushes `edit`, then logs `done` or the reason it was refused;
+    /// returns whether it was pushed.
+    bool push(geometry::Edit edit, const QString& done);
 
     void report(const QString& text);
     /// Logs `message` under a caret at `column` of the line just echoed.
@@ -421,6 +485,9 @@ private:
     core::SnapKindSet snap_kinds_ = core::SnapKindSet::all();
     std::optional<core::GridStep> grid_step_;
     bool ortho_ = false;
+    /// Whether the command that waits for points on surfaces is pushing
+    /// its edit, which then cancels nothing.
+    bool answering_ = false;
     /// Where the cursor last was over a view, until it left them.
     std::optional<PickRequest> last_hover_;
     /// The view the cursor was last over, or last clicked in: whose plane

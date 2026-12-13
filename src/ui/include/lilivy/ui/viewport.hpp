@@ -79,6 +79,8 @@ struct SceneItem {
 /// for whoever acted on that click to take it back. A move with no button
 /// held emits `hovered`, in the same terms as a click, and leaving the view
 /// `hover_left`; `set_marker` shows where a click there would put a point.
+/// While `set_clicks_only` is on, a double-click is a second click: neither
+/// `click_withdrawn` nor `double_clicked`, and its release emits `clicked`.
 ///
 /// The objects `set_highlighted` names are drawn highlighted: their faces
 /// mixed with the highlight colour, their edges in it. The lines
@@ -162,6 +164,11 @@ public:
     /// The marker is placed when it is set; a move of the camera, a fit
     /// or a new size takes it away, until the next `hovered` sets it again.
     void set_marker(const std::optional<core::Point3>& point, const QString& text);
+
+    /// Whether a double-click is a second click rather than a double-click
+    /// (off at first): what a command placing one thing per click wants.
+    void set_clicks_only(bool on) noexcept { clicks_only_ = on; }
+    [[nodiscard]] bool clicks_only() const noexcept { return clicks_only_; }
 
     /// Draws a gumball at `centre` (`core::gumball_lines`, the same size in
     /// pixels at any zoom), over everything else; no centre takes it away.
@@ -426,6 +433,7 @@ private:
     std::optional<QPoint> left_pressed_at_;
     /// Where the last click emitted was, until a double-click.
     std::optional<QPoint> last_click_at_;
+    bool clicks_only_ = false;
 };
 
 }  // namespace lilivy::ui

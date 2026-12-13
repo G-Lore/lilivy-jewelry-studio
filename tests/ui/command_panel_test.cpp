@@ -133,6 +133,11 @@ bool is_at(const core::Point3& actual, double x, double y, double z, double tole
     return close;
 }
 
+// Whether the direction `actual` is (`x`, `y`, `z`), to `tolerance`.
+bool is_at(const core::Vector3& actual, double x, double y, double z, double tolerance = 1e-9) {
+    return is_at(core::Point3{.x = actual.x, .y = actual.y, .z = actual.z}, x, y, z, tolerance);
+}
+
 // The two ends of the line object `line`, from and to.
 std::pair<core::Point3, core::Point3> ends_of(const geometry::Object& line) {
     if (line.edges.edges.empty() || line.edges.edges.front().points.size() < 2) {
@@ -843,10 +848,13 @@ private Q_SLOTS:
         QCOMPARE(model().front().revision, 0U);
     }
 
-    // `gem` adds a round brilliant at the point, named for its cut, size
-    // and material, on a Gems layer it makes in the same step when the
-    // document has none: one undo takes back both. A second gem reuses
-    // the layer, and the log gives each one's estimated weight.
+    // `gem` checks its cut, size and material, then asks for points on
+    // surfaces. A typed point takes a round brilliant there, table up along
+    // world +Z, named for its cut, size and material, on a Gems layer made
+    // in the same step when the document has none: one undo takes back
+    // both, and cancels the wait. A second gem reuses the layer, takes its
+    // depth below the point and its angle, and the log gives each one's
+    // estimated weight.
     void gem_adds_a_stone_on_the_gems_layer() {
         DocumentController document;
         ViewportGrid grid;
@@ -860,7 +868,12 @@ private Q_SLOTS:
             return document.document().layers().id_of(kGemsLayer);
         };
 
-        type_line(panel, u"gem round 1.5 2,3,1"_s);
+        type_line(panel, u"gem round 1.5"_s);
+        QVERIFY(panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Point on surface; Enter or Esc to finish:"_s);
+        QCOMPARE(input_of(panel).placeholderText(), u"Point on surface; Enter or Esc to finish:"_s);
+        type_line(panel, u"2,3,1"_s);
+        QVERIFY(panel.waiting());
         QCOMPARE(model().size(), 1U);
         const geometry::Object& first = model().front();
         QCOMPARE(first.name, std::string{"Round 1.50 mm Diamond"});
@@ -870,6 +883,7 @@ private Q_SLOTS:
         QCOMPARE(gem->cut(), core::Cut::RoundBrilliant);
         QCOMPARE(gem->material(), core::GemMaterial::Diamond);
         QVERIFY(is_at(gem->frame().origin(), 2.0, 3.0, 1.0));
+        QVERIFY(is_at(gem->frame().z(), 0.0, 0.0, 1.0));
         QVERIFY(gems_layer().has_value());
         QCOMPARE(first.layer, *gems_layer());
         const auto layer = document.document().layers().layer(*gems_layer());
@@ -877,22 +891,33 @@ private Q_SLOTS:
         QVERIFY(layer->get().colour == kGemsLayerColour);
 
         document.undo();
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Cancelled: the document changed"_s);
         QVERIFY(model().empty());
         QVERIFY(!gems_layer().has_value());
         document.redo();
         const std::size_t layer_count = document.document().layers().layers().size();
 
-        type_line(panel, u"gem round 6.5 0,0,0 ruby 0.4 15"_s);
+        type_line(panel, u"gem round 6.5 ruby 0.4 90"_s);
+        type_line(panel, u"0,0,0"_s);
         QCOMPARE(model().size(), 2U);
-        QCOMPARE(model().back().name, std::string{"Round 6.50 mm Ruby"});
-        QCOMPARE(model().back().layer, *gems_layer());
+        const geometry::Object& second = model().back();
+        QCOMPARE(second.name, std::string{"Round 6.50 mm Ruby"});
+        QCOMPARE(second.layer, *gems_layer());
         QCOMPARE(document.document().layers().layers().size(), layer_count);
-        QCOMPARE(log_of(panel).last(),
-                 u"Added Round 6.50 mm Ruby, %1 ct; the depth and the angle take effect once "
-                 "gems sit on surfaces"_s.arg(carats(model().back())));
+        QCOMPARE(log_of(panel).last(), u"Added Round 6.50 mm Ruby, %1 ct"_s.arg(carats(second)));
+        const core::Frame& placed = std::get<core::Gem>(second.role).frame();
+        QVERIFY(is_at(placed.origin(), 0.0, 0.0, -0.4));
+        QVERIFY(is_at(placed.x(), 0.0, 1.0, 0.0));
+        // Enter on an empty line ends the run, and keeps what it placed.
+        type_line(panel, QString{});
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Finished: 1 placed"_s);
+        QCOMPARE(model().size(), 2U);
     }
 
-    // A refused `gem` says why under the word it refuses, and adds nothing.
+    // A refused `gem` says why under the word it refuses, adds nothing and
+    // asks for no point.
     void gem_refuses_what_it_cannot_make() {
         DocumentController document;
         ViewportGrid grid;
@@ -902,18 +927,127 @@ private Q_SLOTS:
             const QStringList lines = log_of(panel);
             QCOMPARE(lines.at(lines.size() - 2), QString(column + 2, u' ') + u'^');
             QVERIFY2(lines.last().startsWith(reason), qPrintable(lines.last()));
+            QVERIFY(!panel.waiting());
         };
 
-        refused(u"gem kite 1.5 0,0,0"_s, 4, u"No cut is named 'kite'; type one of round, oval"_s);
-        refused(u"gem oval 7x5 0,0,0"_s, 4,
-                u"The oval cut is not in the library yet; type round"_s);
-        refused(u"gem round big 0,0,0"_s, 10, u"Type the size in millimetres"_s);
-        refused(u"gem round 40 0,0,0"_s, 10, u"A gem is 0.5 to 30 mm across"_s);
-        refused(u"gem round 7x5 0,0,0"_s, 10, u"The round cut has one diameter"_s);
-        refused(u"gem round 1.5 0,0,0 opal"_s, 20,
+        refused(u"gem kite 1.5"_s, 4, u"No cut is named 'kite'; type one of round, oval"_s);
+        refused(u"gem oval 7x5"_s, 4, u"The oval cut is not in the library yet; type round"_s);
+        refused(u"gem round big"_s, 10, u"Type the size in millimetres"_s);
+        refused(u"gem round 40"_s, 10, u"A gem is 0.5 to 30 mm across"_s);
+        refused(u"gem round 7x5"_s, 10, u"The round cut has one diameter"_s);
+        refused(u"gem round 1.5 opal"_s, 14,
                 u"No gem material is named 'opal'; type one of diamond, moissanite"_s);
         QVERIFY(document.document().model().objects().empty());
         QVERIFY(!document.document().can_undo());
+    }
+
+    // A click on a sphere sets a gem on it: the kernel's point, on the
+    // sphere to far better than the display mesh, and its table along the
+    // radius there; the depth sinks the girdle along it. A click that meets
+    // no face places nothing, and the wait goes on.
+    void gem_sits_on_a_clicked_sphere() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        constexpr double kRadius = 5.0;
+        type_line(panel, u"sphere 0,0,0 5"_s);
+        QCOMPARE(document.document().model().objects().size(), 1U);
+        const auto norm = [](const core::Point3& point) {
+            return std::hypot(point.x, point.y, point.z);
+        };
+
+        type_line(panel, u"gem round 1"_s);
+        QVERIFY(panel.take_click(top_click(1.5F, 2.0F)));
+        QCOMPARE(document.document().model().objects().size(), 2U);
+        const core::Frame first =
+            std::get<core::Gem>(document.document().model().objects().back().role).frame();
+        const core::Point3& origin = first.origin();
+        QVERIFY2(std::abs(norm(origin) - kRadius) < 1e-6,
+                 qPrintable(QString::number(norm(origin))));
+        QVERIFY(is_at(first.z(), origin.x / kRadius, origin.y / kRadius, origin.z / kRadius, 1e-6));
+        QVERIFY(origin.z > 0.0);  // On the side the click saw.
+
+        QVERIFY(panel.take_click(top_click(20.0F, 20.0F)));
+        QCOMPARE(log_of(panel).last(),
+                 u"No surface is there: click the faces of an object, or type a point"_s);
+        QCOMPARE(document.document().model().objects().size(), 2U);
+        QVERIFY(panel.waiting());
+        type_line(panel, QString{});
+
+        type_line(panel, u"gem round 1 diamond 0.3"_s);
+        QVERIFY(panel.take_click(top_click(-1.0F, 0.5F)));
+        const core::Frame sunk =
+            std::get<core::Gem>(document.document().model().objects().back().role).frame();
+        QVERIFY2(std::abs(norm(sunk.origin()) - (kRadius - 0.3)) < 1e-6,
+                 qPrintable(QString::number(norm(sunk.origin()))));
+    }
+
+    // Two quick clicks are two gems: in this wait the second click of a
+    // double-click is a click, nothing is taken back and no view is
+    // maximised. Hovering marks the face under the cursor and draws its
+    // normal; Esc ends the run, the gems kept.
+    void two_quick_clicks_place_two_gems() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        Viewport& top = scene.top();
+        type_line(panel, u"select none"_s);
+        const std::size_t before = scene.document.document().model().objects().size();
+
+        type_line(panel, u"gem round 1"_s);
+        const QPoint at = pixel_of(top, 3.0F, 7.0F, 10.0F);
+        QMouseEvent move(QEvent::MouseMove, QPointF(at), top.mapToGlobal(QPointF(at)), Qt::NoButton,
+                         Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&top, &move);
+        QCOMPARE(top.overlay_lines(), 1U);
+        const auto* label = top.findChild<QLabel*>(u"snap_label"_s);
+        QVERIFY(label != nullptr);
+        QTRY_VERIFY(label->isVisible());
+        QCOMPARE(label->text(), u"Box"_s);
+
+        QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mouseDClick(&top, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mouseRelease(&top, Qt::LeftButton, Qt::NoModifier, at);
+        const auto objects = scene.document.document().model().objects();
+        QCOMPARE(objects.size(), before + 2);
+        QCOMPARE(scene.window.viewports().maximised(), std::nullopt);
+        for (const geometry::Object& placed : objects.last(2)) {
+            const core::Frame& frame = std::get<core::Gem>(placed.role).frame();
+            QVERIFY(std::abs(frame.origin().z - 10.0) < 1e-9);
+            QVERIFY(is_at(frame.z(), 0.0, 0.0, 1.0));
+        }
+        QVERIFY(panel.waiting());
+
+        QTest::keyClick(&input_of(panel), Qt::Key_Escape);
+        QVERIFY(!panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"Finished: 2 placed"_s);
+        QCOMPARE(scene.document.document().model().objects().size(), before + 2);
+        QCOMPARE(top.overlay_lines(), 0U);
+        // Out of the wait, a double-click is a double-click again.
+        QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mouseDClick(&top, Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(scene.window.viewports().maximised(), core::StandardView::Top);
+    }
+
+    // The gumball stays away for the whole surface wait: a gem placed
+    // changes the model, and that must not bring it back while clicks
+    // still mean points on a surface.
+    void gumball_stays_away_while_gems_are_placed() {
+        CubeToRound scene;
+        QVERIFY(scene.open());
+        CommandPanel& panel = *scene.panel;
+        Viewport& top = scene.top();
+        QVERIFY(top.gumball().has_value());
+
+        type_line(panel, u"gem round 1"_s);
+        QVERIFY(!top.gumball().has_value());
+        QTest::mouseClick(&top, Qt::LeftButton, Qt::NoModifier, pixel_of(top, 3.0F, 7.0F, 10.0F));
+        QVERIFY(log_of(panel).last().startsWith(u"Added Round 1.00 mm Diamond"_s));
+        QVERIFY(!top.gumball().has_value());
+
+        QTest::keyClick(&input_of(panel), Qt::Key_Escape);
+        QCOMPARE(log_of(panel).last(), u"Finished: 1 placed"_s);
+        QVERIFY(top.gumball().has_value());
     }
 
     // Placing a metal object moves its shape and keeps its alloy.

@@ -273,8 +273,8 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("chamfer", {length("distance")}, &CommandPanel::run_chamfer);
     add_command("metal", {text("alloy")}, &CommandPanel::run_metal);
     add_command("gem",
-                {text("cut"), text("size"), point("point"), optional_text("material"),
-                 optional_length("depth"), optional_angle("angle")},
+                {text("cut"), text("size"), optional_text("material"), optional_length("depth"),
+                 optional_angle("angle")},
                 &CommandPanel::run_gem);
     add_command("move", {point("vector")}, &CommandPanel::run_move);
     add_command("rotate",
@@ -308,7 +308,8 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
         // A double-click takes back only what the last click ran, while
         // that is still the document's last change.
         ran_by_click_.reset();
-        if (prompt_) {
+        // A wait for points on surfaces changes the document itself.
+        if (prompt_ && !answering_) {
             cancel_prompt(tr("Cancelled: the document changed"));
         }
     });
@@ -319,7 +320,7 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
         }
     });
     connect(document_, &DocumentController::selection_changed, this, [this] {
-        if (prompt_) {
+        if (prompt_ && !answering_) {
             cancel_prompt(tr("Cancelled: the selection changed"));
         }
     });
@@ -327,6 +328,10 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     connect(viewports_, &ViewportGrid::hover_left, viewports_, &ViewportGrid::clear_marker);
     connect(viewports_, &ViewportGrid::hover_left, this, [this] {
         last_hover_.reset();
+        if (SurfacePrompt* placing = surface_prompt()) {
+            placing->normal_line.reset();  // No face is under the cursor.
+            show_overlay();
+        }
         Q_EMIT this->pointed(std::nullopt);
     });
 }
@@ -382,7 +387,12 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
                 input_->clear();
                 draft_.clear();
                 recalled_ = history_.size();
-                cancel_prompt(tr("Cancelled"));
+                // What a wait for points on surfaces placed stays placed.
+                if (surface_prompt() != nullptr) {
+                    finish_surface_prompt();
+                } else {
+                    cancel_prompt(tr("Cancelled"));
+                }
                 return true;
             }
             if (input_->text().isEmpty()) {
@@ -415,6 +425,30 @@ void CommandPanel::entered() {
         draft_.clear();
         recalled_ = history_.size();
         answer(line);
+        return;
+    }
+    if (surface_prompt() != nullptr) {
+        // A point typed, with world +Z as its normal; Enter on an empty
+        // line ends the wait.
+        const QString line = input_->text().replace(u'\t', u' ');
+        input_->clear();
+        draft_.clear();
+        recalled_ = history_.size();
+        if (line.trimmed().isEmpty()) {
+            finish_surface_prompt();
+            return;
+        }
+        report(kPrompt.toString() + line);
+        const auto given = core::parse_argument(
+            line.toStdString(), ArgumentSpec{.name = "point", .kind = ArgumentKind::Point});
+        if (!given) {
+            report_error(given.error().column, QString::fromStdString(given.error().message));
+            return;
+        }
+        // A point argument parses to a point.
+        if (const auto* typed = std::get_if<core::Point3>(&given->value)) {
+            answer_surface(geometry::SurfacePoint{.point = *typed, .normal = kUp});
+        }
         return;
     }
     if (prompt_) {
@@ -863,6 +897,12 @@ void CommandPanel::run_metal(const ParsedCommand& command) {
 }
 
 void CommandPanel::run_gem(const ParsedCommand& command) {
+    if (gem_choice(command)) {
+        start_surface_prompt(command, &CommandPanel::place_gem);
+    }
+}
+
+std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedCommand& command) {
     const auto keys_of = [](const auto& table) {
         QStringList keys;
         for (const auto& each : table) {
@@ -877,7 +917,7 @@ void CommandPanel::run_gem(const ParsedCommand& command) {
         report_error(command.arguments.at(0).column,
                      tr("No cut is named '%1'; type one of %2")
                          .arg(QString::fromStdString(typed_cut), keys_of(core::kCuts)));
-        return;
+        return std::nullopt;
     }
     const auto size = core::parse_gem_size(text_at(command, 1));
     if (!size) {
@@ -888,45 +928,68 @@ void CommandPanel::run_gem(const ParsedCommand& command) {
                          : tr("A gem is %1 to %2 mm across, its length no less than its width")
                                .arg(core::GemSize::kMinimum)
                                .arg(core::GemSize::kMaximum));
-        return;
+        return std::nullopt;
     }
     core::GemMaterial material = core::GemMaterial::Diamond;
-    if (command.arguments.size() > 3) {
-        const std::string typed_material = text_at(command, 3);
+    if (command.arguments.size() > 2) {
+        const std::string typed_material = text_at(command, 2);
         const std::optional<core::GemMaterial> parsed = core::parse_gem_material(typed_material);
         if (!parsed) {
             report_error(
-                command.arguments.at(3).column,
+                command.arguments.at(2).column,
                 tr("No gem material is named '%1'; type one of %2")
                     .arg(QString::fromStdString(typed_material), keys_of(core::kGemMaterials)));
-            return;
+            return std::nullopt;
         }
         material = *parsed;
     }
-    // Table up, along world +Z, until gems sit on surfaces (ROADMAP M3, A6):
-    // the depth and the angle are taken now and used from then.
-    constexpr core::Vector3 kAcross{.x = 1.0, .y = 0.0, .z = 0.0};
-    const auto frame = core::Frame::make(point_at(command, 2), kUp, kAcross);
-    const auto gem =
-        frame
-            ? core::Gem::make(*cut, *size, material, *frame)
-            : std::expected<core::Gem, core::GemError>{std::unexpected{core::GemError::NotFinite}};
-    if (!gem) {
-        switch (gem.error()) {
+    // A gem of the cut and the size, anywhere: what the library cannot
+    // make is refused before any point is asked for.
+    const auto probe = core::Gem::make(*cut, *size, material, core::Frame::world());
+    if (!probe) {
+        switch (probe.error()) {
             case core::GemError::NotYetSupported:
                 report_error(command.arguments.at(0).column,
                              tr("The %1 cut is not in the library yet; type round")
                                  .arg(cut_title(*cut).toLower()));
-                return;
+                return std::nullopt;
             case core::GemError::Ratio:
                 report_error(command.arguments.at(1).column,
                              tr("The %1 cut has one diameter: type one number, such as 6.5")
                                  .arg(cut_title(*cut).toLower()));
-                return;
+                return std::nullopt;
             default:
-                report(tr("The point must be finite"));
-                return;
+                report(tr("No gem of that cut and size can be made"));
+                return std::nullopt;
         }
+    }
+    return GemChoice{.cut = *cut, .size = *size, .material = material};
+}
+
+bool CommandPanel::place_gem(const ParsedCommand& command, const geometry::SurfacePoint& at) {
+    const std::optional<GemChoice> choice = gem_choice(command);
+    if (!choice) {
+        return false;  // Checked when the command started: not reached.
+    }
+    const Millimetres depth =
+        command.arguments.size() > 3 ? length_at(command, 3) : Millimetres{0.0};
+    const core::Degrees angle =
+        command.arguments.size() > 4 ? argument_at<core::Degrees>(command, 4) : core::Degrees{0.0};
+    // The girdle's x starts from world +X, or +Y where the normal is so
+    // near X that the part of X across it would be too short to trust.
+    constexpr double kNearlyAlongX = 0.9;
+    constexpr core::Vector3 kAlongX{.x = 1.0, .y = 0.0, .z = 0.0};
+    constexpr core::Vector3 kAlongY{.x = 0.0, .y = 1.0, .z = 0.0};
+    const core::Vector3 hint = std::abs(at.normal.x) > kNearlyAlongX ? kAlongY : kAlongX;
+    const auto frame = core::Frame::on_surface(at.point, at.normal, depth, hint, angle);
+    if (!frame) {
+        report(tr("The point or its normal is not one a gem can sit on"));
+        return false;
+    }
+    const auto gem = core::Gem::make(choice->cut, choice->size, choice->material, *frame);
+    if (!gem) {
+        report(tr("The point or its normal is not one a gem can sit on"));
+        return false;
     }
 
     // On the Gems layer, made in the same step if the document has none:
@@ -942,16 +1005,13 @@ void CommandPanel::run_gem(const ParsedCommand& command) {
     auto added = Edit::add_gem(name, layer, *gem, kDisplayDeflection);
     if (!added) {
         report(QString::fromStdString(added.error().message));
-        return;
+        return false;
     }
     parts.push_back(*std::move(added));
-    QString done = tr("Added %1, %2 ct")
-                       .arg(QString::fromStdString(name),
-                            QLocale().toString(core::estimate_carat(*gem).value(), 'f', 3));
-    if (command.arguments.size() > 4) {
-        done += tr("; the depth and the angle take effect once gems sit on surfaces");
-    }
-    push(parts.size() == 1 ? std::move(parts.front()) : Edit::group(std::move(parts)), done);
+    const QString done = tr("Added %1, %2 ct")
+                             .arg(QString::fromStdString(name),
+                                  QLocale().toString(core::estimate_carat(*gem).value(), 'f', 3));
+    return push(parts.size() == 1 ? std::move(parts.front()) : Edit::group(std::move(parts)), done);
 }
 
 void CommandPanel::run_move(const ParsedCommand& command) {
@@ -1128,9 +1188,11 @@ void CommandPanel::add_shapes(const std::string& name, std::span<const Made> sha
          done);
 }
 
-void CommandPanel::push(Edit edit, const QString& done) {
+bool CommandPanel::push(Edit edit, const QString& done) {
     rejection_.clear();
-    report(document_->push(std::move(edit)) ? done : rejection_);
+    const bool pushed = document_->push(std::move(edit));
+    report(pushed ? done : rejection_);
+    return pushed;
 }
 
 void CommandPanel::report(const QString& text) { log_->appendPlainText(text); }
