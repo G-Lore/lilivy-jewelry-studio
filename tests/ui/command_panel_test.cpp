@@ -931,7 +931,8 @@ private Q_SLOTS:
         };
 
         refused(u"gem kite 1.5"_s, 4, u"No cut is named 'kite'; type one of round, oval"_s);
-        refused(u"gem oval 7x5"_s, 4, u"The oval cut is not in the library yet; type round"_s);
+        refused(u"gem emerald 7x5"_s, 4,
+                u"Emerald cut is not in the library yet; type one of round"_s);
         refused(u"gem round big"_s, 10, u"Type the size in millimetres"_s);
         refused(u"gem round 40"_s, 10, u"A gem is 0.5 to 30 mm across"_s);
         refused(u"gem round 7x5"_s, 10, u"The round cut has one diameter"_s);

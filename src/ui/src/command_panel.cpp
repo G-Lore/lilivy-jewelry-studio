@@ -948,11 +948,19 @@ std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedComm
     const auto probe = core::Gem::make(*cut, *size, material, core::Frame::world());
     if (!probe) {
         switch (probe.error()) {
-            case core::GemError::NotYetSupported:
+            case core::GemError::NotYetSupported: {
+                QStringList made;
+                for (const core::CutFacts& each : core::kCuts) {
+                    if (core::standard_proportions(each.cut)) {
+                        made.append(QString::fromUtf8(each.key.data(),
+                                                      static_cast<qsizetype>(each.key.size())));
+                    }
+                }
                 report_error(command.arguments.at(0).column,
-                             tr("The %1 cut is not in the library yet; type round")
-                                 .arg(cut_title(*cut).toLower()));
+                             tr("%1 is not in the library yet; type one of %2")
+                                 .arg(cut_title(*cut), made.join(u", "_s)));
                 return std::nullopt;
+            }
             case core::GemError::Ratio:
                 report_error(command.arguments.at(1).column,
                              tr("The %1 cut has one diameter: type one number, such as 6.5")
