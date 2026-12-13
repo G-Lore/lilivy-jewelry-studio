@@ -319,6 +319,28 @@ private Q_SLOTS:
         QVERIFY(!shown(panel, u"properties_carat"_s));
     }
 
+    // A cabochon has no table: its proportions are its dome.
+    void cabochon_shows_its_dome() {
+        DocumentController document;
+        const PropertiesPanel panel(document);
+        const auto gem = core::Gem::make(core::Cut::RoundCabochon,
+                                         core::GemSize::diameter(Millimetres{8.0}).value(),
+                                         core::GemMaterial::Quartz, core::Frame::world());
+        QVERIFY(gem.has_value());
+        auto added =
+            geometry::Edit::add_gem("Dome", LayerTable::kDefaultLayer, *gem, kDisplayDeflection);
+        QVERIFY(added.has_value());
+        QVERIFY(document.push(*std::move(added)));
+        document.set_selection(std::array{document.document().model().objects()[0].id});
+        const QLocale locale;
+        QCOMPARE(text_of(panel, u"properties_cut"_s), u"Round cabochon"_s);
+        QCOMPARE(text_of(panel, u"properties_proportions"_s),
+                 u"Dome %1 % of the width high, %2° at its edge"_s.arg(
+                     locale.toString(35.0, 'f', 1), locale.toString(70.0, 'f', 2)));
+        QCOMPARE(text_of(panel, u"properties_carat"_s),
+                 u"%1 ct"_s.arg(locale.toString(core::estimate_carat(*gem).value(), 'f', 3)));
+    }
+
     // A fancy cut is named, with its length and width.
     void an_oval_shows_its_cut_and_its_length_and_width() {
         DocumentController document;
