@@ -38,11 +38,39 @@ constexpr ProportionValues kRoundBrilliant{.table = 0.56,
                                            .lower_half = 0.80,
                                            .culet = 0.0};
 
-// The fancy brilliants' length over width when one number is given; their
-// sources are in the comment of `standard_ratio` (gem.hpp) and docs/gems.md.
+// The emerald's, asscher's and baguette's, and the princess's; sources as
+// for the round's.
+constexpr ProportionValues kStepCut{.table = 0.60,
+                                    .crown_angle = Degrees{35.0},
+                                    .pavilion_angle = Degrees{54.0},
+                                    .girdle = 0.02,
+                                    .star = 0.0,
+                                    .lower_half = 0.0,
+                                    .culet = 0.0};
+constexpr ProportionValues kPrincess{.table = 0.65,
+                                     .crown_angle = Degrees{35.0},
+                                     .pavilion_angle = Degrees{54.0},
+                                     .girdle = 0.02,
+                                     .star = 0.0,
+                                     .lower_half = 0.0,
+                                     .culet = 0.0};
+// A cabochon's: a dome 70° steep at its edge, nothing else.
+constexpr ProportionValues kCabochon{.table = 0.0,
+                                     .crown_angle = Degrees{70.0},
+                                     .pavilion_angle = Degrees{0.0},
+                                     .girdle = 0.0,
+                                     .star = 0.0,
+                                     .lower_half = 0.0,
+                                     .culet = 0.0};
+
+// The length over width when one number is given; their sources are in
+// the comment of `standard_ratio` (gem.hpp) and docs/gems.md.
 constexpr double kOvalRatio = 1.45;
 constexpr double kPearRatio = 1.60;
 constexpr double kMarquiseRatio = 2.00;
+constexpr double kEmeraldRatio = 1.40;
+constexpr double kBaguetteRatio = 2.00;
+constexpr double kOvalCabochonRatio = 4.0 / 3.0;
 // The longest each is made against its width; gem.hpp says how they were
 // found.
 constexpr double kLongestOval = 3.5;
@@ -50,6 +78,10 @@ constexpr double kLongestCushion = 4.0;
 constexpr double kLongestPear = 1.8;
 constexpr double kLongestMarquise = 2.5;
 constexpr double kLongestHeart = 1.6;
+constexpr double kLongestSquare = 1.05;
+constexpr double kLongestEmerald = 2.0;
+constexpr double kLongestBaguette = 5.0;
+constexpr double kLongestOvalCabochon = 2.0;
 
 constexpr bool is_digit(char letter) noexcept { return letter >= '0' && letter <= '9'; }
 
@@ -111,6 +143,31 @@ std::optional<Cut> parse_cut(std::string_view key) noexcept {
     return kCuts.at(index).cut;
 }
 
+CutFamily family(Cut cut) noexcept {
+    switch (cut) {
+        case Cut::RoundBrilliant:
+        case Cut::Oval:
+        case Cut::Pear:
+        case Cut::Marquise:
+        case Cut::Cushion:
+        case Cut::Heart:
+            return CutFamily::Brilliant;
+        case Cut::Emerald:
+        case Cut::Asscher:
+        case Cut::Baguette:
+        case Cut::Princess:
+            return CutFamily::Step;
+        case Cut::RoundCabochon:
+        case Cut::OvalCabochon:
+            return CutFamily::Cabochon;
+    }
+    std::abort();  // An enum value past the table: no factory makes one.
+}
+
+bool takes_one_diameter(Cut cut) noexcept {
+    return cut == Cut::RoundBrilliant || cut == Cut::RoundCabochon;
+}
+
 std::expected<GemSize, GemError> GemSize::diameter(Millimetres diameter) noexcept {
     if (!std::isfinite(diameter.value())) {
         return std::unexpected{GemError::NotFinite};
@@ -153,6 +210,11 @@ std::expected<GemSize, GemError> parse_gem_size(std::string_view text) noexcept 
 }
 
 std::expected<Proportions, GemError> Proportions::make(const ProportionValues& values) noexcept {
+    return make(CutFamily::Brilliant, values);
+}
+
+std::expected<Proportions, GemError> Proportions::make(CutFamily family,
+                                                       const ProportionValues& values) noexcept {
     const bool finite = std::isfinite(values.table) && std::isfinite(values.crown_angle.value()) &&
                         std::isfinite(values.pavilion_angle.value()) &&
                         std::isfinite(values.girdle) && std::isfinite(values.star) &&
@@ -160,21 +222,43 @@ std::expected<Proportions, GemError> Proportions::make(const ProportionValues& v
     if (!finite) {
         return std::unexpected{GemError::NotFinite};
     }
-    const bool in_range =
-        within(values.table, kTableMinimum, kTableMaximum) &&
-        within(values.crown_angle.value(), kCrownAngleMinimum, kCrownAngleMaximum) &&
-        within(values.pavilion_angle.value(), kPavilionAngleMinimum, kPavilionAngleMaximum) &&
-        within(values.girdle, kGirdleMinimum, kGirdleMaximum) &&
-        within(values.star, kStarMinimum, kStarMaximum) &&
-        within(values.lower_half, kLowerHalfMinimum, kLowerHalfMaximum) &&
-        within(values.culet, 0.0, kCuletMaximum);
+    const double crown = values.crown_angle.value();
+    const double pavilion = values.pavilion_angle.value();
+    bool in_range = false;
+    switch (family) {
+        case CutFamily::Brilliant:
+            in_range = within(values.table, kTableMinimum, kTableMaximum) &&
+                       within(crown, kCrownAngleMinimum, kCrownAngleMaximum) &&
+                       within(pavilion, kPavilionAngleMinimum, kPavilionAngleMaximum) &&
+                       within(values.girdle, kGirdleMinimum, kGirdleMaximum) &&
+                       within(values.star, kStarMinimum, kStarMaximum) &&
+                       within(values.lower_half, kLowerHalfMinimum, kLowerHalfMaximum) &&
+                       within(values.culet, 0.0, kCuletMaximum);
+            break;
+        case CutFamily::Step:
+            in_range = within(values.table, kStepTableMinimum, kStepTableMaximum) &&
+                       within(crown, kStepCrownAngleMinimum, kStepCrownAngleMaximum) &&
+                       within(pavilion, kStepPavilionAngleMinimum, kStepPavilionAngleMaximum) &&
+                       within(values.girdle, kStepGirdleMinimum, kStepGirdleMaximum) &&
+                       within(values.star, 0.0, 0.0) && within(values.lower_half, 0.0, 0.0) &&
+                       within(values.culet, 0.0, kCuletMaximum);
+            break;
+        case CutFamily::Cabochon:
+            in_range = within(crown, kDomeAngleMinimum, kDomeAngleMaximum) &&
+                       within(values.table, 0.0, 0.0) && within(pavilion, 0.0, 0.0) &&
+                       within(values.girdle, 0.0, 0.0) && within(values.star, 0.0, 0.0) &&
+                       within(values.lower_half, 0.0, 0.0) && within(values.culet, 0.0, 0.0);
+            break;
+    }
     if (!in_range) {
         return std::unexpected{GemError::ProportionsOutOfRange};
     }
-    return Proportions{values};
+    return Proportions{family, values};
 }
 
-std::optional<Proportions> standard_proportions(Cut cut) noexcept {
+Proportions standard_proportions(Cut cut) noexcept {
+    // Sources in the comment of `standard_proportions` (gem.hpp) and in
+    // docs/gems.md.
     switch (cut) {
         case Cut::RoundBrilliant:
         case Cut::Oval:
@@ -183,24 +267,29 @@ std::optional<Proportions> standard_proportions(Cut cut) noexcept {
         case Cut::Cushion:
         case Cut::Heart:
             // The fancy brilliants take the round's: gem.hpp says why.
-            return Proportions{kRoundBrilliant};
+            return Proportions{CutFamily::Brilliant, kRoundBrilliant};
         case Cut::Emerald:
         case Cut::Asscher:
         case Cut::Baguette:
+            return Proportions{CutFamily::Step, kStepCut};
         case Cut::Princess:
+            return Proportions{CutFamily::Step, kPrincess};
         case Cut::RoundCabochon:
         case Cut::OvalCabochon:
-            return std::nullopt;
+            return Proportions{CutFamily::Cabochon, kCabochon};
     }
-    return std::nullopt;  // Not reached: every cut is handled above.
+    std::abort();  // An enum value past the table: no factory makes one.
 }
 
-std::optional<double> standard_ratio(Cut cut) noexcept {
+double standard_ratio(Cut cut) noexcept {
     // Sources in the comment of `standard_ratio` (gem.hpp) and in docs/gems.md.
     switch (cut) {
         case Cut::RoundBrilliant:
         case Cut::Cushion:
         case Cut::Heart:
+        case Cut::Asscher:
+        case Cut::Princess:
+        case Cut::RoundCabochon:
             return 1.0;
         case Cut::Oval:
             return kOvalRatio;
@@ -209,19 +298,19 @@ std::optional<double> standard_ratio(Cut cut) noexcept {
         case Cut::Marquise:
             return kMarquiseRatio;
         case Cut::Emerald:
-        case Cut::Asscher:
+            return kEmeraldRatio;
         case Cut::Baguette:
-        case Cut::Princess:
-        case Cut::RoundCabochon:
+            return kBaguetteRatio;
         case Cut::OvalCabochon:
-            return std::nullopt;
+            return kOvalCabochonRatio;
     }
-    return std::nullopt;  // Not reached: every cut is handled above.
+    std::abort();  // An enum value past the table: no factory makes one.
 }
 
-std::optional<double> maximum_ratio(Cut cut) noexcept {
+double maximum_ratio(Cut cut) noexcept {
     switch (cut) {
         case Cut::RoundBrilliant:
+        case Cut::RoundCabochon:
             return 1.0;
         case Cut::Oval:
             return kLongestOval;
@@ -233,34 +322,31 @@ std::optional<double> maximum_ratio(Cut cut) noexcept {
             return kLongestMarquise;
         case Cut::Heart:
             return kLongestHeart;
-        case Cut::Emerald:
         case Cut::Asscher:
-        case Cut::Baguette:
         case Cut::Princess:
-        case Cut::RoundCabochon:
+            return kLongestSquare;
+        case Cut::Emerald:
+            return kLongestEmerald;
+        case Cut::Baguette:
+            return kLongestBaguette;
         case Cut::OvalCabochon:
-            return std::nullopt;
+            return kLongestOvalCabochon;
     }
-    return std::nullopt;  // Not reached: every cut is handled above.
+    std::abort();  // An enum value past the table: no factory makes one.
 }
 
 std::expected<Gem, GemError> Gem::make(Cut cut, const GemSize& size, GemMaterial material,
                                        const Frame& frame) noexcept {
-    const std::optional<Proportions> standard = standard_proportions(cut);
-    if (!standard) {
-        return std::unexpected{GemError::NotYetSupported};
-    }
-    return make(cut, size, material, frame, *standard);
+    return make(cut, size, material, frame, standard_proportions(cut));
 }
 
 std::expected<Gem, GemError> Gem::make(Cut cut, const GemSize& size, GemMaterial material,
                                        const Frame& frame,
                                        const Proportions& proportions) noexcept {
-    const std::optional<double> ratio = standard_ratio(cut);
-    if (!ratio) {
-        return std::unexpected{GemError::NotYetSupported};
+    if (proportions.family() != family(cut)) {
+        return std::unexpected{GemError::ProportionsOutOfRange};
     }
-    if (cut == Cut::RoundBrilliant) {
+    if (takes_one_diameter(cut)) {
         const double long_side = size.length().value();
         if (long_side - size.width().value() > kSameSide * long_side) {
             return std::unexpected{GemError::Ratio};  // A round has one diameter.
@@ -268,16 +354,16 @@ std::expected<Gem, GemError> Gem::make(Cut cut, const GemSize& size, GemMaterial
         return Gem{cut, size, material, frame, proportions};
     }
     if (!size.is_diameter()) {
-        const double longest = maximum_ratio(cut).value_or(1.0) * size.width().value();
+        const double longest = maximum_ratio(cut) * size.width().value();
         if (size.length().value() - longest > kSameSide * longest) {
             // Longer, its facets no longer keep their layout (gem.hpp).
             return std::unexpected{GemError::Ratio};
         }
         return Gem{cut, size, material, frame, proportions};
     }
-    // One number for a fancy stone: its length, the width from the ratio.
-    const std::expected<GemSize, GemError> sized =
-        GemSize::length_width(size.length(), Millimetres{size.length().value() / *ratio});
+    // One number for any other stone: its length, the width from the ratio.
+    const std::expected<GemSize, GemError> sized = GemSize::length_width(
+        size.length(), Millimetres{size.length().value() / standard_ratio(cut)});
     if (!sized) {
         return std::unexpected{sized.error()};
     }
@@ -285,6 +371,9 @@ std::expected<Gem, GemError> Gem::make(Cut cut, const GemSize& size, GemMaterial
 }
 
 Millimetres Gem::girdle_thickness() const noexcept {
+    if (family(cut_) == CutFamily::Cabochon) {
+        return Millimetres{0.0};
+    }
     return Millimetres{
         std::max(proportions_.values().girdle * size_.width().value(), kMinimumGirdle)};
 }

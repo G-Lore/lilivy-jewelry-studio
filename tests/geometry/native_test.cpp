@@ -154,8 +154,7 @@ core::Gem stone() {
     const auto frame = core::Frame::make(Point3{.x = 12.0, .y = -4.5, .z = 7.25},
                                          Vector3{.x = 0.0, .y = 1.0, .z = 2.0},
                                          Vector3{.x = 1.0, .y = 0.0, .z = 0.0});
-    core::ProportionValues values =
-        core::standard_proportions(core::Cut::RoundBrilliant).value().values();
+    core::ProportionValues values = core::standard_proportions(core::Cut::RoundBrilliant).values();
     values.culet = 0.02;
     const auto proportions = core::Proportions::make(values);
     const auto size = core::GemSize::diameter(Millimetres{6.5});
@@ -547,7 +546,9 @@ TEST_F(Native, RefusesAnUnknownCutOrGemMaterialByName) {
 TEST_F(Native, RefusesAGemTheCoreRefuses) {
     const Parts parts = split(saved_gem());
     const std::vector<std::pair<std::string, std::string>> edits{
-        {R"("cut": "emerald")", "objects[0]'s gem is of a cut this version cannot make yet"},
+        // A brilliant's proportions on a step cut.
+        {R"("cut": "emerald")",
+         "objects[0]'s gem has proportions outside the ranges its cut holds"},
         {R"("metal": "18k-rose")", "objects[0] is both metal and a gem"},
     };
     Parts emerald = parts;

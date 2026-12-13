@@ -563,7 +563,7 @@ Tangent tangent_at(const Fancy& fancy, double angle) {
         case Cut::OvalCabochon:
             break;
     }
-    std::abort();  // Gem::make refuses every cut it cannot build.
+    std::abort();  // A brilliant only: the others' outlines are not tangents.
 }
 
 using Polygon2 = std::vector<Point2>;
@@ -1277,6 +1277,267 @@ Indexed heart(const Fancy& fancy, double girdle, const ProportionValues& proport
     return stone;
 }
 
+// --- Step cuts ---------------------------------------------------------------
+
+/// A step cut's crown steps, and its pavilion steps.
+constexpr std::size_t kSteps = 3;
+/// The steps' breaks: how much shallower, in degrees, each step is than the
+/// one outside it. facets.hpp gives their sources.
+using Breaks = std::array<double, kSteps - 1>;
+constexpr Breaks kCrownBreaks{7.0, 7.0};
+constexpr Breaks kPavilionBreaks{11.0, 7.5};
+constexpr Breaks kPrincessPavilionBreaks{6.0, 6.0};
+/// Each cut corner's leg along a side, as a share of the width.
+constexpr double kEmeraldCorner = 0.14;
+constexpr double kAsscherCorner = 0.25;
+/// How far, in degrees, a princess's chevrons turn toward the corners.
+constexpr double kPrincessChevronTurn = 10.0;
+
+/// What a step cut is made with beyond its proportions.
+struct StepDesign {
+    /// Each cut corner's leg along a side, a share of the width; 0 for none.
+    double corner;
+    Breaks crown_breaks;
+    Breaks pavilion_breaks;
+    /// How far, in degrees, the inner pavilion steps turn toward the
+    /// corners on either side of each side's middle; 0 for plain steps.
+    double chevron_turn;
+};
+
+StepDesign step_design(Cut cut) noexcept {
+    switch (cut) {
+        case Cut::Emerald:
+            return {.corner = kEmeraldCorner,
+                    .crown_breaks = kCrownBreaks,
+                    .pavilion_breaks = kPavilionBreaks,
+                    .chevron_turn = 0.0};
+        case Cut::Asscher:
+            return {.corner = kAsscherCorner,
+                    .crown_breaks = kCrownBreaks,
+                    .pavilion_breaks = kPavilionBreaks,
+                    .chevron_turn = 0.0};
+        case Cut::Baguette:
+            return {.corner = 0.0,
+                    .crown_breaks = kCrownBreaks,
+                    .pavilion_breaks = kPavilionBreaks,
+                    .chevron_turn = 0.0};
+        case Cut::Princess:
+            return {.corner = 0.0,
+                    .crown_breaks = kCrownBreaks,
+                    .pavilion_breaks = kPrincessPavilionBreaks,
+                    .chevron_turn = kPrincessChevronTurn};
+        default:
+            std::abort();  // Only these four are step cuts.
+    }
+}
+
+/// The girdle of the step cut `fancy`, its corners cut `corner` widths
+/// along each side; counter-clockwise from the side at +x.
+Polygon2 step_outline(const Fancy& fancy, double corner) {
+    const double half_length = fancy.length / 2.0;
+    const double half_width = fancy.width / 2.0;
+    const double cut = corner * fancy.width;
+    if (cut <= 0.0) {
+        return {{.x = half_length, .y = -half_width},
+                {.x = half_length, .y = half_width},
+                {.x = -half_length, .y = half_width},
+                {.x = -half_length, .y = -half_width}};
+    }
+    return {
+        {.x = half_length, .y = -half_width + cut},  {.x = half_length, .y = half_width - cut},
+        {.x = half_length - cut, .y = half_width},   {.x = -half_length + cut, .y = half_width},
+        {.x = -half_length, .y = half_width - cut},  {.x = -half_length, .y = -half_width + cut},
+        {.x = -half_length + cut, .y = -half_width}, {.x = half_length - cut, .y = -half_width}};
+}
+
+/// A side of a step cut's girdle: its line, as `Line` says, and its middle.
+struct Side {
+    Line line;
+    Point2 middle;
+};
+
+/// The sides of `outline`, counter-clockwise, each from a point to the next.
+std::vector<Side> sides_of(const Polygon2& outline) {
+    std::vector<Side> sides;
+    sides.reserve(outline.size());
+    for (std::size_t index = 0; index < outline.size(); ++index) {
+        const Point2& from = outline.at(index);
+        const Point2& to = outline.at((index + 1) % outline.size());
+        const double run = std::hypot(to.x - from.x, to.y - from.y);
+        // Outward: the direction of travel turned clockwise.
+        const double normal_x = (to.y - from.y) / run;
+        const double normal_y = (from.x - to.x) / run;
+        const double middle_x = (from.x + to.x) / 2.0;
+        const double middle_y = (from.y + to.y) / 2.0;
+        sides.push_back({.line = {.normal_x = normal_x,
+                                  .normal_y = normal_y,
+                                  .offset = (normal_x * from.x) + (normal_y * from.y)},
+                         .middle = {.x = middle_x, .y = middle_y}});
+    }
+    return sides;
+}
+
+/// Where the lines `inset` in from `first` and from `second` meet.
+Point2 corner_inset(const Line& first, const Line& second, double inset) noexcept {
+    const double determinant =
+        (first.normal_x * second.normal_y) - (first.normal_y * second.normal_x);
+    const double first_offset = first.offset - inset;
+    const double second_offset = second.offset - inset;
+    return {
+        .x = ((first_offset * second.normal_y) - (second_offset * first.normal_y)) / determinant,
+        .y = ((first.normal_x * second_offset) - (second.normal_x * first_offset)) / determinant};
+}
+
+/// The plane through the line `inset` in from `side`, at height `z`,
+/// leaning out by `tilt` (radians from the vertical axis) along the
+/// horizontal unit (`toward_x`, `toward_y`), and up (`up` 1) or down (−1).
+Plane step_plane(double toward_x, double toward_y, const Point2& through, double z, double tilt,
+                 double up) noexcept {
+    const Vector3 normal{
+        .x = std::sin(tilt) * toward_x, .y = std::sin(tilt) * toward_y, .z = up * std::cos(tilt)};
+    return plane_at(normal, {.x = through.x, .y = through.y, .z = z});
+}
+
+/// The planes of the step cut `fancy` with a girdle `girdle` thick and
+/// `proportions` (fractions of its width): girdle, crown steps, table,
+/// pavilion steps, and a culet's flat if it has one. facets.hpp says how
+/// they are laid.
+std::vector<Plane> step_planes(const Fancy& fancy, double girdle,
+                               const ProportionValues& proportions) {
+    const StepDesign design = step_design(fancy.cut);
+    const std::vector<Side> sides = sides_of(step_outline(fancy, design.corner));
+    const double half_width = fancy.width / 2.0;
+    const double half_girdle = girdle / 2.0;
+    const auto inset_from = [](const Side& side, double inset) {
+        return Point2{.x = side.middle.x - (inset * side.line.normal_x),
+                      .y = side.middle.y - (inset * side.line.normal_y)};
+    };
+
+    std::vector<Plane> planes;
+    // The girdle's, the crown's and the table, the pavilion's (two a side
+    // in a chevron ring) and a culet's.
+    planes.reserve((sides.size() * (1 + kSteps + (2 * kSteps))) + 2);
+    std::ranges::transform(sides, std::back_inserter(planes), [](const Side& side) {
+        return Plane{.normal = {.x = side.line.normal_x, .y = side.line.normal_y, .z = 0.0},
+                     .offset = side.line.offset};
+    });
+
+    // The crown, from the girdle up to the table in steps of equal width.
+    const double crown_run = half_width * (1.0 - proportions.table) / static_cast<double>(kSteps);
+    double z = half_girdle;
+    double angle = proportions.crown_angle.value();
+    for (std::size_t step = 0; step < kSteps; ++step) {
+        if (step > 0) {
+            angle -= design.crown_breaks.at(step - 1);
+        }
+        const double tilt = radians(angle);
+        const double inset = crown_run * static_cast<double>(step);
+        std::ranges::transform(sides, std::back_inserter(planes), [&](const Side& side) {
+            return step_plane(side.line.normal_x, side.line.normal_y, inset_from(side, inset), z,
+                              tilt, 1.0);
+        });
+        z += crown_run * std::tan(tilt);
+    }
+    planes.push_back({.normal = {.x = 0.0, .y = 0.0, .z = 1.0}, .offset = z});
+
+    // The pavilion, from the girdle down to the keel, half the width in, in
+    // steps of equal width; a princess's inner steps as chevrons.
+    const double pavilion_run = half_width / static_cast<double>(kSteps);
+    z = -half_girdle;
+    angle = proportions.pavilion_angle.value();
+    double fall = 0.0;  // How far the last step falls for each millimetre in.
+    for (std::size_t step = 0; step < kSteps; ++step) {
+        if (step > 0) {
+            angle -= design.pavilion_breaks.at(step - 1);
+        }
+        const double tilt = radians(angle);
+        const double inset = pavilion_run * static_cast<double>(step);
+        const bool chevron = design.chevron_turn > 0.0 && step > 0;
+        const double turn = chevron ? radians(design.chevron_turn) : 0.0;
+        for (std::size_t index = 0; index < sides.size(); ++index) {
+            const Side& side = sides.at(index);
+            if (!chevron) {
+                planes.push_back(step_plane(side.line.normal_x, side.line.normal_y,
+                                            inset_from(side, inset), z, tilt, -1.0));
+                continue;
+            }
+            // Turned toward the corner at either end of the side (along the
+            // side, counter-clockwise, is its normal turned anticlockwise),
+            // and through the ring's corner there: so it meets the ring's
+            // corner as a plain step would, and stands farther out toward
+            // the side's middle, where the step outside it may reach past it
+            // (the outer ring's do, facets.hpp); the girdle by the corners
+            // stays whole.
+            const Side& before = sides.at((index + sides.size() - 1) % sides.size());
+            const Side& after = sides.at((index + 1) % sides.size());
+            for (const auto& [towards, neighbour] :
+                 {std::pair{1.0, &after}, std::pair{-1.0, &before}}) {
+                const double toward_x = (std::cos(turn) * side.line.normal_x) -
+                                        (towards * std::sin(turn) * side.line.normal_y);
+                const double toward_y = (std::cos(turn) * side.line.normal_y) +
+                                        (towards * std::sin(turn) * side.line.normal_x);
+                planes.push_back(step_plane(toward_x, toward_y,
+                                            corner_inset(side.line, neighbour->line, inset), z,
+                                            tilt, -1.0));
+            }
+        }
+        // How far the step falls from one ring's corner to the next's, for
+        // each millimetre the ring is in: a turned step leans along both
+        // sides of the corner (a princess's sides are square to each other).
+        fall = std::tan(tilt) * (std::cos(turn) + std::sin(turn));
+        z -= pavilion_run * fall;
+    }
+    if (proportions.culet > 0.0) {
+        // The keel's flat, `culet` widths across: where the last step is
+        // half that in from the keel.
+        const double flat = z + (proportions.culet * half_width * fall);
+        planes.push_back({.normal = {.x = 0.0, .y = 0.0, .z = -1.0}, .offset = -flat});
+    }
+    return planes;
+}
+
+/// The faces of the step cut `fancy`, in its local frame.
+std::vector<Polygon> step_cut(const Fancy& fancy, double girdle,
+                              const ProportionValues& proportions) {
+    const double reach = fancy.length / 2.0;
+    const double half_width = fancy.width / 2.0;
+    // The outermost steps are the steepest: no step reaches past these.
+    const double depth =
+        (girdle / 2.0) + (half_width * std::tan(radians(proportions.pavilion_angle.value())));
+    const double height =
+        (girdle / 2.0) + (half_width * std::tan(radians(proportions.crown_angle.value())));
+    std::vector<Polygon> faces = box(kBoxReach * reach, -depth - reach, height + reach);
+    for (const Plane& plane : step_planes(fancy, girdle, proportions)) {
+        clip(faces, plane, kOnPlane * fancy.length);
+    }
+    return faces;
+}
+
+// --- Cabochons ---------------------------------------------------------------
+
+/// Points on a cabochon's base, as on a round brilliant's girdle.
+constexpr std::size_t kBasePoints = kGirdleFacets;
+
+/// `kBasePoints` points on the ellipse `fancy.length` long along x and
+/// `fancy.width` wide, counter-clockwise from +x.
+Polygon2 base_outline(const Fancy& fancy) {
+    const double half_length = fancy.length / 2.0;
+    const double half_width = fancy.width / 2.0;
+    Polygon2 points;
+    points.reserve(kBasePoints);
+    for (std::size_t index = 0; index < kBasePoints; ++index) {
+        const double angle =
+            2.0 * kPi * static_cast<double>(index) / static_cast<double>(kBasePoints);
+        points.push_back({.x = half_length * std::cos(angle), .y = half_width * std::sin(angle)});
+    }
+    return points;
+}
+
+/// A spherical cap's volume is π h (kCapBaseTerms a² + h²) over
+/// kCapVolumeDivisor, for a base a across from its middle and h high.
+constexpr double kCapBaseTerms = 3.0;
+constexpr double kCapVolumeDivisor = 6.0;
+
 Fancy fancy_of(const Gem& gem) noexcept {
     return {.cut = gem.cut(),
             .length = gem.size().length().value(),
@@ -1285,8 +1546,29 @@ Fancy fancy_of(const Gem& gem) noexcept {
 
 }  // namespace
 
+std::optional<Dome> dome(const Gem& gem) noexcept {
+    if (family(gem.cut()) != CutFamily::Cabochon) {
+        return std::nullopt;
+    }
+    const double width = gem.size().width().value();
+    const double base = width / 2.0;
+    const double height =
+        base * std::tan(radians(gem.proportions().values().crown_angle.value()) / 2.0);
+    const double radius = ((base * base) + (height * height)) / (2.0 * height);
+    return Dome{
+        .length = gem.size().length().value(), .width = width, .height = height, .radius = radius};
+}
+
 Outline girdle_outline(const Gem& gem) {
     const Fancy fancy = fancy_of(gem);
+    switch (family(fancy.cut)) {
+        case CutFamily::Step:
+            return {.points = step_outline(fancy, step_design(fancy.cut).corner)};
+        case CutFamily::Cabochon:
+            return {.points = base_outline(fancy)};
+        case CutFamily::Brilliant:
+            break;
+    }
     const bool is_heart = fancy.cut == Cut::Heart;
     const double reach = fancy.length;
     Polygon2 polygon{{.x = -reach, .y = -reach},
@@ -1348,9 +1630,11 @@ Polyhedron facets(const Gem& gem) {
         case Cut::Asscher:
         case Cut::Baguette:
         case Cut::Princess:
+            stone = indexed(step_cut(fancy_of(gem), girdle, proportions));
+            break;
         case Cut::RoundCabochon:
         case Cut::OvalCabochon:
-            std::abort();  // Gem::make refuses every cut it cannot build.
+            return {};  // No facets: `dome` describes it.
     }
 
     Polyhedron result;
@@ -1387,8 +1671,17 @@ double volume(const Polyhedron& polyhedron) noexcept {
     return sum / kTetrahedronPerTripleProduct;
 }
 
+double volume(const Gem& gem) {
+    if (const std::optional<Dome> cap = dome(gem)) {
+        const double base = cap->width / 2.0;
+        return kPi * cap->height * ((kCapBaseTerms * base * base) + (cap->height * cap->height)) /
+               kCapVolumeDivisor * (cap->length / cap->width);
+    }
+    return volume(facets(gem));
+}
+
 Carats estimate_carat(const Gem& gem) {
-    return Carats{volume(facets(gem)) * facts(gem.material()).specific_gravity /
+    return Carats{volume(gem) * facts(gem.material()).specific_gravity /
                   kCubicMillimetresPerCubicCentimetre * kCaratsPerGram};
 }
 

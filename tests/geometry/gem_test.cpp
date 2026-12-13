@@ -229,10 +229,10 @@ Gem fancy(Cut cut, double length, double width, const Frame& frame = Frame::worl
 TEST(MakeGem, EveryFancyCutIsTheSolidOfItsFacets) {
     for (const Cut cut : kFancyCuts) {
         SCOPED_TRACE(core::facts(cut).key);
-        const double ratio = core::standard_ratio(cut).value();
+        const double ratio = core::standard_ratio(cut);
         std::vector<Gem> gems{fancy(cut, 9.0, 9.0 / ratio)};
         if (cut == Cut::Heart) {
-            gems.push_back(fancy(cut, 9.0, 9.0 / core::maximum_ratio(cut).value(), tilted()));
+            gems.push_back(fancy(cut, 9.0, 9.0 / core::maximum_ratio(cut), tilted()));
         }
         for (const Gem& gem : gems) {
             expect_solid_of_facets(gem);
@@ -245,7 +245,7 @@ TEST(MakeGem, EveryFancyCutIsTheSolidOfItsFacets) {
 }
 
 TEST(MakeGem, TheSmallestAndTheLargestHeartsAreSolidsOfTheirFacets) {
-    const double longest = core::maximum_ratio(Cut::Heart).value();
+    const double longest = core::maximum_ratio(Cut::Heart);
     expect_solid_of_facets(fancy(Cut::Heart, GemSize::kMinimum * longest, GemSize::kMinimum));
     expect_solid_of_facets(fancy(Cut::Heart, GemSize::kMaximum, GemSize::kMaximum / longest));
 }
@@ -254,6 +254,24 @@ TEST(MakeGem, AnOvalIsNotTheSolidOfAPearOfItsSize) {
     const auto made = make_gem(fancy(Cut::Oval, 7.0, 5.0));
     ASSERT_TRUE(made.has_value()) << made.error().message;
     EXPECT_FALSE(is_solid_of(*made, fancy(Cut::Pear, 7.0, 5.0)).value_or(true));
+}
+
+// Each step cut at its standard ratio, and the princess, whose chevrons
+// are the one path that is not plain steps, also tilted off the origin.
+TEST(MakeGem, EveryStepCutIsTheSolidOfItsFacets) {
+    for (const Cut cut : {Cut::Emerald, Cut::Asscher, Cut::Baguette, Cut::Princess}) {
+        SCOPED_TRACE(core::facts(cut).key);
+        std::vector<Gem> gems{fancy(cut, 9.0, 9.0 / core::standard_ratio(cut))};
+        if (cut == Cut::Princess) {
+            gems.push_back(fancy(cut, 6.0, 6.0, tilted()));
+        }
+        for (const Gem& gem : gems) {
+            expect_solid_of_facets(gem);
+            const auto made = make_gem(gem);
+            ASSERT_TRUE(made.has_value()) << made.error().message;
+            EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
+        }
+    }
 }
 
 }  // namespace
