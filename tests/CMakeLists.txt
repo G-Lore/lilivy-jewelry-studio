@@ -16,6 +16,7 @@ add_executable(lilivy_core_tests
     core/camera_test.cpp
     core/colour_test.cpp
     core/command_line_test.cpp
+    core/cutter_test.cpp
     core/facets_test.cpp
     core/frame_test.cpp
     core/gem_material_test.cpp
