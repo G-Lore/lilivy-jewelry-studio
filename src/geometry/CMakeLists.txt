@@ -17,6 +17,7 @@ add_library(lilivy_geometry STATIC
     src/native.cpp
     src/primitives.cpp
     src/shape.cpp
+    src/surface.cpp
     src/sweep.cpp
     src/tessellate.cpp
     src/transform.cpp)
