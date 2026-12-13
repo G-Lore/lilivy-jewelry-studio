@@ -34,6 +34,8 @@ add_library(lilivy_ui STATIC
     src/command_actions.cpp
     src/command_catalogue.cpp
     src/command_panel.cpp
+    src/command_panel_internal.hpp
+    src/command_prompts.cpp
     src/document_controller.cpp
     src/gem_titles.cpp
     src/gumball.cpp
