@@ -396,5 +396,294 @@ TEST(Facets, EveryCornerOfTheProportionRangesKeepsTheLayout) {
     }
 }
 
+// --- Fancy brilliants --------------------------------------------------------
+
+constexpr std::array kFancyCuts{Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart};
+
+Gem fancy(Cut cut, double length, double width, const ProportionValues& values = standard_values(),
+          GemMaterial material = GemMaterial::Diamond) {
+    return Gem::make(cut, GemSize::length_width(Millimetres{length}, Millimetres{width}).value(),
+                     material, Frame::world(), Proportions::make(values).value())
+        .value();
+}
+
+/// A `cut` stone `length` long at the cut's standard ratio.
+Gem fancy_at_ratio(Cut cut, double length) {
+    return Gem::make(cut, GemSize::diameter(Millimetres{length}).value(), GemMaterial::Diamond,
+                     Frame::world())
+        .value();
+}
+
+struct Extent {
+    double length;
+    double width;
+};
+
+Extent extent_of(const Polyhedron& polyhedron) {
+    const auto x = std::ranges::minmax(polyhedron.positions, {}, &Point3::x);
+    const auto y = std::ranges::minmax(polyhedron.positions, {}, &Point3::y);
+    return {.length = x.max.x - x.min.x, .width = y.max.y - y.min.y};
+}
+
+Extent extent_of(const Outline& outline) {
+    const auto x = std::ranges::minmax(outline.points, {}, &Point2::x);
+    const auto y = std::ranges::minmax(outline.points, {}, &Point2::y);
+    return {.length = x.max.x - x.min.x, .width = y.max.y - y.min.y};
+}
+
+/// The area `outline` encloses, positive if it runs counter-clockwise.
+double signed_area(const Outline& outline) {
+    double twice = 0.0;
+    for (std::size_t index = 0; index < outline.points.size(); ++index) {
+        const Point2& from = outline.points.at(index);
+        const Point2& to = outline.points.at((index + 1) % outline.points.size());
+        twice += (from.x * to.y) - (to.x * from.y);
+    }
+    return twice / 2.0;
+}
+
+/// Whether every turn of `outline` is to the left.
+bool turns_left_only(const Outline& outline) {
+    const std::size_t count = outline.points.size();
+    for (std::size_t index = 0; index < count; ++index) {
+        const Point2& before = outline.points.at(index);
+        const Point2& here = outline.points.at((index + 1) % count);
+        const Point2& after = outline.points.at((index + 2) % count);
+        if (((here.x - before.x) * (after.y - here.y)) -
+                ((here.y - before.y) * (after.x - here.x)) <
+            0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `length` by the widths `cut` is made at its standard ratio, as long as
+/// it is wide, and at its longest.
+std::array<std::pair<double, double>, 3> sizes_of(Cut cut, double length) {
+    return {{{length, length / standard_ratio(cut).value()},
+             {length, length},
+             {length, length / maximum_ratio(cut).value()}}};
+}
+
+TEST(FancyFacets, EveryFancyCutIsClosedAndPlanar) {
+    for (const Cut cut : kFancyCuts) {
+        for (const auto& [length, width] : sizes_of(cut, 9.0)) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+            const Polyhedron polyhedron = facets(fancy(cut, length, width));
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, length);
+            EXPECT_GT(volume(polyhedron), 0.0);
+        }
+    }
+}
+
+TEST(FancyFacets, EveryCutButTheHeartIsConvex) {
+    for (const Cut cut : {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion}) {
+        SCOPED_TRACE(facts(cut).key);
+        expect_convex(facets(fancy_at_ratio(cut, 8.0)), 8.0);
+    }
+}
+
+TEST(FancyFacets, TheOutlineAndTheStoneAreTheLengthAndTheWidth) {
+    for (const Cut cut : kFancyCuts) {
+        for (const auto& [length, width] : sizes_of(cut, 7.3)) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+            const Gem gem = fancy(cut, length, width);
+            const Extent outline = extent_of(girdle_outline(gem));
+            EXPECT_NEAR(outline.length, length, kTolerance * length);
+            EXPECT_NEAR(outline.width, width, kTolerance * length);
+            const Extent stone = extent_of(facets(gem));
+            EXPECT_NEAR(stone.length, length, kTolerance * length);
+            EXPECT_NEAR(stone.width, width, kTolerance * length);
+        }
+    }
+}
+
+TEST(FancyFacets, TheOutlineRunsCounterClockwiseAndOnlyTheHeartsTurnsBack) {
+    for (const Cut cut : kFancyCuts) {
+        SCOPED_TRACE(facts(cut).key);
+        const Outline outline = girdle_outline(fancy_at_ratio(cut, 8.0));
+        EXPECT_GT(outline.points.size(), kGirdleFacets / 2);
+        EXPECT_GT(signed_area(outline), 0.0);
+        EXPECT_EQ(turns_left_only(outline), cut != Cut::Heart);
+    }
+}
+
+TEST(FancyFacets, ARoundsOutlineIsItsSixtyFourGirdleFacets) {
+    const Outline outline = girdle_outline(round(6.5));
+    EXPECT_EQ(outline.points.size(), kGirdleFacets);
+    EXPECT_TRUE(turns_left_only(outline));
+    const Extent extent = extent_of(outline);
+    EXPECT_NEAR(extent.length, 6.5, kTolerance);
+    EXPECT_NEAR(extent.width, 6.5, kTolerance);
+}
+
+double depth_share(const Polyhedron& polyhedron, double width) {
+    const auto z = std::ranges::minmax(polyhedron.positions, {}, &Point3::z);
+    return (z.max.z - z.min.z) / width;
+}
+
+TEST(FancyFacets, TheDepthIsTheRoundsAgainstTheWidth) {
+    // As on a round of the same proportions: 61.2 % of the width (gems.md).
+    for (const Cut cut : {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion}) {
+        SCOPED_TRACE(facts(cut).key);
+        EXPECT_NEAR(
+            depth_share(facets(fancy_at_ratio(cut, 9.0)), 9.0 / standard_ratio(cut).value()), 0.612,
+            0.0005);
+    }
+    // A heart's girdle comes nearer its middle at the cleft than a round's
+    // does, and its mains slope at the round's angle from there: its culet is
+    // higher, at about half its width (gems.md).
+    const double heart = depth_share(facets(fancy_at_ratio(Cut::Heart, 9.0)), 9.0);
+    EXPECT_LT(heart, 0.612);
+    EXPECT_GT(heart, 0.5);
+}
+
+TEST(FancyFacets, TheHeartIsItsOwnMirrorAcrossItsLength) {
+    const Polyhedron polyhedron = facets(fancy_at_ratio(Cut::Heart, 8.0));
+    for (const Point3& point : polyhedron.positions) {
+        EXPECT_TRUE(std::ranges::any_of(polyhedron.positions, [&point](const Point3& each) {
+            return std::hypot(each.x - point.x, each.y + point.y, each.z - point.z) < kTolerance;
+        }));
+    }
+}
+
+TEST(FancyFacets, TheHeartsTableAndPointBezelAreOneFaceAcrossTheJoin) {
+    const Polyhedron polyhedron = facets(fancy_at_ratio(Cut::Heart, 8.0));
+    std::size_t tables = 0;
+    std::size_t point_bezels = 0;
+    for (const auto& face : polyhedron.faces) {
+        const auto [normal, centre] = plane_of(polyhedron, face);
+        tables += normal.z > 1.0 - kTolerance ? 1U : 0U;
+        point_bezels +=
+            std::abs(normal.y) < kTolerance && normal.x > kTolerance && normal.z > kTolerance ? 1U
+                                                                                              : 0U;
+    }
+    EXPECT_EQ(tables, 1U);
+    EXPECT_EQ(point_bezels, 1U);
+    // And no position lies on a straight edge between two faces only.
+    std::vector<int> uses(polyhedron.positions.size(), 0);
+    for (const auto& face : polyhedron.faces) {
+        for (const std::uint32_t index : face) {
+            ++uses.at(index);
+        }
+    }
+    EXPECT_TRUE(std::ranges::all_of(uses, [](int count) { return count >= 3; }));
+}
+
+TEST(FancyFacets, TheHeartsCleftIsACreaseNotAFacet) {
+    // The stone is not convex: some position lies outside a facet's plane,
+    // in the cleft.
+    const Polyhedron polyhedron = facets(fancy_at_ratio(Cut::Heart, 8.0));
+    double farthest = 0.0;
+    for (const auto& face : polyhedron.faces) {
+        const auto [normal, centre] = plane_of(polyhedron, face);
+        for (const Point3& point : polyhedron.positions) {
+            farthest = std::max(farthest, signed_distance(normal, centre, point));
+        }
+    }
+    EXPECT_GT(farthest, 0.1);
+}
+
+TEST(FancyFacets, OneSizeIsTheLengthAndTheWidthComesFromTheRatio) {
+    for (const Cut cut : kFancyCuts) {
+        SCOPED_TRACE(facts(cut).key);
+        const Extent extent = extent_of(facets(fancy_at_ratio(cut, 8.0)));
+        EXPECT_NEAR(extent.length, 8.0, kTolerance * 8.0);
+        EXPECT_NEAR(extent.length / extent.width, standard_ratio(cut).value(), kTolerance);
+    }
+}
+
+TEST(FancyFacets, CaratsAgainstPublishedSizes) {
+    // International Gem Society, "Diamond Measurements: What You Should Know
+    // Before You Buy" (updated 2023-05-16,
+    // https://www.gemsociety.org/article/diamond-measurements/): a 1.01 ct
+    // oval 7.96 x 5.6 mm and a 1.01 ct marquise 9.83 x 5.05 mm. Brilliant
+    // Earth, "MM to Carat Weight Conversion Charts" (updated 2026-12-11,
+    // https://www.brilliantearth.com/guides/mm-to-carat-conversion/): a
+    // 1 ct oval 8 x 5.5 mm. Each stone is cut to its own depth and outline,
+    // so within 10 %.
+    EXPECT_NEAR(estimate_carat(fancy(Cut::Oval, 7.96, 5.6)).value(), 1.01, 0.101);
+    EXPECT_NEAR(estimate_carat(fancy(Cut::Marquise, 9.83, 5.05)).value(), 1.01, 0.101);
+    EXPECT_NEAR(estimate_carat(fancy(Cut::Oval, 8.0, 5.5)).value(), 1.0, 0.1);
+}
+
+// A marquise whose points' sides turn by a hair less than a whole number
+// of the girdle's 5.625° steps: that step's tangent touches the arc a hair
+// beside the point, and must not add a sliver facet there. With the width
+// 1, a side meets the point square to (L/2, (L² - 1)/4), turned
+// atan((L² - 1)/2L) from x; turned by an angle with tangent t, L = t +
+// √(t² + 1).
+TEST(FancyFacets, AGirdleStepOnAPointsSideAddsNoSliver) {
+    const double turn = std::tan((33.75 * std::numbers::pi / 180.0) - 1e-4);
+    const double ratio = turn + std::sqrt((turn * turn) + 1.0);
+    const Polyhedron polyhedron = facets(fancy(Cut::Marquise, 5.0 * ratio, 5.0));
+    expect_closed(polyhedron);
+    expect_planar(polyhedron, 5.0 * ratio);
+    double shortest = std::numeric_limits<double>::infinity();
+    for (const auto& face : polyhedron.faces) {
+        for (std::size_t at = 0; at < face.size(); ++at) {
+            const Point3& from = polyhedron.positions.at(face.at(at));
+            const Point3& to = polyhedron.positions.at(face.at((at + 1) % face.size()));
+            shortest = std::min(shortest, std::hypot(to.x - from.x, to.y - from.y, to.z - from.z));
+        }
+    }
+    EXPECT_GT(shortest, 1e-3);
+}
+
+TEST(FancyFacets, TheSmallestAndLargestStonesAreWhole) {
+    for (const Cut cut : kFancyCuts) {
+        const double longest = maximum_ratio(cut).value();
+        for (const auto& [length, width] :
+             {std::pair{GemSize::kMinimum, GemSize::kMinimum},
+              std::pair{GemSize::kMinimum * longest, GemSize::kMinimum},
+              std::pair{GemSize::kMaximum, GemSize::kMaximum},
+              std::pair{GemSize::kMaximum, GemSize::kMaximum / longest}}) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+            const Polyhedron polyhedron = facets(fancy(cut, length, width));
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, length);
+        }
+    }
+}
+
+TEST(FancyFacets, EveryCornerOfTheProportionRangesKeepsTheLayout) {
+    const std::array<std::pair<double, double>, 7> ranges{{
+        {Proportions::kTableMinimum, Proportions::kTableMaximum},
+        {Proportions::kCrownAngleMinimum, Proportions::kCrownAngleMaximum},
+        {Proportions::kPavilionAngleMinimum, Proportions::kPavilionAngleMaximum},
+        {Proportions::kGirdleMinimum, Proportions::kGirdleMaximum},
+        {Proportions::kStarMinimum, Proportions::kStarMaximum},
+        {Proportions::kLowerHalfMinimum, Proportions::kLowerHalfMaximum},
+        {0.0, Proportions::kCuletMaximum},
+    }};
+    for (const Cut cut : kFancyCuts) {
+        for (unsigned corner = 0; corner < (1U << ranges.size()); ++corner) {
+            std::array<double, 7> pick{};
+            for (std::size_t index = 0; index < ranges.size(); ++index) {
+                pick.at(index) = ((corner >> index) & 1U) != 0 ? ranges.at(index).second
+                                                               : ranges.at(index).first;
+            }
+            const ProportionValues values{.table = pick.at(0),
+                                          .crown_angle = Degrees{pick.at(1)},
+                                          .pavilion_angle = Degrees{pick.at(2)},
+                                          .girdle = pick.at(3),
+                                          .star = pick.at(4),
+                                          .lower_half = pick.at(5),
+                                          .culet = pick.at(6)};
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " corner " << corner);
+            // At its longest, the hardest place to keep the girdle.
+            const double width = 8.0 / maximum_ratio(cut).value();
+            const Polyhedron polyhedron = facets(fancy(cut, 8.0, width, values));
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, 8.0);
+            const Extent extent = extent_of(polyhedron);
+            EXPECT_NEAR(extent.length, 8.0, kTolerance * 8.0);
+            EXPECT_NEAR(extent.width, width, kTolerance * 8.0);
+        }
+    }
+}
+
 }  // namespace
 }  // namespace lilivy::core

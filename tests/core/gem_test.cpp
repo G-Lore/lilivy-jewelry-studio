@@ -151,13 +151,32 @@ TEST(Cut, AnUnknownKeyIsNoCut) {
 
 // --- Proportions -----------------------------------------------------------
 
-TEST(Proportions, OnlyTheRoundBrilliantHasStandardOnesYet) {
-    const std::optional<Proportions> round = standard_proportions(Cut::RoundBrilliant);
-    ASSERT_TRUE(round.has_value());
-    for (const Cut cut :
-         {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart, Cut::Emerald, Cut::Asscher,
-          Cut::Baguette, Cut::Princess, Cut::RoundCabochon, Cut::OvalCabochon}) {
+TEST(Proportions, TheBrilliantsShareTheRoundsAndTheRestHaveNoneYet) {
+    for (const Cut cut : {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart}) {
+        ASSERT_TRUE(standard_proportions(cut).has_value());
+        EXPECT_NEAR(standard_proportions(cut)->values().table, standard_values().table, 0.0);
+        EXPECT_NEAR(standard_proportions(cut)->values().crown_angle.value(),
+                    standard_values().crown_angle.value(), 0.0);
+    }
+    for (const Cut cut : {Cut::Emerald, Cut::Asscher, Cut::Baguette, Cut::Princess,
+                          Cut::RoundCabochon, Cut::OvalCabochon}) {
         EXPECT_FALSE(standard_proportions(cut).has_value());
+        EXPECT_FALSE(standard_ratio(cut).has_value());
+        EXPECT_FALSE(maximum_ratio(cut).has_value());
+    }
+}
+
+TEST(Proportions, TheStandardRatiosAreTheCitedOnes) {
+    // Copied from the sources gem.hpp and docs/gems.md cite.
+    EXPECT_NEAR(standard_ratio(Cut::RoundBrilliant).value(), 1.0, kTolerance);
+    EXPECT_NEAR(standard_ratio(Cut::Oval).value(), 1.45, kTolerance);
+    EXPECT_NEAR(standard_ratio(Cut::Pear).value(), 1.60, kTolerance);
+    EXPECT_NEAR(standard_ratio(Cut::Marquise).value(), 2.00, kTolerance);
+    EXPECT_NEAR(standard_ratio(Cut::Cushion).value(), 1.00, kTolerance);
+    EXPECT_NEAR(standard_ratio(Cut::Heart).value(), 1.00, kTolerance);
+    // And each is within the longest its cut is made.
+    for (const Cut cut : {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart}) {
+        EXPECT_LE(standard_ratio(cut).value(), maximum_ratio(cut).value());
     }
 }
 
@@ -217,12 +236,11 @@ TEST(Gem, ARoundBrilliantKeepsWhatItWasMadeWith) {
     EXPECT_NEAR(gem->proportions().values().table, 0.56, kTolerance);
 }
 
-TEST(Gem, EveryOtherCutIsNotYetSupported) {
+TEST(Gem, TheStepCutsAndCabochonsAreNotYetSupported) {
     const auto oval_size = GemSize::length_width(Millimetres{7.0}, Millimetres{5.0});
     ASSERT_TRUE(oval_size.has_value());
-    for (const Cut cut :
-         {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart, Cut::Emerald, Cut::Asscher,
-          Cut::Baguette, Cut::Princess, Cut::RoundCabochon, Cut::OvalCabochon}) {
+    for (const Cut cut : {Cut::Emerald, Cut::Asscher, Cut::Baguette, Cut::Princess,
+                          Cut::RoundCabochon, Cut::OvalCabochon}) {
         EXPECT_EQ(Gem::make(cut, *oval_size, GemMaterial::Diamond, Frame::world()).error(),
                   GemError::NotYetSupported);
         // Even with proportions given.
@@ -244,6 +262,47 @@ TEST(Gem, ARoundTakesOneDiameter) {
     ASSERT_TRUE(square.has_value());
     EXPECT_TRUE(
         Gem::make(Cut::RoundBrilliant, *square, GemMaterial::Diamond, Frame::world()).has_value());
+}
+
+TEST(Gem, AFancyCutTakesALengthAndAWidth) {
+    const auto size = GemSize::length_width(Millimetres{7.0}, Millimetres{5.0});
+    ASSERT_TRUE(size.has_value());
+    for (const Cut cut : {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart}) {
+        const auto gem = Gem::make(cut, *size, GemMaterial::Ruby, Frame::world());
+        ASSERT_TRUE(gem.has_value());
+        EXPECT_EQ(gem->cut(), cut);
+        EXPECT_NEAR(gem->size().length().value(), 7.0, kTolerance);
+        EXPECT_NEAR(gem->size().width().value(), 5.0, kTolerance);
+        EXPECT_FALSE(gem->size().is_diameter());
+        // The girdle is its share of the width.
+        EXPECT_NEAR(gem->girdle_thickness().value(), 0.03 * 5.0, kTolerance);
+    }
+}
+
+TEST(Gem, AFancyCutGivenOneSizeTakesItAsItsLength) {
+    const auto gem = Gem::make(Cut::Oval, diameter(7.25), GemMaterial::Diamond, Frame::world());
+    ASSERT_TRUE(gem.has_value());
+    EXPECT_NEAR(gem->size().length().value(), 7.25, kTolerance);
+    EXPECT_NEAR(gem->size().width().value(), 5.0, kTolerance);  // 7.25 / 1.45
+    EXPECT_FALSE(gem->size().is_diameter());
+    // Too narrow for a gem at the ratio: refused as any size out of range.
+    EXPECT_EQ(Gem::make(Cut::Marquise, diameter(0.9), GemMaterial::Diamond, Frame::world()).error(),
+              GemError::SizeOutOfRange);
+}
+
+TEST(Gem, AFancyCutIsMadeNoLongerThanItsMaximumRatio) {
+    for (const Cut cut : {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart}) {
+        SCOPED_TRACE(facts(cut).key);
+        const double longest = maximum_ratio(cut).value();
+        const auto at_most = GemSize::length_width(Millimetres{4.0 * longest}, Millimetres{4.0});
+        ASSERT_TRUE(at_most.has_value());
+        EXPECT_TRUE(Gem::make(cut, *at_most, GemMaterial::Diamond, Frame::world()).has_value());
+        const auto beyond =
+            GemSize::length_width(Millimetres{4.0 * longest * 1.001}, Millimetres{4.0});
+        ASSERT_TRUE(beyond.has_value());
+        EXPECT_EQ(Gem::make(cut, *beyond, GemMaterial::Diamond, Frame::world()).error(),
+                  GemError::Ratio);
+    }
 }
 
 TEST(Gem, TheGirdleNeverThinsBelowItsMinimum) {

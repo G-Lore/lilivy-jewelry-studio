@@ -2,12 +2,16 @@
 #include "lilivy/core/facets.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -84,14 +88,21 @@ Plane plane_at(const Vector3& normal, const Point3& point) noexcept {
     return {.normal = normal, .offset = dot(normal, point)};
 }
 
-/// The plane through three points, facing away from the local origin,
-/// which every gem holds inside.
-Plane plane_through(const Point3& first, const Point3& second, const Point3& third) noexcept {
+/// The plane through three points, facing away from `inside`, a point
+/// the stone holds inside.
+Plane plane_through(const Point3& first, const Point3& second, const Point3& third,
+                    const Point3& inside) noexcept {
     Vector3 normal = unit(cross(between(first, second), between(first, third)));
-    if (dot(normal, first) < 0.0) {
+    if (dot(normal, between(inside, first)) < 0.0) {
         normal = {.x = -normal.x, .y = -normal.y, .z = -normal.z};
     }
     return plane_at(normal, first);
+}
+
+/// The plane through three points, facing away from the local origin,
+/// which every whole gem holds inside.
+Plane plane_through(const Point3& first, const Point3& second, const Point3& third) noexcept {
+    return plane_through(first, second, third, Point3{.x = 0.0, .y = 0.0, .z = 0.0});
 }
 
 /// A box, its faces counter-clockwise seen from outside.
@@ -314,41 +325,797 @@ std::vector<Polygon> round_brilliant(double diameter, double girdle,
     return faces;
 }
 
-}  // namespace
+// --- Girdle outlines ---------------------------------------------------------
 
-Polyhedron facets(const Gem& gem) {
-    std::vector<Polygon> faces;
-    switch (gem.cut()) {
-        case Cut::RoundBrilliant:
-            faces = round_brilliant(gem.size().width().value(), gem.girdle_thickness().value(),
-                                    gem.proportions().values());
+/// A heart's lobes: their radius, as a share of the width.
+constexpr double kHeartLobe = 0.3;
+/// A cushion's outline: |x / a|⁴ + |y / b|⁴ = 1.
+constexpr double kCushionExponent = 4.0;
+/// How far, against the length, a point may lie past an arc's end, or two
+/// reaches of an outline may differ, and count as one.
+constexpr double kOnOutline = 1e-12;
+/// How far from y = 0, against the length, a point of a heart's half still
+/// lies on the plane the halves join on.
+constexpr double kOnJoin = 1e-9;
+/// How far a face's unit normal may lean along y and the face still lie in
+/// the same plane as its mirror.
+constexpr double kSquareToJoin = 1e-9;
+/// Girdle facets on a fancy outline's curves, as on a round.
+constexpr std::size_t kGirdleTangents = kGirdleFacets;
+/// How near, in radians, two tangents' normals may be and be one: nearer
+/// than this, the second would add a girdle facet thinner than
+/// `kCoincidence`, and leaving it out moves the outline by far less.
+constexpr double kSameTangent = 1e-5;
+/// A heart half's bezels and mains: from its point (0°) round to its cleft
+/// (180°), every 45°.
+constexpr std::size_t kHeartHalfMains = 5;
+
+/// Where a girdle outline is touched, and its outward unit normal there;
+/// at a corner, one of the normals between those of its two sides.
+struct Tangent {
+    double x;
+    double y;
+    double normal_x;
+    double normal_y;
+    bool corner = false;
+};
+
+/// The half-plane normal · p ≤ offset in the girdle plane.
+struct Line {
+    double normal_x;
+    double normal_y;
+    double offset;
+};
+
+Line line_of(const Tangent& tangent) noexcept {
+    return {.normal_x = tangent.normal_x,
+            .normal_y = tangent.normal_y,
+            .offset = (tangent.normal_x * tangent.x) + (tangent.normal_y * tangent.y)};
+}
+
+/// A circle in the girdle plane.
+struct Disc {
+    double x;
+    double y;
+    double radius;
+};
+
+/// The tangent of `disc` at `point`, which lies on it.
+Tangent on_disc(const Disc& disc, double x, double y) noexcept {
+    return {.x = x,
+            .y = y,
+            .normal_x = (x - disc.x) / disc.radius,
+            .normal_y = (y - disc.y) / disc.radius};
+}
+
+/// A gem's outline: its cut, length (along x) and width (along y).
+struct Fancy {
+    Cut cut;
+    double length;
+    double width;
+};
+
+/// The arc through (`centre_x`, width / 2), level there, its centre below,
+/// that passes through the point (length / 2, 0): a pear's and a heart's
+/// side at +y, a marquise's with `centre_x` 0.
+Disc side_arc(double centre_x, const Fancy& fancy) noexcept {
+    const double reach = (fancy.length / 2.0) - centre_x;
+    const double half_width = fancy.width / 2.0;
+    const double radius = ((reach * reach) + (half_width * half_width)) / fancy.width;
+    return {.x = centre_x, .y = half_width - radius, .radius = radius};
+}
+
+Disc mirrored(const Disc& disc) noexcept {
+    return {.x = disc.x, .y = -disc.y, .radius = disc.radius};
+}
+
+/// A piece of an outline: the part of `disc` from `from_x` to `to_x` on
+/// the side of y that `side` gives (1 for y ≥ 0, −1 for y ≤ 0, 0 both).
+struct Arc {
+    Disc disc;
+    double from_x;
+    double to_x;
+    double side;
+};
+
+/// An outline made of arcs, and its corners, each with the tangents of the
+/// arcs that end there and the normal a bezel or a main laid on it takes:
+/// square to x at a point, the lobe's at a heart's cleft. A heart's is
+/// its half at +y, its corners its point and its cleft.
+struct Arcs {
+    std::vector<Arc> arcs;
+    std::vector<Point2> corners;
+    std::vector<Point2> corner_normals;
+    std::vector<Tangent> corner_tangents;
+};
+
+Arcs arcs_of(const Fancy& fancy) {
+    const double half_length = fancy.length / 2.0;
+    const double half_width = fancy.width / 2.0;
+    Arcs result;
+    switch (fancy.cut) {
+        case Cut::Marquise: {
+            const Disc upper = side_arc(0.0, fancy);
+            const Disc lower = mirrored(upper);
+            result.arcs = {
+                {.disc = upper, .from_x = -half_length, .to_x = half_length, .side = 1.0},
+                {.disc = lower, .from_x = -half_length, .to_x = half_length, .side = -1.0}};
+            result.corners = {{.x = half_length, .y = 0.0}, {.x = -half_length, .y = 0.0}};
+            result.corner_normals = {{.x = 1.0, .y = 0.0}, {.x = -1.0, .y = 0.0}};
+            for (const Point2& corner : result.corners) {
+                result.corner_tangents.push_back(on_disc(upper, corner.x, corner.y));
+                result.corner_tangents.push_back(on_disc(lower, corner.x, corner.y));
+            }
             break;
-        case Cut::Oval:
-        case Cut::Pear:
+        }
+        case Cut::Pear: {
+            // A half circle of the width at −x, centred where the arcs meet it.
+            const double centre = (fancy.width - fancy.length) / 2.0;
+            const Disc upper = side_arc(centre, fancy);
+            const Disc lower = mirrored(upper);
+            const Disc end{.x = centre, .y = 0.0, .radius = half_width};
+            result.arcs = {{.disc = upper, .from_x = centre, .to_x = half_length, .side = 1.0},
+                           {.disc = lower, .from_x = centre, .to_x = half_length, .side = -1.0},
+                           {.disc = end, .from_x = -half_length, .to_x = centre, .side = 0.0}};
+            result.corners = {{.x = half_length, .y = 0.0}};
+            result.corner_normals = {{.x = 1.0, .y = 0.0}};
+            result.corner_tangents = {on_disc(upper, half_length, 0.0),
+                                      on_disc(lower, half_length, 0.0)};
+            break;
+        }
+        case Cut::Heart: {
+            const double lobe_radius = kHeartLobe * fancy.width;
+            const Disc lobe{.x = -half_length + lobe_radius,
+                            .y = half_width - lobe_radius,
+                            .radius = lobe_radius};
+            const Disc side = side_arc(lobe.x, fancy);
+            const double cleft =
+                lobe.x - std::sqrt((lobe.radius * lobe.radius) - (lobe.y * lobe.y));
+            result.arcs = {{.disc = side, .from_x = lobe.x, .to_x = half_length, .side = 1.0},
+                           {.disc = lobe, .from_x = -half_length, .to_x = lobe.x, .side = 1.0}};
+            result.corners = {{.x = half_length, .y = 0.0}, {.x = cleft, .y = 0.0}};
+            result.corner_tangents = {on_disc(side, half_length, 0.0), on_disc(lobe, cleft, 0.0)};
+            const Tangent in_cleft = result.corner_tangents.back();
+            result.corner_normals = {{.x = 1.0, .y = 0.0},
+                                     {.x = in_cleft.normal_x, .y = in_cleft.normal_y}};
+            break;
+        }
+        default:
+            std::abort();  // Only these three are made of arcs.
+    }
+    return result;
+}
+
+/// Where the outline of `fancy` (a heart's half at +y) is touched by a
+/// line whose outward normal is at `angle` (radians from x toward y): the
+/// point of the outline farthest along that normal.
+Tangent tangent_at(const Fancy& fancy, double angle) {
+    const double normal_x = std::cos(angle);
+    const double normal_y = std::sin(angle);
+    const double half_length = fancy.length / 2.0;
+    const double half_width = fancy.width / 2.0;
+    switch (fancy.cut) {
+        case Cut::RoundBrilliant:
+            return {.x = half_width * normal_x,
+                    .y = half_width * normal_y,
+                    .normal_x = normal_x,
+                    .normal_y = normal_y};
+        case Cut::Oval: {
+            const double scale = std::hypot(half_length * normal_x, half_width * normal_y);
+            return {.x = half_length * half_length * normal_x / scale,
+                    .y = half_width * half_width * normal_y / scale,
+                    .normal_x = normal_x,
+                    .normal_y = normal_y};
+        }
+        case Cut::Cushion: {
+            // The gradient of |x / a|⁴ + |y / b|⁴ along the normal.
+            const double power = kCushionExponent / 3.0;
+            const double scale = std::pow(std::pow(half_length * std::abs(normal_x), power) +
+                                              std::pow(half_width * std::abs(normal_y), power),
+                                          -1.0 / kCushionExponent);
+            return {
+                .x = std::copysign(
+                    half_length * std::cbrt(half_length * std::abs(normal_x)) * scale, normal_x),
+                .y = std::copysign(half_width * std::cbrt(half_width * std::abs(normal_y)) * scale,
+                                   normal_y),
+                .normal_x = normal_x,
+                .normal_y = normal_y};
+        }
         case Cut::Marquise:
-        case Cut::Cushion:
-        case Cut::Heart:
+        case Cut::Pear:
+        case Cut::Heart: {
+            const Arcs arcs = arcs_of(fancy);
+            const double slack = kOnOutline * fancy.length;
+            std::optional<Tangent> best;
+            double farthest = 0.0;
+            for (const Arc& arc : arcs.arcs) {
+                const double x = arc.disc.x + (arc.disc.radius * normal_x);
+                const double y = arc.disc.y + (arc.disc.radius * normal_y);
+                const bool on_arc =
+                    x >= arc.from_x - slack && x <= arc.to_x + slack && arc.side * y >= -slack;
+                const double reach = (normal_x * x) + (normal_y * y);
+                if (on_arc && (!best || reach > farthest)) {
+                    best = Tangent{.x = x, .y = y, .normal_x = normal_x, .normal_y = normal_y};
+                    farthest = reach;
+                }
+            }
+            for (const Point2& corner : arcs.corners) {
+                const double reach = (normal_x * corner.x) + (normal_y * corner.y);
+                if (!best || reach > farthest + slack) {
+                    best = Tangent{.x = corner.x,
+                                   .y = corner.y,
+                                   .normal_x = normal_x,
+                                   .normal_y = normal_y,
+                                   .corner = true};
+                    farthest = reach;
+                }
+            }
+            // Every outline here has a corner, which the loop above always takes
+            // when nothing farther is found: the fallback is never returned.
+            return best.value_or(
+                Tangent{.x = 0.0, .y = 0.0, .normal_x = normal_x, .normal_y = normal_y});
+        }
         case Cut::Emerald:
         case Cut::Asscher:
         case Cut::Baguette:
         case Cut::Princess:
         case Cut::RoundCabochon:
         case Cut::OvalCabochon:
-            std::abort();  // Gem::make refuses every cut it cannot build.
+            break;
+    }
+    std::abort();  // Gem::make refuses every cut it cannot build.
+}
+
+using Polygon2 = std::vector<Point2>;
+
+/// `polygon`, convex, less what lies outside `line`; `on_line` is how far
+/// outside a point still lies on it.
+void clip(Polygon2& polygon, const Line& line, double on_line) {
+    const auto side = [&line](const Point2& point) {
+        return (line.normal_x * point.x) + (line.normal_y * point.y) - line.offset;
+    };
+    Polygon2 kept;
+    for (std::size_t index = 0; index < polygon.size(); ++index) {
+        const Point2& from = polygon.at(index);
+        const Point2& to = polygon.at((index + 1) % polygon.size());
+        const double from_side = side(from);
+        const double to_side = side(to);
+        if (from_side <= on_line) {
+            kept.push_back(from);
+        }
+        if ((from_side < -on_line && to_side > on_line) ||
+            (from_side > on_line && to_side < -on_line)) {
+            const double along = from_side / (from_side - to_side);
+            kept.push_back(
+                {.x = from.x + (along * (to.x - from.x)), .y = from.y + (along * (to.y - from.y))});
+        }
+    }
+    // Each point compared with the last one kept, as `unique_copy` does.
+    Polygon2 distinct_points;
+    std::ranges::unique_copy(kept, std::back_inserter(distinct_points),
+                             [](const Point2& kept_point, const Point2& point) {
+                                 return std::hypot(point.x - kept_point.x, point.y - kept_point.y) <
+                                        kCoincidence;
+                             });
+    while (distinct_points.size() > 1 &&
+           std::hypot(distinct_points.front().x - distinct_points.back().x,
+                      distinct_points.front().y - distinct_points.back().y) < kCoincidence) {
+        distinct_points.pop_back();
+    }
+    polygon = std::move(distinct_points);
+}
+
+/// `polygon` less every point on the straight line between its neighbours.
+Polygon2 without_straight_points(const Polygon2& polygon, double length) {
+    Polygon2 kept;
+    for (std::size_t index = 0; index < polygon.size(); ++index) {
+        const Point2& before = polygon.at((index + polygon.size() - 1) % polygon.size());
+        const Point2& here = polygon.at(index);
+        const Point2& after = polygon.at((index + 1) % polygon.size());
+        const double turn =
+            ((here.x - before.x) * (after.y - here.y)) - ((here.y - before.y) * (after.x - here.x));
+        if (std::abs(turn) > kOnOutline * length * length) {
+            kept.push_back(here);
+        }
+    }
+    return kept;
+}
+
+// --- Fancy brilliants --------------------------------------------------------
+
+/// The point in the girdle plane where `first`'s normal · p is
+/// `first_offset` and `second`'s is `second_offset`.
+Point2 meet(const Tangent& first, double first_offset, const Tangent& second,
+            double second_offset) noexcept {
+    const double determinant =
+        (first.normal_x * second.normal_y) - (first.normal_y * second.normal_x);
+    return {
+        .x = ((first_offset * second.normal_y) - (second_offset * first.normal_y)) / determinant,
+        .y = ((first.normal_x * second_offset) - (second.normal_x * first_offset)) / determinant};
+}
+
+double support(const Tangent& tangent) noexcept { return line_of(tangent).offset; }
+
+/// The tangent `own` meets its neighbour `neighbour` with: its own, or, on
+/// a corner, that of the arc leaving the corner toward `neighbour`.
+Tangent facing(const Fancy& fancy, const Tangent& own, const Tangent& neighbour) {
+    if (!own.corner) {
+        return own;
+    }
+    const double slack = kOnOutline * fancy.length;
+    Tangent best = own;
+    double nearest = -std::numeric_limits<double>::infinity();
+    for (const Tangent& side : arcs_of(fancy).corner_tangents) {
+        const double along =
+            (side.normal_x * neighbour.normal_x) + (side.normal_y * neighbour.normal_y);
+        if (std::hypot(side.x - own.x, side.y - own.y) <= slack && along > nearest) {
+            best = side;
+            nearest = along;
+        }
+    }
+    return best;
+}
+
+/// How far from the origin the ray along the unit (`along_x`, `along_y`)
+/// last leaves `disc`.
+double exit_from(const Disc& disc, double along_x, double along_y) noexcept {
+    const double along = (along_x * disc.x) + (along_y * disc.y);
+    const double rest = (disc.x * disc.x) + (disc.y * disc.y) - (disc.radius * disc.radius);
+    return along + std::sqrt(std::max((along * along) - rest, 0.0));
+}
+
+/// Where, on x, a fancy outline's facets are laid out from: its centre,
+/// but a pear's half circle's and a heart's lobes' centre.
+double layout_centre(const Fancy& fancy) noexcept {
+    const double half_length = fancy.length / 2.0;
+    const double half_width = fancy.width / 2.0;
+    switch (fancy.cut) {
+        case Cut::Pear:
+            return half_width - half_length;
+        case Cut::Heart:
+            return (kHeartLobe * fancy.width) - half_length;
+        default:
+            return 0.0;
+    }
+}
+
+/// Where the outline of `fancy` (a heart's half at +y) meets the ray from
+/// `layout_centre` toward its reach × (cos `stretched`, sin `stretched`),
+/// with the outline's normal there: the places a bezel, a main or the
+/// halves between them are laid on. The reach is from there to the
+/// outline's ends and sides. An ellipse's point at its parameter
+/// `stretched`; at a corner, the normal the corner gives a main.
+Tangent toward(const Fancy& fancy, double stretched) {
+    const double half_length = fancy.length / 2.0;
+    const double half_width = fancy.width / 2.0;
+    const double centre = layout_centre(fancy);
+    const double cosine = std::cos(stretched);
+    const double reach_x = (cosine >= 0.0 ? half_length - centre : half_length + centre) * cosine;
+    const double reach_y = half_width * std::sin(stretched);
+    const double norm = std::hypot(reach_x, reach_y);
+    const double along_x = reach_x / norm;
+    const double along_y = reach_y / norm;
+    switch (fancy.cut) {
+        case Cut::Oval: {
+            const Tangent touched{.x = reach_x,
+                                  .y = reach_y,
+                                  .normal_x = half_width * std::cos(stretched),
+                                  .normal_y = half_length * std::sin(stretched)};
+            const double scale = std::hypot(touched.normal_x, touched.normal_y);
+            return {.x = touched.x,
+                    .y = touched.y,
+                    .normal_x = touched.normal_x / scale,
+                    .normal_y = touched.normal_y / scale};
+        }
+        case Cut::Cushion: {
+            const double reach =
+                std::pow(std::pow(std::abs(along_x) / half_length, kCushionExponent) +
+                             std::pow(std::abs(along_y) / half_width, kCushionExponent),
+                         -1.0 / kCushionExponent);
+            const double x = reach * along_x;
+            const double y = reach * along_y;
+            const double normal_x = x * x * x / std::pow(half_length, kCushionExponent);
+            const double normal_y = y * y * y / std::pow(half_width, kCushionExponent);
+            const double scale = std::hypot(normal_x, normal_y);
+            return {.x = x, .y = y, .normal_x = normal_x / scale, .normal_y = normal_y / scale};
+        }
+        case Cut::Marquise:
+        case Cut::Pear:
+        case Cut::Heart: {
+            const Arcs arcs = arcs_of(fancy);
+            const double slack = kOnOutline * fancy.length;
+            for (std::size_t index = 0; index < arcs.corners.size(); ++index) {
+                const Point2& corner = arcs.corners.at(index);
+                const double across = (along_x * corner.y) - (along_y * (corner.x - centre));
+                if (std::abs(across) <= slack &&
+                    (along_x * (corner.x - centre)) + (along_y * corner.y) > 0.0) {
+                    const Point2& normal = arcs.corner_normals.at(index);
+                    return {.x = corner.x,
+                            .y = corner.y,
+                            .normal_x = normal.x,
+                            .normal_y = normal.y,
+                            .corner = true};
+                }
+            }
+            std::optional<Tangent> nearest;
+            double nearest_reach = 0.0;
+            for (const Arc& arc : arcs.arcs) {
+                const Disc seen{
+                    .x = arc.disc.x - centre, .y = arc.disc.y, .radius = arc.disc.radius};
+                const double reach = exit_from(seen, along_x, along_y);
+                const double x = centre + (reach * along_x);
+                const double y = reach * along_y;
+                const bool on_arc =
+                    x >= arc.from_x - slack && x <= arc.to_x + slack && arc.side * y >= -slack;
+                if (on_arc && (!nearest || reach < nearest_reach)) {
+                    nearest = on_disc(arc.disc, x, y);
+                    nearest_reach = reach;
+                }
+            }
+            // A ray from inside the outline leaves it on some arc: the fallback,
+            // the layout centre, is never returned.
+            return nearest.value_or(
+                Tangent{.x = centre, .y = 0.0, .normal_x = along_x, .normal_y = along_y});
+        }
+        case Cut::RoundBrilliant:
+        case Cut::Emerald:
+        case Cut::Asscher:
+        case Cut::Baguette:
+        case Cut::Princess:
+        case Cut::RoundCabochon:
+        case Cut::OvalCabochon:
+            break;
+    }
+    std::abort();  // A fancy brilliant only.
+}
+
+/// The tangents the girdle facets of `fancy` (a heart's half at +y) are
+/// laid on: where the bezels, the mains and the halves between them touch
+/// it, as on a round; the two sides of every corner; and where the normal
+/// turns by every 5.625° on its curves, but for any within half that of
+/// one of those.
+std::vector<Tangent> girdle_tangents(const Fancy& fancy) {
+    const double step = 2.0 * kPi / static_cast<double>(kGirdleTangents);
+    std::vector<Tangent> laid;
+    if (fancy.cut != Cut::RoundBrilliant) {
+        const std::size_t places = 2 * (fancy.cut == Cut::Heart ? kHeartHalfMains - 1 : kSymmetry);
+        const double half_step = kPi / static_cast<double>(kSymmetry);
+        for (std::size_t index = 0; index <= places; ++index) {
+            const Tangent tangent = toward(fancy, half_step * static_cast<double>(index));
+            if (!tangent.corner && (index < places || fancy.cut == Cut::Heart)) {
+                laid.push_back(tangent);
+            }
+        }
+    }
+    // The longest and widest places, where no laid tangent already touches.
+    const auto turn_between = [](const Tangent& one, const Tangent& other) {
+        return std::abs(
+            std::atan2((one.normal_x * other.normal_y) - (one.normal_y * other.normal_x),
+                       (one.normal_x * other.normal_x) + (one.normal_y * other.normal_y)));
+    };
+    for (std::size_t quarter = 0; quarter < 4; ++quarter) {
+        const Tangent extreme = tangent_at(fancy, kPi / 2.0 * static_cast<double>(quarter));
+        const bool touched = std::ranges::any_of(
+            laid, [&](const Tangent& each) { return turn_between(each, extreme) < kSameTangent; });
+        if (!extreme.corner && !touched) {
+            laid.push_back(extreme);
+        }
+    }
+    // Both sides of every corner, which a step's tangent must not come near
+    // either: one a hair beside a corner would cut a sliver of a facet.
+    std::vector<Tangent> placed = laid;
+    if (fancy.cut == Cut::Marquise || fancy.cut == Cut::Pear || fancy.cut == Cut::Heart) {
+        const Arcs arcs = arcs_of(fancy);
+        placed.insert(placed.end(), arcs.corner_tangents.begin(), arcs.corner_tangents.end());
+    }
+    std::vector<Tangent> tangents = placed;
+    const double half_step = step / 2.0;
+    for (std::size_t index = 0; index < kGirdleTangents; ++index) {
+        const Tangent tangent = tangent_at(fancy, step * static_cast<double>(index));
+        const bool near_placed = std::ranges::any_of(
+            placed, [&](const Tangent& each) { return turn_between(each, tangent) < half_step; });
+        if (!tangent.corner && !near_placed) {
+            tangents.push_back(tangent);
+        }
+    }
+    return tangents;
+}
+
+/// The ridge two bezels (or two mains) meet along, in the girdle plane:
+/// where it lies `inset` in from the tangents `first` and `second` they
+/// rise from, square to each.
+Point2 ridge_at(const Tangent& first, const Tangent& second, double inset) noexcept {
+    return meet(first, support(first) - inset, second, support(second) - inset);
+}
+
+/// How far in the ridge of `first` and `second` comes nearest `target`,
+/// held between `least` and `most`.
+double inset_nearest(const Tangent& first, const Tangent& second, const Point2& target,
+                     double least, double most) noexcept {
+    const Point2 outer = ridge_at(first, second, 0.0);
+    const Point2 inner = ridge_at(first, second, 1.0);
+    const double run_x = inner.x - outer.x;
+    const double run_y = inner.y - outer.y;
+    return std::clamp((((target.x - outer.x) * run_x) + ((target.y - outer.y) * run_y)) /
+                          ((run_x * run_x) + (run_y * run_y)),
+                      least, most);
+}
+
+/// Enough halvings to find a tip to far below `kCoincidence`.
+constexpr std::size_t kHalvings = 60;
+
+/// Where, between `good` (an inset `wrong` refuses not) and `bad` (one it
+/// refuses), `wrong` begins to refuse: the last inset found that it does
+/// not, after `kHalvings` halvings.
+template <typename Wrong>
+double last_good(double good, double bad, const Wrong& wrong) {
+    for (std::size_t halving = 0; halving < kHalvings; ++halving) {
+        const double middle = (good + bad) / 2.0;
+        (wrong(middle) ? bad : good) = middle;
+    }
+    return good;
+}
+
+/// How far in the ridge of `first` and `second` crosses the line through
+/// `from` and `to`, and whether it starts, at the girdle, to the line's left
+/// (looking from `from` to `to`); none where the two run parallel.
+struct Crossing {
+    double inset;
+    bool starts_left;
+};
+std::optional<Crossing> ridge_crossing(const Tangent& first, const Tangent& second,
+                                       const Point2& from, const Point2& to) noexcept {
+    const Point2 outer = ridge_at(first, second, 0.0);
+    const Point2 inner = ridge_at(first, second, 1.0);
+    const double along_x = to.x - from.x;
+    const double along_y = to.y - from.y;
+    const auto left_of = [&](const Point2& point) {
+        return (along_x * (point.y - from.y)) - (along_y * (point.x - from.x));
+    };
+    const double start = left_of(outer);
+    const double turn = left_of(inner) - start;
+    if (std::abs(turn) <= 0.0) {
+        return std::nullopt;
+    }
+    return Crossing{.inset = -start / turn, .starts_left = start > 0.0};
+}
+
+/// How far in the ridge of `first` and `second` first leaves the wedge from
+/// `centre` between `one` and `other`; infinity where it never does.
+double inset_leaving_wedge(const Tangent& first, const Tangent& second, const Point2& centre,
+                           const Tangent& one, const Tangent& other) noexcept {
+    double least = std::numeric_limits<double>::infinity();
+    for (const Tangent* through : {&one, &other}) {
+        const std::optional<Crossing> found =
+            ridge_crossing(first, second, centre, {.x = through->x, .y = through->y});
+        if (found && found->inset > 0.0) {
+            least = std::min(least, found->inset);
+        }
+    }
+    return least;
+}
+
+/// How far in the ridge of `first` and `second` must be to lie inside the
+/// chords from `one` to `hill` and from `hill` to `other`, which run
+/// counter-clockwise round the girdle; zero where it starts inside both.
+double inset_within_chords(const Tangent& first, const Tangent& second, const Tangent& one,
+                           const Tangent& hill, const Tangent& other) noexcept {
+    double least = 0.0;
+    const std::array<std::array<Point2, 2>, 2> chords{
+        {{{{.x = one.x, .y = one.y}, {.x = hill.x, .y = hill.y}}},
+         {{{.x = hill.x, .y = hill.y}, {.x = other.x, .y = other.y}}}}};
+    for (const auto& [from, to] : chords) {
+        const std::optional<Crossing> found = ridge_crossing(first, second, from, to);
+        if (found && !found->starts_left && found->inset > 0.0) {
+            least = std::max(least, found->inset);
+        }
+    }
+    return least;
+}
+
+/// The planes of the fancy brilliant `fancy` with a girdle `girdle` thick
+/// and `proportions` (fractions of its width), girdle first, then crown,
+/// then pavilion; for `upper_half`, a heart's half at +y, the plane y = 0
+/// first, and the bezels and mains from its point round to its cleft.
+std::vector<Plane> fancy_planes(const Fancy& fancy, double girdle,
+                                const ProportionValues& proportions, bool upper_half) {
+    const double half_width = fancy.width / 2.0;
+    const double half_girdle = girdle / 2.0;
+    const double crown = radians(proportions.crown_angle.value());
+    const double pavilion = radians(proportions.pavilion_angle.value());
+    // The crown as high, from the girdle to the table, as a round's of the
+    // width: the bezels reach the table this far in from the girdle.
+    const double table_inset = half_width * (1.0 - proportions.table);
+    const double table_height = half_girdle + (table_inset * std::tan(crown));
+    const double step = 2.0 * kPi / static_cast<double>(kSymmetry);
+    const double half_step = step / 2.0;
+    // How far in from the girdle, square to the mains, a round brilliant as
+    // wide has its lower halves' tips.
+    const double lower_inset =
+        (1.0 - ((1.0 - proportions.lower_half) * std::cos(half_step))) * half_width;
+    const Point3 inside{
+        .x = layout_centre(fancy), .y = upper_half ? fancy.width / 4.0 : 0.0, .z = 0.0};
+    const std::size_t mains = upper_half ? kHeartHalfMains : kSymmetry;
+    const std::size_t pairs = upper_half ? kHeartHalfMains - 1 : kSymmetry;
+    // A star's tip stays clear of the table and of the girdle.
+    constexpr double kClear = 0.05;
+
+    std::vector<Plane> planes;
+    if (upper_half) {
+        planes.push_back({.normal = {.x = 0.0, .y = -1.0, .z = 0.0}, .offset = 0.0});
+    }
+    for (const Tangent& tangent : girdle_tangents(fancy)) {
+        const Line line = line_of(tangent);
+        planes.push_back(
+            {.normal = {.x = line.normal_x, .y = line.normal_y, .z = 0.0}, .offset = line.offset});
     }
 
-    // One position per point, within kCoincidence; each face by index.
-    std::vector<Point3> local;
-    Polyhedron result;
-    for (const Polygon& face : faces) {
+    std::vector<Tangent> at_mains;
+    at_mains.reserve(mains);
+    for (std::size_t index = 0; index < mains; ++index) {
+        at_mains.push_back(toward(fancy, step * static_cast<double>(index)));
+    }
+    const auto next_of = [&](std::size_t index) { return (index + 1) % at_mains.size(); };
+    const auto on_girdle = [](const Tangent& tangent, double z) {
+        return Point3{.x = tangent.x, .y = tangent.y, .z = z};
+    };
+
+    planes.push_back({.normal = {.x = 0.0, .y = 0.0, .z = 1.0}, .offset = table_height});
+    std::ranges::transform(at_mains, std::back_inserter(planes), [&](const Tangent& main) {
+        return plane_at({.x = std::sin(crown) * main.normal_x,
+                         .y = std::sin(crown) * main.normal_y,
+                         .z = std::cos(crown)},
+                        on_girdle(main, half_girdle));
+    });
+    // The table's corners lie on the bezels, at the table's height, straight
+    // up each bezel from where it touches the girdle.
+    const auto table_corner = [&](const Tangent& main) {
+        return Point2{.x = main.x - (table_inset * main.normal_x),
+                      .y = main.y - (table_inset * main.normal_y)};
+    };
+    std::vector<Plane> stars;
+    std::vector<Plane> upper_halves;
+    std::vector<Plane> lower_halves;
+    for (std::size_t index = 0; index < pairs; ++index) {
+        const Tangent& main = at_mains.at(index);
+        const Tangent& next = at_mains.at(next_of(index));
+        const Tangent hill = toward(fancy, (step * static_cast<double>(index)) + half_step);
+        // A main on a corner meets its neighbour as the arc leaving it does.
+        const Tangent main_side = facing(fancy, main, next);
+        const Tangent next_side = facing(fancy, next, main);
+
+        // The star's tip, where two bezels and two upper halves meet: on the
+        // bezels' ridge, nearest the share `star` of the way from the
+        // table's edge to the girdle, as GIA measures a star; but lower, if
+        // need be, so that no star is steeper than the bezels beside it.
+        const Point2 first_corner = table_corner(main);
+        const Point2 second_corner = table_corner(next);
+        const Point2 edge{.x = (first_corner.x + second_corner.x) / 2.0,
+                          .y = (first_corner.y + second_corner.y) / 2.0};
+        const Point2 star_target{.x = edge.x + (proportions.star * (hill.x - edge.x)),
+                                 .y = edge.y + (proportions.star * (hill.y - edge.y))};
+        const auto star_at = [&](double inset) {
+            const Point2 at = ridge_at(main_side, next_side, inset);
+            return Point3{.x = at.x, .y = at.y, .z = half_girdle + (inset * std::tan(crown))};
+        };
+        const auto star_through = [&](const Point3& tip) {
+            return plane_through({.x = first_corner.x, .y = first_corner.y, .z = table_height},
+                                 {.x = second_corner.x, .y = second_corner.y, .z = table_height},
+                                 tip, inside);
+        };
+        const auto steeper_than_crown = [&](double inset) {
+            return star_through(star_at(inset)).normal.z < std::cos(crown);
+        };
+        // Never so low that it lies outside the girdle between the main and
+        // the hill, or the hill and the next main, which would turn an upper
+        // half over.
+        const double lowest =
+            inset_within_chords(main_side, next_side, main, hill, next) + (kClear * table_inset);
+        // On a long or pointed cut the chords can hold it farther in than
+        // the table's edge: then it lies there, at `lowest`.
+        double star_inset = inset_nearest(main_side, next_side, star_target, lowest,
+                                          std::max(lowest, (1.0 - kClear) * table_inset));
+        if (steeper_than_crown(star_inset)) {
+            star_inset = last_good(lowest, star_inset, steeper_than_crown);
+        }
+        const Point3 tip = star_at(star_inset);
+        stars.push_back(star_through(tip));
+        upper_halves.push_back(
+            plane_through(on_girdle(main, half_girdle), tip, on_girdle(hill, half_girdle), inside));
+        upper_halves.push_back(
+            plane_through(tip, on_girdle(next, half_girdle), on_girdle(hill, half_girdle), inside));
+
+        // Where two mains and two lower halves meet: on the mains' ridge, as
+        // far down the pavilion as on a round of these proportions; but
+        // deeper, if need be, so that no lower half is shallower than the
+        // mains beside it and cuts into the keel or the culet.
+        const auto lower_tip_at = [&](double inset) {
+            const Point2 at = ridge_at(main_side, next_side, inset);
+            return Point3{.x = at.x, .y = at.y, .z = -half_girdle - (inset * std::tan(pavilion))};
+        };
+        const auto lower_halves_through = [&](const Point3& lower_tip) {
+            return std::array<Plane, 2>{plane_through(on_girdle(main, -half_girdle), lower_tip,
+                                                      on_girdle(hill, -half_girdle), inside),
+                                        plane_through(lower_tip, on_girdle(next, -half_girdle),
+                                                      on_girdle(hill, -half_girdle), inside)};
+        };
+        const auto shallower_than_pavilion = [&](double inset) {
+            const std::array<Plane, 2> halves = lower_halves_through(lower_tip_at(inset));
+            return std::ranges::any_of(
+                halves, [&](const Plane& half) { return -half.normal.z > std::cos(pavilion); });
+        };
+        // On a long or pointed cut the mains' ridge can leave the wedge
+        // from the centre between this pair of mains before it is that far
+        // in: the tip stays inside the wedge, or its lower halves would
+        // reach across the keel.
+        const double deepest =
+            (1.0 - kClear) *
+            std::min(half_width, inset_leaving_wedge(main_side, next_side,
+                                                     {.x = inside.x, .y = 0.0}, main, next));
+        double tip_inset = std::min(lower_inset, deepest);
+        if (shallower_than_pavilion(tip_inset)) {
+            tip_inset = last_good(deepest, tip_inset, shallower_than_pavilion);
+        }
+        const std::array<Plane, 2> halves = lower_halves_through(lower_tip_at(tip_inset));
+        lower_halves.insert(lower_halves.end(), halves.begin(), halves.end());
+    }
+    planes.insert(planes.end(), stars.begin(), stars.end());
+    planes.insert(planes.end(), upper_halves.begin(), upper_halves.end());
+
+    std::ranges::transform(at_mains, std::back_inserter(planes), [&](const Tangent& main) {
+        return plane_at({.x = std::sin(pavilion) * main.normal_x,
+                         .y = std::sin(pavilion) * main.normal_y,
+                         .z = -std::cos(pavilion)},
+                        on_girdle(main, -half_girdle));
+    });
+    planes.insert(planes.end(), lower_halves.begin(), lower_halves.end());
+    if (proportions.culet > 0.0) {
+        // As on a round, across the width.
+        const double flat = proportions.culet * half_width * std::cos(half_step);
+        planes.push_back({.normal = {.x = 0.0, .y = 0.0, .z = -1.0},
+                          .offset = half_girdle + (std::tan(pavilion) * (half_width - flat))});
+    }
+    return planes;
+}
+
+/// The faces of the fancy brilliant `fancy` (or, for `upper_half`, of a
+/// heart's half at +y), in its local frame.
+std::vector<Polygon> fancy_brilliant(const Fancy& fancy, double girdle,
+                                     const ProportionValues& proportions, bool upper_half) {
+    const double reach = fancy.length / 2.0;
+    const double depth =
+        (girdle / 2.0) + (reach * std::tan(radians(proportions.pavilion_angle.value())));
+    const double height =
+        (girdle / 2.0) + (reach * std::tan(radians(proportions.crown_angle.value())));
+    std::vector<Polygon> faces = box(kBoxReach * reach, -depth - reach, height + reach);
+    for (const Plane& plane : fancy_planes(fancy, girdle, proportions, upper_half)) {
+        clip(faces, plane, kOnPlane * fancy.length);
+    }
+    return faces;
+}
+
+/// A polyhedron in its local frame, before it is placed.
+struct Indexed {
+    std::vector<Point3> positions;
+    std::vector<std::vector<std::uint32_t>> faces;
+    /// For each face, the index of the polygon it was made from.
+    std::vector<std::size_t> made_from;
+};
+
+/// `faces` as one position per point, within `kCoincidence`, and each face
+/// by index; a face left with fewer than three points is dropped.
+Indexed indexed(const std::vector<Polygon>& faces) {
+    Indexed result;
+    for (std::size_t number = 0; number < faces.size(); ++number) {
         std::vector<std::uint32_t> indices;
-        for (const Point3& point : face) {
+        for (const Point3& point : faces.at(number)) {
             const auto found = static_cast<std::size_t>(std::ranges::distance(
-                local.begin(), std::ranges::find_if(local, [&point](const Point3& each) {
+                result.positions.begin(),
+                std::ranges::find_if(result.positions, [&point](const Point3& each) {
                     return distance(each, point) < kCoincidence;
                 })));
-            if (found == local.size()) {
-                local.push_back(point);
+            if (found == result.positions.size()) {
+                result.positions.push_back(point);
             }
             const auto index = static_cast<std::uint32_t>(found);
             if (indices.empty() || indices.back() != index) {
@@ -360,10 +1127,236 @@ Polyhedron facets(const Gem& gem) {
         }
         if (indices.size() >= 3) {
             result.faces.push_back(std::move(indices));
+            result.made_from.push_back(number);
         }
     }
-    result.positions.reserve(local.size());
-    for (const Point3& point : local) {
+    return result;
+}
+
+/// How far `face`'s unit normal leans along y, by Newell's method.
+double lean_along_y(const Indexed& stone, const std::vector<std::uint32_t>& face) {
+    Vector3 sum{.x = 0.0, .y = 0.0, .z = 0.0};
+    for (std::size_t at = 0; at < face.size(); ++at) {
+        const Point3& from = stone.positions.at(face.at(at));
+        const Point3& to = stone.positions.at(face.at((at + 1) % face.size()));
+        sum.x += (from.y - to.y) * (from.z + to.z);
+        sum.y += (from.z - to.z) * (from.x + to.x);
+        sum.z += (from.x - to.x) * (from.y + to.y);
+    }
+    return std::abs(sum.y) / std::hypot(sum.x, sum.y, sum.z);
+}
+
+/// Where in `face` the edge from `from` to `to` starts, if it has one.
+std::optional<std::size_t> edge_in(const std::vector<std::uint32_t>& face, std::uint32_t from,
+                                   std::uint32_t to) {
+    for (std::size_t at = 0; at < face.size(); ++at) {
+        if (face.at(at) == from && face.at((at + 1) % face.size()) == to) {
+            return at;
+        }
+    }
+    return std::nullopt;
+}
+
+/// `face`'s points from the one at `start`, all round.
+std::vector<std::uint32_t> from_point(const std::vector<std::uint32_t>& face, std::size_t start) {
+    std::vector<std::uint32_t> turned;
+    turned.reserve(face.size());
+    for (std::size_t at = 0; at < face.size(); ++at) {
+        turned.push_back(face.at((start + at) % face.size()));
+    }
+    return turned;
+}
+
+/// `stone` made of the faces `kept` and only the positions three or more of
+/// them share: a position two faces only share lies on a straight edge
+/// between them.
+void keep_corners(Indexed& stone, std::vector<std::vector<std::uint32_t>> kept) {
+    std::vector<std::size_t> uses(stone.positions.size(), 0);
+    for (const auto& face : kept) {
+        for (const std::uint32_t index : face) {
+            ++uses.at(index);
+        }
+    }
+    constexpr std::uint32_t kUnused = std::numeric_limits<std::uint32_t>::max();
+    std::vector<std::uint32_t> renumbered(stone.positions.size(), kUnused);
+    std::vector<Point3> positions;
+    for (std::size_t index = 0; index < stone.positions.size(); ++index) {
+        if (uses.at(index) > 2) {
+            renumbered.at(index) = static_cast<std::uint32_t>(positions.size());
+            positions.push_back(stone.positions.at(index));
+        }
+    }
+    for (auto& face : kept) {
+        std::vector<std::uint32_t> left;
+        for (const std::uint32_t index : face) {
+            if (renumbered.at(index) != kUnused) {
+                left.push_back(renumbered.at(index));
+            }
+        }
+        face = std::move(left);
+    }
+    stone.positions = std::move(positions);
+    stone.faces = std::move(kept);
+    stone.made_from.clear();
+}
+
+/// A heart's two halves, made one: every face of the half at +y that lies
+/// square to the join is merged with its mirror across their shared edge,
+/// and every position left on a straight edge between two faces only is
+/// dropped. `first_mirrored` is the first polygon of the half at −y.
+void join_halves(Indexed& stone, std::size_t first_mirrored, double length) {
+    const auto on_join = [&](std::uint32_t index) {
+        return std::abs(stone.positions.at(index).y) <= kOnJoin * length;
+    };
+    std::vector<bool> merged_away(stone.faces.size(), false);
+    for (std::size_t number = 0; number < stone.faces.size(); ++number) {
+        if (stone.made_from.at(number) >= first_mirrored ||
+            lean_along_y(stone, stone.faces.at(number)) > kSquareToJoin) {
+            continue;
+        }
+        const std::vector<std::uint32_t>& face = stone.faces.at(number);
+        for (std::size_t at = 0; at < face.size(); ++at) {
+            const std::uint32_t from = face.at(at);
+            const std::uint32_t to = face.at((at + 1) % face.size());
+            if (!on_join(from) || !on_join(to)) {
+                continue;
+            }
+            for (std::size_t other = 0; other < stone.faces.size(); ++other) {
+                const std::optional<std::size_t> shared = edge_in(stone.faces.at(other), to, from);
+                if (other == number || merged_away.at(other) || !shared) {
+                    continue;
+                }
+                // This face from `to` round to `from`, then the mirror's
+                // points between `from` and `to`.
+                std::vector<std::uint32_t> joined = from_point(face, (at + 1) % face.size());
+                const std::vector<std::uint32_t> mirror =
+                    from_point(stone.faces.at(other), (*shared + 1) % stone.faces.at(other).size());
+                joined.insert(joined.end(), mirror.begin() + 1, mirror.end() - 1);
+                stone.faces.at(number) = std::move(joined);
+                merged_away.at(other) = true;
+                break;
+            }
+            break;
+        }
+    }
+    std::vector<std::vector<std::uint32_t>> kept;
+    for (std::size_t number = 0; number < stone.faces.size(); ++number) {
+        if (!merged_away.at(number)) {
+            kept.push_back(std::move(stone.faces.at(number)));
+        }
+    }
+    keep_corners(stone, std::move(kept));
+}
+
+/// A heart: its half at +y, its mirror at −y, joined on y = 0.
+Indexed heart(const Fancy& fancy, double girdle, const ProportionValues& proportions) {
+    const double on_join = kOnJoin * fancy.length;
+    std::vector<Polygon> faces;
+    for (Polygon face : fancy_brilliant(fancy, girdle, proportions, true)) {
+        for (Point3& point : face) {
+            if (std::abs(point.y) <= on_join) {
+                point.y = 0.0;  // On the join, exactly: its mirror is itself.
+            }
+        }
+        if (std::ranges::all_of(face, [](const Point3& point) { return point.y == 0.0; })) {
+            continue;  // The join itself, inside the joined stone.
+        }
+        faces.push_back(std::move(face));
+    }
+    const std::size_t first_mirrored = faces.size();
+    for (std::size_t number = 0; number < first_mirrored; ++number) {
+        Polygon mirror;
+        const Polygon& face = faces.at(number);
+        std::ranges::transform(
+            std::views::reverse(face), std::back_inserter(mirror),
+            [](const Point3& point) { return Point3{.x = point.x, .y = -point.y, .z = point.z}; });
+        faces.push_back(std::move(mirror));
+    }
+    Indexed stone = indexed(faces);
+    join_halves(stone, first_mirrored, fancy.length);
+    return stone;
+}
+
+Fancy fancy_of(const Gem& gem) noexcept {
+    return {.cut = gem.cut(),
+            .length = gem.size().length().value(),
+            .width = gem.size().width().value()};
+}
+
+}  // namespace
+
+Outline girdle_outline(const Gem& gem) {
+    const Fancy fancy = fancy_of(gem);
+    const bool is_heart = fancy.cut == Cut::Heart;
+    const double reach = fancy.length;
+    Polygon2 polygon{{.x = -reach, .y = -reach},
+                     {.x = reach, .y = -reach},
+                     {.x = reach, .y = reach},
+                     {.x = -reach, .y = reach}};
+    const double on_line = kOnPlane * fancy.length;
+    for (const Tangent& tangent : girdle_tangents(fancy)) {
+        clip(polygon, line_of(tangent), on_line);
+    }
+    if (!is_heart) {
+        return {.points = std::move(polygon)};
+    }
+    // The half at +y, from its point round to its cleft, then its mirror.
+    clip(polygon, {.normal_x = 0.0, .normal_y = -1.0, .offset = 0.0}, on_line);
+    const double on_join = kOnJoin * fancy.length;
+    for (Point2& point : polygon) {
+        if (std::abs(point.y) <= on_join) {
+            point.y = 0.0;
+        }
+    }
+    const auto start = static_cast<std::size_t>(std::ranges::distance(
+        polygon.begin(), std::ranges::find_if(polygon, [](const Point2& point) {
+            return point.y == 0.0 && point.x > 0.0;
+        })));
+    Polygon2 upper;
+    for (std::size_t at = 0; at < polygon.size(); ++at) {
+        const Point2& point = polygon.at((start + at) % polygon.size());
+        upper.push_back(point);
+        if (at > 0 && point.y == 0.0) {
+            break;  // The cleft.
+        }
+    }
+    Polygon2 whole = upper;
+    for (std::size_t at = upper.size() - 2; at > 0; --at) {
+        whole.push_back({.x = upper.at(at).x, .y = -upper.at(at).y});
+    }
+    return {.points = without_straight_points(whole, fancy.length)};
+}
+
+Polyhedron facets(const Gem& gem) {
+    const double girdle = gem.girdle_thickness().value();
+    const ProportionValues& proportions = gem.proportions().values();
+    Indexed stone;
+    switch (gem.cut()) {
+        case Cut::RoundBrilliant:
+            stone = indexed(round_brilliant(gem.size().width().value(), girdle, proportions));
+            break;
+        case Cut::Oval:
+        case Cut::Pear:
+        case Cut::Marquise:
+        case Cut::Cushion:
+            stone = indexed(fancy_brilliant(fancy_of(gem), girdle, proportions, false));
+            break;
+        case Cut::Heart:
+            stone = heart(fancy_of(gem), girdle, proportions);
+            break;
+        case Cut::Emerald:
+        case Cut::Asscher:
+        case Cut::Baguette:
+        case Cut::Princess:
+        case Cut::RoundCabochon:
+        case Cut::OvalCabochon:
+            std::abort();  // Gem::make refuses every cut it cannot build.
+    }
+
+    Polyhedron result;
+    result.faces = std::move(stone.faces);
+    result.positions.reserve(stone.positions.size());
+    for (const Point3& point : stone.positions) {
         result.positions.push_back(gem.frame().place(point));
     }
     return result;

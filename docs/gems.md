@@ -10,13 +10,18 @@ Status is in [PROGRESS.md](PROGRESS.md).
 
 The library declares twelve cuts: round brilliant, oval, pear, marquise,
 cushion, heart, emerald, asscher, baguette, princess, round cabochon and
-oval cabochon. Only the **round brilliant** can be made so far:
-`Gem::make` refuses the others with `GemError::NotYetSupported`, and
-`standard_proportions` has no proportions for them.
+oval cabochon. The **round brilliant** and the five **fancy brilliants**
+(oval, pear, marquise, cushion, heart) can be made so far: `Gem::make`
+refuses the step cuts and the cabochons with `GemError::NotYetSupported`,
+and `standard_proportions` has no proportions for them.
 
 A gem's size is one diameter (`6.5`) or a length by a width (`7x5`), each
 from 0.5 to 30 mm, the length no shorter than the width. A round
-brilliant takes one diameter.
+brilliant takes one diameter. A fancy brilliant takes a length and a
+width, no longer than its maximum ratio below (`GemError::Ratio`); given
+one size, it takes it as its length and its standard ratio gives the
+width (`GemError::SizeOutOfRange` if that width is under 0.5 mm). The
+length runs along the gem frame's `x`.
 
 ## The round brilliant
 
@@ -44,7 +49,7 @@ Other proportions can be given in place of the standard ones, within the
 ranges the facet layout is tested to hold at every corner: table 50-66 %,
 crown angle 25-40°, pavilion angle 38-43°, girdle 2.5-8 %, star 40-65 %,
 lower half 65-90 %, culet 0-5 %. No girdle is thinner than 0.02 mm,
-whatever its fraction, so a 0.5 mm stone keeps its girdle facets.
+whatever its fraction, so a 0.5 mm round keeps its girdle facets.
 
 ### Facets
 
@@ -71,6 +76,116 @@ face along its `x`.
 `estimate_carat` is the polyhedron's volume (divergence theorem), in mm³,
 × the material's specific gravity / 1000, which gives grams, × 5 carats
 per gram.
+
+## The fancy brilliants
+
+### Ratios
+
+| Cut | Standard ratio | GIA range | Brilliant Earth range | Maximum ratio |
+|---|---|---|---|---|
+| Oval | 1.45 | 1.33-1.66 | 1.30-1.50 | 3.5 |
+| Pear | 1.60 | 1.50-1.75 | 1.45-1.75 | 1.8 |
+| Marquise | 2.00 | 1.75-2.25 | 1.75-2.25 | 2.5 |
+| Cushion | 1.00 | none given | 1.00-1.10 | 4.0 |
+| Heart | 1.00 | about 1.00 | 0.90-1.10 | 1.6 |
+
+The standard ratio (`standard_ratio`), length over width, lies inside
+every range cited for it: GIA 4Cs, ["Holiday Buying Guide Part 5: Tips
+for Purchasing Fancy Cut Diamonds"](https://4cs.gia.edu/en-us/blog/purchasing-fancy-shaped-diamonds-holiday-buying-guide),
+2013; Brilliant Earth, ["Ideal Diamond Proportions & Diamond Ratio Guide"](https://www.brilliantearth.com/guides/diamond-ratio/),
+updated 2026-08-11. A heart wider than long (Brilliant Earth's 0.90) is
+not made: a gem's length is never below its width.
+
+The maximum ratio (`maximum_ratio`) is the project's: the longest stone
+whose facets stay closed, planar and the size asked at all 128 corners of
+the proportion ranges, found by stepping the ratio from 1 to 4 by 0.05. A
+pear first failed at 1.85, a heart at 1.65 and a marquise at 2.65;
+cushions held to 4, where the search stopped. Ovals held to 4 but for
+one ratio, 3.9, where four facet planes nearly meet in one point and
+leave faces off their planes ([#101](https://github.com/G-Lore/lilivy-jewelry-studio/issues/101)),
+so they stop at 3.5.
+
+### Proportions
+
+GIA grades the cut of round brilliants only, and does not grade fancy
+shapes' proportions (GIA 4Cs, above), so no source gives a standard set
+for them. A fancy brilliant takes the **round's standard proportions and
+ranges**, as fractions of its **width**: the crown and pavilion angles
+measured square to the girdle, the table, girdle and culet as shares of
+the width. Oval, pear, marquise and cushion are then 61.2 % of their
+width deep, as the round is of its diameter. A heart is shallower (50.5 %
+at the standard ratio): its girdle comes nearer its middle at the cleft,
+and its mains slope from there at the round's angle.
+
+### Outline
+
+`girdle_outline` gives the girdle's outline, `length` along x by `width`
+along y:
+
+- **Oval**: an ellipse.
+- **Cushion**: a superellipse of exponent 4, a square with rounded corners
+  and gently bowed sides (the project's choice; no source fixes it).
+- **Marquise**: two circular arcs meeting at a point at each end.
+- **Pear**: a half circle of the width at −x, and two arcs tangent to it
+  meeting at the point at +x.
+- **Heart**: a pear's two arcs from the point at +x, each ending on a
+  lobe, a circle of 0.3 widths (the project's choice) at −x; the lobes
+  meet in the cleft on the x axis. The one outline that is not convex.
+
+The girdle is flat facets tangent to these curves: where a bezel, a main,
+or a hill between them touches it; where the outline is longest and
+widest, so it is exactly the gem's length and width; on both sides of
+every point and of the cleft, which stay sharp; and wherever the curve's
+normal has turned by another 5.625° (a round's 64 facets), unless one of
+those others is within half that, which would leave a sliver of a facet.
+
+### Facets
+
+The round's facets are laid round the outline. The bezels and mains touch
+the girdle along rays from a centre (the middle; for the pear and the
+heart, the centre of the round end), one every 45° once the outline is
+stretched to a circle, starting at the length; a main on a point faces
+along x, and one in the heart's cleft faces as the lobe does there. The
+table is as high as a round's of the width. A star's tip is on the
+bezels' ridge, nearest the star share of the way from the table's edge to
+the girdle, but lower where needed so that no star is steeper than the
+bezels. A lower half's tip is on the mains' ridge as far in as on a round
+as wide, but deeper where needed so that no lower half is shallower than
+the mains. Either tip stays inside the girdle and on its own side of the
+keel, which comes first: by a pear's or a marquise's point, even at the
+standard ratio, and by a long heart's, the girdle stops a star's tip
+before it is low enough, and that star is steeper than the bezels beside
+it.
+
+The convex cuts are clipped from a box as the round is. The heart is two
+convex halves: the half at +y is clipped from a box by its planes and by
+the plane y = 0, mirrored, and the two are joined on that plane; a face
+of one half lying in the same plane as its mirror (the table, the bezel
+and the main on the point, a culet) becomes one face across the join; the
+table, notched at the cleft, is then not convex, and the cleft stays a
+crease between the lobes' facets. No face is split into
+triangles.
+
+Where the outline bulges far past the line from a main to a hill (a
+cushion's corners, a heart's lobes, the arcs by a point), the upper and
+lower halves cut the girdle through, which a round's halves only thin:
+at the standard proportions an 8 mm cushion keeps 32 of its 48 girdle
+facets whole, an 8 mm heart 58 of 66
+([#105](https://github.com/G-Lore/lilivy-jewelry-studio/issues/105)).
+
+### Carat estimate
+
+The same volume-times-gravity estimate as a round's, checked against
+published sizes within 10 %:
+
+| Stone | Published | Estimated | Source |
+|---|---|---|---|
+| Oval 7.96 × 5.6 mm | 1.01 ct | 1.022 ct | International Gem Society, ["Diamond Measurements"](https://www.gemsociety.org/article/diamond-measurements/), updated 2023-05-16 |
+| Marquise 9.83 × 5.05 mm | 1.01 ct | 0.934 ct | the same |
+| Oval 8 × 5.5 mm | 1 ct | 0.996 ct | Brilliant Earth, ["MM to Carat Weight Conversion Charts"](https://www.brilliantearth.com/guides/mm-to-carat-conversion/), updated 2026-12-11 |
+
+No published size for a cushion, a pear or a heart could be checked
+against its source, so those three have no carat reference yet.
 
 ## Materials
 

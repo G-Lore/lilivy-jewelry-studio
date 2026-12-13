@@ -16,17 +16,17 @@ namespace lilivy::core {
 
 /// Why a gem, its size or its proportions could not be made.
 enum class GemError : std::uint8_t {
-    NotFinite,              ///< A value given, or a placement's result, is infinite or NaN.
-    SizeOutOfRange,         ///< A length or a width is outside 0.5 to 30 mm.
-    Ratio,                  ///< The length is below the width, or the cut takes a single diameter.
+    NotFinite,       ///< A value given, or a placement's result, is infinite or NaN.
+    SizeOutOfRange,  ///< A length or a width is outside 0.5 to 30 mm.
+    Ratio,  ///< The length is below the width, or the cut takes one diameter, or is too long.
     ProportionsOutOfRange,  ///< A proportion is outside what the facet layout holds.
     NotYetSupported,        ///< The cut is declared but cannot be built yet.
     Malformed,              ///< The text is not a size: `6.5` or `7x5`.
 };
 
-/// Every cut of the gem library. Only `RoundBrilliant` can be made yet:
-/// the fancy cuts come next, then the step cuts and the cabochons, all
-/// part of ROADMAP M3.
+/// Every cut of the gem library. The round brilliant and the five fancy
+/// brilliants (oval to heart) can be made; the step cuts and the cabochons
+/// come next, part of ROADMAP M3.
 enum class Cut : std::uint8_t {
     RoundBrilliant,
     Oval,
@@ -173,8 +173,15 @@ private:
 };
 
 /// The proportions a cut is made with unless others are given, or none
-/// for a cut whose proportions are not defined yet (every cut but
-/// `RoundBrilliant`). The round brilliant's, with their sources:
+/// for a cut whose proportions are not defined yet (the step cuts and the
+/// cabochons). The five fancy brilliants (oval, pear, marquise, cushion,
+/// heart) take the round brilliant's, as fractions of their width: GIA
+/// grades no fancy cut's proportions ("GIA does not grade the overall
+/// proportions of fancy cut diamonds": GIA 4Cs, "Holiday Buying Guide Part
+/// 5: Tips for Purchasing Fancy Cut Diamonds", 2013,
+/// https://4cs.gia.edu/en-us/blog/purchasing-fancy-shaped-diamonds-holiday-buying-guide),
+/// so the project keeps one cited set for every brilliant. The round
+/// brilliant's, with their sources:
 /// - Crown angle 34.5° and pavilion angle 40.75°: M. Tolkowsky, *Diamond
 ///   Design*, London, E. & F. N. Spon, 1919 (34°30′ and 40°45′; web
 ///   edition https://www.folds.net/diamond_design/).
@@ -197,6 +204,30 @@ private:
 /// - Culet none (pointed), as a modern brilliant is cut.
 [[nodiscard]] std::optional<Proportions> standard_proportions(Cut cut) noexcept;
 
+/// The length over the width a cut is made with when its size is given as
+/// one number, or none for a cut not built yet: 1 for the round brilliant,
+/// and for the fancy brilliants a value inside the ranges the trade
+/// recommends:
+/// - Oval 1.45: GIA 1.33-1.66 (GIA 4Cs, "Holiday Buying Guide Part 5",
+///   above); Brilliant Earth 1.30-1.50 ("Ideal Diamond Proportions &
+///   Diamond Ratio Guide", https://www.brilliantearth.com/guides/diamond-ratio/).
+/// - Pear 1.60: GIA 1.50-1.75; Brilliant Earth 1.45-1.75.
+/// - Marquise 2.00: GIA 1.75-2.25; Brilliant Earth 1.75-2.25.
+/// - Cushion 1.00: Brilliant Earth 1.00-1.10 (GIA gives none).
+/// - Heart 1.00: GIA "approximately 1.00:1"; Brilliant Earth 0.90-1.10.
+[[nodiscard]] std::optional<double> standard_ratio(Cut cut) noexcept;
+
+/// The most a cut's length may be against its width, or none for a cut not
+/// built yet: 1 for the round brilliant; for the fancy brilliants, as far
+/// as their facets stay closed, planar and the size asked at every corner
+/// of the proportion ranges (tested at these ratios; swept from 1 to 4 in
+/// steps of 0.05 when they were chosen, a pear first failing at 1.85, a
+/// heart at 1.65 and a marquise at 2.65), above every ratio
+/// `standard_ratio` cites: pear 1.8, marquise 2.5, heart 1.6, cushion 4;
+/// oval 3.5, below the one ratio, 3.9, where nearly concurrent planes put
+/// faces off their planes (issue #101).
+[[nodiscard]] std::optional<double> maximum_ratio(Cut cut) noexcept;
+
 /// A gem: its cut, size, material, proportions and where it sits.
 ///
 /// Valid by construction: `make` refuses a cut that cannot be built yet
@@ -211,12 +242,16 @@ public:
     /// A `cut` stone of `size` in `material`, placed at `frame`, with the
     /// cut's standard proportions. `NotYetSupported` for a cut with none;
     /// `Ratio` for a round brilliant given a length and a width that
-    /// differ.
+    /// differ, or for a fancy brilliant longer than `maximum_ratio` widths.
+    /// A fancy brilliant given one diameter takes it as its length and its
+    /// width from `standard_ratio` (`SizeOutOfRange` if that width is below
+    /// 0.5 mm). A fancy stone's length runs along the frame's `x`.
     [[nodiscard]] static std::expected<Gem, GemError> make(Cut cut, const GemSize& size,
                                                            GemMaterial material,
                                                            const Frame& frame) noexcept;
 
-    /// The same, with `proportions` in place of the standard ones.
+    /// The same, with `proportions` in place of the standard ones: their
+    /// fractions are of the stone's width.
     [[nodiscard]] static std::expected<Gem, GemError> make(Cut cut, const GemSize& size,
                                                            GemMaterial material, const Frame& frame,
                                                            const Proportions& proportions) noexcept;

@@ -17,12 +17,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/frame.hpp"
@@ -207,6 +209,51 @@ TEST(MakeGem, IsTheSolidOfItsGemAlone) {
     const auto cube = make_box(side, side, side);
     ASSERT_TRUE(cube.has_value());
     EXPECT_FALSE(is_solid_of(*cube, gem).value_or(true));
+}
+
+constexpr std::array kFancyCuts{Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart};
+
+Gem fancy(Cut cut, double length, double width, const Frame& frame = Frame::world()) {
+    const auto size = GemSize::length_width(Millimetres{length}, Millimetres{width});
+    EXPECT_TRUE(size.has_value());
+    const auto gem = Gem::make(cut, size.value(), GemMaterial::Diamond, frame);
+    EXPECT_TRUE(gem.has_value());
+    return gem.value();
+}
+
+// The heart among them: its two halves' join is inside the solid, and the
+// faces across it are one face each. Each cut at its standard ratio, and
+// the heart, whose join is the one new path, at its maximum and placed
+// off the origin and tilted: a solid of OpenCASCADE costs much under
+// Valgrind, and core's tests already sweep every ratio's facets.
+TEST(MakeGem, EveryFancyCutIsTheSolidOfItsFacets) {
+    for (const Cut cut : kFancyCuts) {
+        SCOPED_TRACE(core::facts(cut).key);
+        const double ratio = core::standard_ratio(cut).value();
+        std::vector<Gem> gems{fancy(cut, 9.0, 9.0 / ratio)};
+        if (cut == Cut::Heart) {
+            gems.push_back(fancy(cut, 9.0, 9.0 / core::maximum_ratio(cut).value(), tilted()));
+        }
+        for (const Gem& gem : gems) {
+            expect_solid_of_facets(gem);
+            const auto made = make_gem(gem);
+            ASSERT_TRUE(made.has_value()) << made.error().message;
+            EXPECT_TRUE(is_solids(*made));
+            EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
+        }
+    }
+}
+
+TEST(MakeGem, TheSmallestAndTheLargestHeartsAreSolidsOfTheirFacets) {
+    const double longest = core::maximum_ratio(Cut::Heart).value();
+    expect_solid_of_facets(fancy(Cut::Heart, GemSize::kMinimum * longest, GemSize::kMinimum));
+    expect_solid_of_facets(fancy(Cut::Heart, GemSize::kMaximum, GemSize::kMaximum / longest));
+}
+
+TEST(MakeGem, AnOvalIsNotTheSolidOfAPearOfItsSize) {
+    const auto made = make_gem(fancy(Cut::Oval, 7.0, 5.0));
+    ASSERT_TRUE(made.has_value()) << made.error().message;
+    EXPECT_FALSE(is_solid_of(*made, fancy(Cut::Pear, 7.0, 5.0)).value_or(true));
 }
 
 }  // namespace

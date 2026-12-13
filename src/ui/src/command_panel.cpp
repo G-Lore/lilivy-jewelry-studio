@@ -951,7 +951,7 @@ std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedComm
             case core::GemError::NotYetSupported: {
                 QStringList made;
                 for (const core::CutFacts& each : core::kCuts) {
-                    if (core::standard_proportions(each.cut)) {
+                    if (core::standard_ratio(each.cut)) {
                         made.append(QString::fromUtf8(each.key.data(),
                                                       static_cast<qsizetype>(each.key.size())));
                     }
