@@ -551,18 +551,21 @@ a child Valgrind does not trace, so memcheck stays on the test itself.
 
 `-j` runs the tests side by side; it matters most under Valgrind, which gives
 each process one core, and is why each ui suite is a CTest test of its own
-(`lilivy_ui_tests.<suite>`, the one executable run with `--suite <suite>`).
-Memcheck's `-j` is fixed at 4: a process under Valgrind takes up to about
-2 GB, so a machine with more cores than memory for them runs out of memory at
-`-j "$(nproc)"`.
+(`lilivy_ui_tests.<suite>`, the one executable run with `--suite <suite>`)
+and each GoogleTest executable several, its shards
+(`lilivy_geometry_tests.<i>`, the executable with GoogleTest's
+`GTEST_TOTAL_SHARDS` and `GTEST_SHARD_INDEX`; `-R lilivy_geometry_tests`
+still runs them all). Memcheck's `-j` is fixed at 4: a process under
+Valgrind takes up to about 2 GB, so a machine with more cores than memory for
+them runs out of memory at `-j "$(nproc)"`.
 
 Valgrind and the sanitizers are never combined in one build: they instrument
 memory in incompatible ways, so Valgrind runs on the plain GCC `debug` build
 and the sanitizers get their own `asan` build. OpenCASCADE from vcpkg
-allocates with `calloc` and `free`, which Valgrind sees. The geometry tests
-still run with `MMGT_OPT=0`, set as a CTest property, as a guard: it matters
-only to a build that selects the kernel's `FLEXIBLE` memory manager, whose
-pooling would hide its memory.
+allocates with `calloc` and `free`, which Valgrind sees. The core and
+geometry tests still run with `MMGT_OPT=0`, set as a CTest property, as a
+guard: it matters only to a build that selects the kernel's `FLEXIBLE` memory
+manager, whose pooling would hide its memory.
 
 CI's `msvc` job adds the Windows half on `windows-2022`: the `msvc-debug`
 preset with `-DLILIVY_SANITIZERS=address` (`/W4 /WX`), then its tests under
