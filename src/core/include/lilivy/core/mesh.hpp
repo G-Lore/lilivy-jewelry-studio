@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -68,5 +69,43 @@ using MeshEdge = std::array<std::uint32_t, 2>;
 /// diagonals inside one: the lines a CAD view draws over the shading. A
 /// triangle that repeats an index has no edges.
 [[nodiscard]] std::vector<MeshEdge> boundary_edges(const Mesh& mesh);
+
+/// `mesh` with every position that lies within `tolerance` of one kept
+/// before it made that one: the form in which the faces of a solid, each
+/// meshed with positions of its own, share their edges and can be checked
+/// for closure (`mesh_closure`).
+///
+/// Positions are taken in order; each joins the first kept position within
+/// `tolerance` of it (a distance, not a grid: two positions closer than it
+/// are never kept apart by a cell border), else is kept itself. The kept
+/// positions stay in the order first met. A triangle that names one
+/// position twice once welded has no area and is left out; the others keep
+/// their winding. The result has no normals: a welded position stands for
+/// several faces', whose normals differ across an edge. A `tolerance` that
+/// is not positive and finite joins only equal positions, and a position
+/// that is not finite joins none.
+[[nodiscard]] Mesh weld(const Mesh& mesh, double tolerance);
+
+/// How far a mesh is from bounding a volume, edge by edge, by index: an
+/// edge one triangle uses is on a boundary (a hole), and one that more than
+/// two use is not manifold (a fin, or two solids touching along it). A
+/// closed, manifold mesh has neither.
+struct MeshClosure {
+    std::size_t boundary_edges = 0;
+    std::size_t non_manifold_edges = 0;
+};
+
+/// Counts the boundary and the non-manifold edges of `mesh` (see
+/// `MeshClosure`), by index. Weld a tessellation first (`weld`): unwelded,
+/// each face has positions of its own, and every edge between two faces
+/// counts as two boundary edges. A triangle that repeats an index has no
+/// edges, as in `boundary_edges`.
+[[nodiscard]] MeshClosure mesh_closure(const Mesh& mesh);
+
+/// The volume `mesh` encloses, in cubic millimetres: the sum, over its
+/// triangles, of the signed volumes of the tetrahedra each makes with the
+/// origin. Positive for a closed mesh wound outward, as tessellation winds
+/// it; for an open one, a number with no meaning.
+[[nodiscard]] double volume(const Mesh& mesh) noexcept;
 
 }  // namespace lilivy::core
