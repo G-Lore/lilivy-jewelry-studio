@@ -54,6 +54,10 @@
 > US, UK, ISO or Japanese sizes, and one of six profiles: turned when the
 > band is even, swept round the finger when it widens to the top;
 > `ring rail` and `ring profile` give the curves for sweeps of one's own.
+> File > Export for Printing writes the ring as an STL a printer or a
+> casting house can use, meshed to 5 µm, checked closed, manifold and
+> free of overlaps, with an optional shrinkage allowance, or says why
+> not; it leaves the gems out and reports the metal's weight cast.
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -81,9 +85,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 70% | 281 | Ring sizes in four scales, shank profiles, the mesh and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; the settings rules to come |
-| geometry | In build | 62% | 230 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); a cutter for every cut, turned or of flat faces, a plain solid with no link to its gem; a ring's rail and shank, turned, or swept round the rail to a taper; the exact point and normal of a shape near a click; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 83% | 166 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; the other modeling tools to come |
+| core | In build | 71% | 289 | Ring sizes in four scales, shank profiles, the mesh (welded, its closure counted, for printing) and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; the settings rules to come |
+| geometry | In build | 64% | 240 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); a cutter for every cut, turned or of flat faces, a plain solid with no link to its gem; a ring's rail and shank, turned, or swept round the rail to a taper; the exact point and normal of a shape near a click; STEP and STL import and export, and STL for printing (solids only, closed, manifold and apart, with a shrinkage allowance); the native `.lilivy` document file, read as untrusted (ADR021) |
+| ui | In build | 84% | 168 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; File > Export for Printing, reporting the metal's weight cast; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -95,6 +99,9 @@ and stable in real use).
 - [x] Triangle mesh value type (`Mesh`), the form a shape's faces take for
       display, with its bounding box and its face borders; and the wireframe
       (`Wireframe`) its edges take
+- [x] Mesh checks for printing: `weld` (positions within a tolerance
+      joined, by distance), `mesh_closure` (open and non-manifold edges)
+      and the enclosed `volume`
 - [x] Viewport camera (`Camera`): the four standard views, orbit, pan, zoom and
       fit, with the vector and matrix arithmetic they need
 - [x] Layers (`LayerTable`): add, rename, remove, colour, show/hide, lock and
@@ -187,6 +194,11 @@ and stable in real use).
       names, layers and colours; STL written from the display triangulation,
       and read as a polyhedral B-rep, sewn and made a solid when it closes,
       up to 50,000 triangles (ADR016)
+- [x] STL for printing (`print.hpp`): solids only, overlapping ones
+      refused, each meshed on a copy at the print deflection (5 µm),
+      welded and checked closed and manifold before anything is written,
+      under a triangle cap; a shrinkage allowance scales the file about its
+      centre, and the header says `units=mm` and the scale
 - [x] Transforms: a shape moved, turned or scaled by a `core::Transform`,
       its geometry copied, checked valid and within reach
 - [x] Native format: a design saved as one `.lilivy` file (layers with
@@ -248,7 +260,11 @@ and stable in real use).
       snap kind on or off, remembered between sessions
 - [x] File menu: Import (STEP or STL), as one undo step that adds the
       layers a STEP file names and the document lacks, and Export Selected
-      and Export All (STEP, or binary STL at the display deflection)
+      and Export All (STEP, or binary STL at the display deflection);
+      Export for Printing, the selection or every solid, gems left out,
+      its deflection and shrinkage allowance asked for each export, its
+      refusal in the status bar, and its report (triangles, volume, size
+      and the metal's weight cast) in a message box
 - [x] Designs in files: File > New, Open, Save and Save As of `.lilivy`
       files; the title names the file and marks unsaved changes, and New,
       Open and closing the window ask to save them first; an opened design

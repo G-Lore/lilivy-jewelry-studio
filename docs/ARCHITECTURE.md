@@ -22,8 +22,9 @@ from a `.lilivy` file.
 ### core
 
 - **Holds:** domain values and rules that are true independent of any shape:
-  strong unit types (`Millimetres`), ring-size scales, the display mesh and
-  the viewport camera (`Camera`, with its vectors and matrices), the
+  strong unit types (`Millimetres`), ring-size scales, the display mesh
+  (welded by position, its closure counted and its volume summed for a
+  print file: `weld`, `mesh_closure`, `volume`) and the viewport camera (`Camera`, with its vectors and matrices), the
   arithmetic of picking (`Ray`, `Camera::ray_at`, `pick_mesh`, and
   `pick_mesh_hit` with the point and the interpolated normal of the hit,
   `screen_distance`) and of snapping (`snap.hpp`: each view's
@@ -96,7 +97,17 @@ from a `.lilivy` file.
   with each object's name, layer and colour, assemblies flattened into
   their parts, each checked valid and within reach; STL written from
   the faces' triangulation, and read as a polyhedral B-rep, one planar
-  face per triangle, sewn, under a triangle cap: ADR016), tessellation
+  face per triangle, sewn, under a triangle cap: ADR016), the print
+  export of `print.hpp` (`export_print_stl`: an STL file a printer or a
+  casting house can use, or a refusal with the reason and nothing
+  written. Every input must be solids; solids whose boxes meet and that
+  share a volume are refused, "union them, or leave one out"; each solid,
+  turned outward if it is inside out, is meshed on
+  a copy at the print deflection (5 µm by default), welded
+  (`core::weld`) and checked closed and manifold (`core::mesh_closure`)
+  before anything is written, under a triangle cap; a shrinkage allowance
+  scales the file by `1 / (1 − s)` about the centre of its box, and the
+  header says `units=mm` and the scale), tessellation
   into `core::Mesh` (which leaves out the internal faces a boolean can
   leave inside a solid), the native document format of `native.hpp`
   (`save_document` and `load_document`: one `.lilivy` file, a JSON
@@ -178,10 +189,11 @@ from a `.lilivy` file.
   with the Quick Commands, Recent, Layers, Properties and Command docks and a
   ribbon, a File menu with New, Open, Save and Save As (`.lilivy` files,
   through `geometry::save_document` and `load_document`), Import, Export
-  Selected and Export All, and an Edit menu with Undo, Redo, Select All,
-  Select None and Delete; `import_file` and
-  `export_file` (`interchange.hpp`), what the File menu runs once its
-  dialog has a file;
+  Selected, Export All and Export for Printing, and an Edit menu with Undo,
+  Redo, Select All, Select None and Delete; `import_file`, `export_file`
+  and `export_for_printing` (`interchange.hpp`), what the File menu runs
+  once its dialog has a file, the last leaving gems out and weighing the
+  metal objects cast, and `print_summary`, its report in words;
   `DocumentController`, which holds the `geometry::Document`, takes every
   edit, undo and redo, and signals each change, and holds the `Selection`;
   `replace_document` puts another document in its place and signals
