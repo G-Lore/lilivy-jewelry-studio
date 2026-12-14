@@ -36,6 +36,7 @@ add_library(lilivy_ui STATIC
     src/command_panel.cpp
     src/command_panel_internal.hpp
     src/command_prompts.cpp
+    src/command_rings.cpp
     src/document_controller.cpp
     src/gem_titles.cpp
     src/gumball.cpp
@@ -109,6 +110,9 @@ qt_add_resources(lilivy_ui "icons"
         icons/redo.svg
         icons/remove.svg
         icons/revolve.svg
+        icons/ring-profile.svg
+        icons/ring-rail.svg
+        icons/ring-shank.svg
         icons/rotate.svg
         icons/scale.svg
         icons/select-all.svg

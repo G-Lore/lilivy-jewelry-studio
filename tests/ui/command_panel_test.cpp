@@ -28,6 +28,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -43,6 +44,7 @@
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
+#include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
@@ -53,6 +55,7 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/surface.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/main_window.hpp"
@@ -1009,6 +1012,93 @@ private Q_SLOTS:
         document.undo();
         QCOMPARE(model().size(), 3U);
         QVERIFY(!cutters_layer().has_value());
+    }
+
+    // `ring shank us 7 comfort 3 1.8` adds one solid, whose inside is US
+    // 7's: the surface nearest a point in the finger's hole lies half US 7's
+    // diameter from the finger's axis. A top width and thickness taper it.
+    void ring_shank_adds_one_solid_of_the_size() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto model = [&document] { return document.document().model().objects(); };
+
+        type_line(panel, u"ring shank us 7 comfort 3 1.8"_s);
+        QCOMPARE(log_of(panel).last(), u"Added a US 7 comfort shank, 3 × 1.8 mm"_s);
+        QCOMPARE(model().size(), 1U);
+        const geometry::Object& shank = model().front();
+        QCOMPARE(shank.name, std::string{"Shank"});
+        QVERIFY(geometry::is_solids(shank.shape));
+        const auto inside = geometry::surface_frame(shank.shape, {.x = 0.0, .y = 0.0, .z = -1.0},
+                                                    {.x = 0.0, .y = 0.0, .z = 1.0});
+        QVERIFY(inside.has_value());
+        const double radius =
+            core::RingSize::from_us(core::UsRingSize::from_number(7.0).value()).diameter().value() /
+            2.0;
+        constexpr double kNear = 1e-6;
+        QVERIFY(std::abs(std::hypot(inside->point.x, inside->point.z) - radius) < kNear);
+        QVERIFY(std::abs(inside->point.y) < kNear);
+
+        type_line(panel, u"ring shank uk N1/2 half-round 2.5 1.6 5 2.2"_s);
+        QCOMPARE(log_of(panel).last(),
+                 u"Added a UK N1/2 half-round shank, 2.5 × 1.6 mm at the "
+                 u"bottom, 5 × 2.2 mm at the top"_s);
+        QCOMPARE(model().size(), 2U);
+        QVERIFY(geometry::is_solids(model().back().shape));
+        QVERIFY(!model().back().mesh.triangles.empty());
+    }
+
+    // `ring rail` adds the circle inside a ring of the size, and `ring
+    // profile` a profile's closed curve: curves, with edges and no faces.
+    void ring_rail_and_profile_are_curves() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        type_line(panel, u"ring rail iso 54"_s);
+        QCOMPARE(log_of(panel).last(),
+                 u"Added the rail of ISO 54: 17.19 mm across, 54.00 mm round"_s);
+        type_line(panel, u"ring profile flat-comfort 3 1.8"_s);
+        QCOMPARE(log_of(panel).last(), u"Added a flat-comfort profile, 3 × 1.8 mm"_s);
+        const auto objects = document.document().model().objects();
+        QCOMPARE(objects.size(), 2U);
+        QCOMPARE(objects[0].name, std::string{"Ring rail"});
+        QCOMPARE(objects[1].name, std::string{"Profile"});
+        for (const geometry::Object& curve : objects) {
+            QVERIFY(!geometry::is_solids(curve.shape));
+            QVERIFY(curve.mesh.triangles.empty());
+            QVERIFY(!curve.edges.edges.empty());
+        }
+    }
+
+    // A ring command refuses a scale, a size, a kind or a band it cannot
+    // make, under the word at fault, and adds nothing.
+    void ring_commands_refuse_what_they_cannot_make() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        const auto refused = [&panel](const QString& line, qsizetype column,
+                                      const QString& message) {
+            type_line(panel, line);
+            const QStringList log = log_of(panel);
+            QCOMPARE(log.last(), message);
+            QCOMPARE(log.at(log.size() - 2), QString(column + 1, u' ') + u'^');
+        };
+        refused(u"ring rail eu 54"_s, 11,
+                u"No ring size scale is named 'eu'; type us, uk, iso or jp"_s);
+        refused(u"ring rail jp 13.5"_s, 14, u"Japanese sizes are whole numbers, such as 14"_s);
+        refused(u"ring rail us 17"_s, 14, u"US sizes run from 0 to 16"_s);
+        refused(u"ring rail uk 7"_s, 14, u"'7' is no UK size; type one such as N or N1/2"_s);
+        refused(u"ring profile oval 3 1.8"_s, 14,
+                u"No profile is named 'oval'; type one of half-round, comfort, flat, "
+                u"flat-comfort, knife-edge, court"_s);
+        refused(u"ring shank us 7 flat 3 1.8 30"_s, 28, u"A band is 1 to 20 mm wide"_s);
+        refused(u"ring shank us 7 flat 3 1.8 3 7"_s, 30,
+                u"A band is 0.5 to 10 mm thick, and at most twice as thick as it is wide"_s);
+        // A top width that makes the bottom's thickness too much for the top:
+        // refused under the top width, not the bottom's thickness, which is fine.
+        refused(u"ring shank us 7 flat 3 4 1.5"_s, 26,
+                u"A band is 0.5 to 10 mm thick, and at most twice as thick as it is wide"_s);
+        QVERIFY(document.document().model().objects().empty());
     }
 
     // A refused `gem` says why under the word it refuses, adds nothing and

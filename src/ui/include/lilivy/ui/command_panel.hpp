@@ -18,6 +18,8 @@
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/ring_profile.hpp"
+#include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
@@ -127,6 +129,25 @@ namespace lilivy::ui {
 /// gems, naming the first such object, and adds nothing if any cutter
 /// cannot be made. A cutter keeps no link to its gem (ADR013): `difference`
 /// then cuts the seats, the metal its target and the cutters its tools.
+///
+/// The ring commands make rings as a jeweller draws them, the finger along
+/// world Y through the origin (`geometry/ring.hpp`). A size is a scale and
+/// a value, two words (`us 7`, `uk N1/2`, `iso 54`, `jp 14`;
+/// `core::parse_ring_size`); a profile is a kind (`half-round`, `comfort`,
+/// `flat`, `flat-comfort`, `knife-edge`, `court`; `core::ProfileKind`), a
+/// width and a thickness. Each adds one object to the current layer:
+/// - `ring rail <scale> <size>`: the circle of the ring's inside, in the
+///   XZ plane, starting at its bottom (`geometry::make_ring_rail`);
+/// - `ring profile <kind> <width> <thickness>`: the profile, a closed
+///   curve standing at the origin in the YZ plane, across the finger
+///   along Y and its thickness down along −Z: moved down by the rail's
+///   radius, it stands on the rail's start, ready for `sweep one`;
+/// - `ring shank <scale> <size> <kind> <width> <thickness> [<top width>]
+///   [<top thickness>]`: the solid shank (`geometry::make_shank`), the
+///   profile at the bottom and one of the same kind at the top, its width
+///   and thickness the bottom's unless given: a solid of revolution, or a
+///   sweep that tapers from one to the other.
+/// A word or a size refused is logged under it, and adds nothing.
 ///
 /// `union`, `difference`, `intersection`, `fillet`, `chamfer` and `metal`
 /// refuse a selection that holds a gem, naming it, before they compute
@@ -342,6 +363,25 @@ private:
     void run_metal(const core::ParsedCommand& command);
     void run_gem(const core::ParsedCommand& command);
     void run_cutter(const core::ParsedCommand& command);
+    void run_ring_rail(const core::ParsedCommand& command);
+    void run_ring_profile(const core::ParsedCommand& command);
+    void run_ring_shank(const core::ParsedCommand& command);
+    /// The ring size the scale at `index` and the value after it name; or,
+    /// logged under the word at fault, why not.
+    [[nodiscard]] std::optional<core::RingSize> ring_size_at(const core::ParsedCommand& command,
+                                                             std::size_t index);
+    /// The kind of profile the word at `index` names; or, logged under it,
+    /// why not.
+    [[nodiscard]] std::optional<core::ProfileKind> profile_kind_at(
+        const core::ParsedCommand& command, std::size_t index);
+    /// The outline of a `kind` profile `width` wide and `thickness` thick,
+    /// typed at `width_column` and `thickness_column`; or, logged under the
+    /// one at fault, why not.
+    [[nodiscard]] std::optional<core::ProfileOutline> profile_of(core::ProfileKind kind,
+                                                                 core::Millimetres width,
+                                                                 std::size_t width_column,
+                                                                 core::Millimetres thickness,
+                                                                 std::size_t thickness_column);
     /// The cut, size and material `command` names, checked as a gem of
     /// them can be made; or, logged under the word at fault, why not.
     [[nodiscard]] std::optional<GemChoice> gem_choice(const core::ParsedCommand& command);

@@ -15,11 +15,12 @@ namespace lilivy::ui {
 
 /// A tab of the ribbon, in the order the ribbon shows them. A tab is shown
 /// if and only if a row of `kCommands` names it (`ribbon_tabs`).
-enum class RibbonTab : std::uint8_t { Curve, Surface, Solid, Transform, Gems, View };
+enum class RibbonTab : std::uint8_t { Curve, Surface, Solid, Transform, Gems, Rings, View };
 
 /// Every tab there can be, in enum order.
 inline constexpr std::array kRibbonTabs{RibbonTab::Curve,     RibbonTab::Surface, RibbonTab::Solid,
-                                        RibbonTab::Transform, RibbonTab::Gems,    RibbonTab::View};
+                                        RibbonTab::Transform, RibbonTab::Gems,    RibbonTab::Rings,
+                                        RibbonTab::View};
 
 /// What a command's button needs before it is enabled: nothing, something
 /// selected, something to undo or something to redo.
@@ -317,6 +318,36 @@ inline constexpr std::array kCommands{
         .group = 2,
         .quick = false,
         .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "ring shank",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Shank"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "A ring shank of the size and profile typed (us 7 comfort 3 1.8), tapered if the "
+            "top differs"),
+        .tab = RibbonTab::Rings,
+        .group = 1,
+        .quick = false,
+        .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "ring rail",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Ring Rail"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "The circle inside a ring of the size typed (us 7, uk N1/2, iso 54, jp 14)"),
+        .tab = RibbonTab::Rings,
+        .group = 2,
+        .quick = false,
+        .needs = Needs::Nothing},
+    CommandDescriptor{.name = "ring profile",
+                      .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Ring Profile"),
+                      .tooltip = QT_TRANSLATE_NOOP(
+                          "lilivy::ui::CommandActions",
+                          "A shank's cross-section of the kind and size typed (comfort 3 1.8)"),
+                      .tab = RibbonTab::Rings,
+                      .group = 2,
+                      .quick = false,
+                      .needs = Needs::Nothing},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",
