@@ -8,8 +8,11 @@
 #include <QCloseEvent>
 #include <QColor>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QKeySequence>
 #include <QList>
 #include <QMenu>
@@ -32,9 +35,12 @@
 #include <vector>
 
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/native.hpp"
+#include "lilivy/geometry/print.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/command_actions.hpp"
 #include "lilivy/ui/command_catalogue.hpp"
 #include "lilivy/ui/command_panel.hpp"
@@ -63,6 +69,14 @@ using namespace Qt::StringLiterals;
 
 // How long a refused edit's reason stays in the status bar.
 constexpr int kMessageMilliseconds = 5000;
+
+// Export for Printing's options: the deflection in micrometres' steps, up
+// to a tenth of a millimetre (coarser shows as facets on a jewel), and the
+// shrinkage allowance in tenths of a per cent.
+constexpr int kPrintDeflectionDecimals = 3;
+constexpr double kCoarsestPrintDeflection = 0.1;
+constexpr double kShrinkageStep = 0.1;
+constexpr double kPercent = 100.0;
 
 /// Whether the views draw the construction grid (Show Grid).
 constexpr QStringView kGridVisibleKey = u"grid/visible";
@@ -206,6 +220,9 @@ MainWindow::MainWindow(DocumentController& document)
     QAction* export_all = file->addAction(tr("Export &All..."));
     export_all->setObjectName(u"export_all"_s);
     connect(export_all, &QAction::triggered, this, [this] { choose_export(false); });
+    QAction* print_action = file->addAction(tr("Export for &Printing..."));
+    print_action->setObjectName(u"export_for_printing"_s);
+    connect(print_action, &QAction::triggered, this, &MainWindow::choose_print);
 
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
     edit->setObjectName(u"edit"_s);
@@ -487,6 +504,33 @@ bool MainWindow::export_to(const QString& path, bool selected_only) {
     return true;
 }
 
+std::optional<PrintExport> MainWindow::print_to(const QString& path,
+                                                const geometry::PrintOptions& options) {
+    const geometry::Document& document = document_->document();
+    std::vector<geometry::ObjectId> ids;
+    PrintScope scope = PrintScope::Chosen;
+    if (const auto selected = document_->selection().ids(); !selected.empty()) {
+        ids.assign(selected.begin(), selected.end());
+    } else {
+        // A ring's rail and profile curves stay in a design: printing the
+        // whole of it leaves them out rather than refusing.
+        scope = PrintScope::Everything;
+        std::ranges::transform(document.model().objects(), std::back_inserter(ids),
+                               &geometry::Object::id);
+    }
+    if (ids.empty()) {
+        report(tr("The document is empty"));
+        return std::nullopt;
+    }
+    auto printed = export_for_printing(document, ids, scope, path, options);
+    if (!printed) {
+        report(printed.error());
+        return std::nullopt;
+    }
+    report(tr("Exported for printing to %1").arg(QFileInfo(path).fileName()));
+    return *std::move(printed);
+}
+
 void MainWindow::choose_import() {
     const QString path = QFileDialog::getOpenFileName(
         this, tr("Import"), {}, tr("STEP or STL (*.step *.stp *.stl);;All files (*)"));
@@ -513,6 +557,59 @@ void MainWindow::choose_export(bool selected_only) {
         return;
     }
     export_to(dialog.selectedFiles().constFirst(), selected_only);
+}
+
+void MainWindow::choose_print() {
+    gumball_->cancel_drag();  // The dialogs take the mouse.
+    QDialog dialog(this);
+    dialog.setObjectName(u"print_options"_s);
+    dialog.setWindowTitle(tr("Export for Printing"));
+    auto& form = make_child<QFormLayout>(dialog);
+    dialog.setLayout(&form);
+    auto& deflection = make_child<QDoubleSpinBox>(dialog);
+    deflection.setObjectName(u"print_deflection"_s);
+    deflection.setDecimals(kPrintDeflectionDecimals);
+    deflection.setRange(geometry::kDeflectionFloor.value(), kCoarsestPrintDeflection);
+    deflection.setSingleStep(geometry::kDeflectionFloor.value());
+    deflection.setValue(geometry::kPrintDeflection.value());
+    deflection.setSuffix(tr(" mm"));
+    form.addRow(tr("Deflection:"), &deflection);
+    auto& shrinkage = make_child<QDoubleSpinBox>(dialog);
+    shrinkage.setObjectName(u"print_shrinkage"_s);
+    shrinkage.setDecimals(1);
+    shrinkage.setRange(0.0, geometry::kMaxShrinkage * kPercent);
+    shrinkage.setSingleStep(kShrinkageStep);
+    shrinkage.setValue(0.0);  // Typed per export (owner answer Q5).
+    shrinkage.setSuffix(tr(" %"));
+    form.addRow(tr("Shrinkage allowance:"), &shrinkage);
+    auto& buttons = make_child<QDialogButtonBox>(dialog);
+    buttons.setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form.addRow(&buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    geometry::PrintOptions options;
+    options.deflection = core::Millimetres{deflection.value()};
+    options.shrinkage = shrinkage.value() / kPercent;
+
+    QFileDialog files(this, tr("Export for Printing"));
+    files.setAcceptMode(QFileDialog::AcceptSave);
+    files.setFileMode(QFileDialog::AnyFile);
+    files.setNameFilter(tr("STL (*.stl)"));
+    files.setDefaultSuffix(u"stl"_s);
+    if (files.exec() != QDialog::Accepted || files.selectedFiles().isEmpty()) {
+        return;
+    }
+    const auto printed = print_to(files.selectedFiles().constFirst(), options);
+    if (!printed) {
+        return;  // The status bar says why.
+    }
+    QMessageBox shown(QMessageBox::Information, tr("Export for Printing"), print_summary(*printed),
+                      QMessageBox::Ok, this);
+    shown.setObjectName(u"print_report"_s);
+    shown.exec();
 }
 
 void MainWindow::command_triggered() {
