@@ -72,6 +72,7 @@
 #include <vector>
 
 #include "errors.hpp"
+#include "file_errors.hpp"
 #include "guarded.hpp"
 #include "import_check.hpp"
 #include "lilivy/core/colour.hpp"
@@ -105,21 +106,8 @@ constexpr std::uintmax_t kBinaryTriangleBytes = 50;
 
 constexpr double kChannelMax = 255.0;
 
-/// `path` in UTF-8, as the kernel takes a file name.
-std::string utf8(const std::filesystem::path& path) {
-    const std::u8string text = path.u8string();
-    std::string converted;
-    converted.reserve(text.size());
-    std::ranges::transform(text, std::back_inserter(converted),
-                           [](char8_t unit) { return static_cast<char>(unit); });
-    return converted;
-}
-
-/// An error about the file at `path`: its name, then `what`.
-std::unexpected<GeometryError> file_error(const std::filesystem::path& path, GeometryErrorKind kind,
-                                          std::string_view what) {
-    return detail::fail(kind, std::format("{}: {}", utf8(path.filename()), what));
-}
+using detail::file_error;
+using detail::utf8;
 
 /// The size of the file at `path`, or why it cannot be read: it is not a
 /// file, cannot be opened, or is empty.
