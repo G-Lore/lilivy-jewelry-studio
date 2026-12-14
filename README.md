@@ -48,8 +48,8 @@ Two choices shape the code more than any other.
 - **Memory safety in C++.** The code is a restricted, Rust-like subset of
   C++23: no owning raw pointers, no unchecked casts, errors returned as values.
   Every test runs under Valgrind (GCC), AddressSanitizer and UBSan (Clang)
-  and AddressSanitizer (MSVC), and nothing merges unless all of them are
-  clean. The rules
+  and AddressSanitizer (MSVC): the sanitizers in CI, which nothing merges
+  without, and Valgrind in the local gate list before every push. The rules
   are in [docs/CODING_STANDARD.md](docs/CODING_STANDARD.md).
 
 | Area | Library | License |
@@ -79,7 +79,7 @@ because Valgrind is one of the gates and it does not run on Windows.
 
 cmake --preset debug && cmake --build --preset debug     # GCC
 ctest --preset debug -j "$(nproc)"                       # unit tests
-ctest --test-dir build/debug -T memcheck -j 4            # Valgrind (CI runs it)
+ctest --test-dir build/debug -T memcheck -j 4            # Valgrind (local only)
 
 cmake --preset asan && cmake --build --preset asan       # Clang 19
 ctest --preset asan -j "$(nproc)"                        # ASan + UBSan

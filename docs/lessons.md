@@ -69,8 +69,8 @@ from the user.
 at a time, before building on it: the `asan` build's tests
 (`build/asan/tests/... --gtest_filter=...`), whose LeakSanitizer reports
 all four of these leaks when each fix is reverted. What only memcheck
-sees is left to CI, and reproduced one test at a time when it reports
-(ADR020, CONTRIBUTING.md §Gates). A run of every test mixes every test's
-leaks into one log. Before suppressing a third-party leak, ask whether the
+sees is left to the local memcheck run, and reproduced one test at a time
+when it reports (ADR023, CONTRIBUTING.md §Gates). A run of every test
+mixes every test's leaks into one log. Before suppressing a third-party leak, ask whether the
 application pays for it too. If it does, the fix is to avoid the leaking
 path.

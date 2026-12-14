@@ -502,40 +502,35 @@ accepted as they are; for a revert, add the reason to the body.
 
 ## Gates (must pass before merge)
 
-Cheapest first, so a formatting slip fails in seconds. CI runs exactly this
-list, in this order (`.github/workflows/ci.yml`), on every pull request, on
-every push to `master` and weekly. A local run is every line but Valgrind
-memcheck, which only CI runs (below).
+Cheapest first, so a formatting slip fails in seconds. A local run is every
+line, before every push. CI runs every line but Valgrind memcheck, in this
+order (`.github/workflows/ci.yml`), on every pull request, on every push to
+`master` and weekly; memcheck runs only locally (ADR023).
 
 ```sh
 scripts/check-format.sh                          # clang-format, no rewrite
 cmake --preset debug && cmake --build --preset debug   # GCC, -Werror
 ctest --preset debug -j "$(nproc)"               # unit tests
-ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind: CI only
+ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind: local only
 cmake --preset asan && cmake --build --preset asan     # Clang, ASan + UBSan
 ctest --preset asan -j "$(nproc)"                # unit tests under sanitizers
 scripts/lint.sh                                  # clang-tidy + cppcheck
 ```
 
-Valgrind memcheck is CI's line: the `gates` job runs it on every pull
-request and every push to `master`, and the `master` ruleset requires that
-job (ADR020). Locally the `asan` build stands in for its leak check:
-LeakSanitizer reports the kernel leaks memcheck found. Run memcheck locally
-in two cases only:
+Valgrind memcheck is the local list's line alone: CI does not run it, and no
+required check stands for it (ADR023). It runs on the whole list, `-j 4`,
+before every push, and again before the push of any commit that answers
+review findings; the pull request says so, with its wall time. On the
+16-core WSL machine the whole run took 1,195 s on its first sharded run:
+about 4,500 s of work over four processes, the longest test (Main Window)
+721 s. A branch that has not run it
+is not ready to push, however green CI is.
 
-- **To reproduce a memcheck failure from CI, before fixing it** — the one
-  failing CTest test, not the whole list, with origins tracked; for
-  Command Panel, say:
-  `VALGRIND_OPTS=--track-origins=yes ctest --test-dir build/debug -T memcheck --output-on-failure -R '^lilivy_ui_tests\.command_panel$'`
-  (its log is `build/debug/Testing/Temporary/MemoryChecker.<n>.log`). The
-  fix's regression test is shown red and green under the same command. A
-  failure that does not reproduce locally gets a dispatched CI run with
-  origins: `gh workflow run ci.yml --ref <branch> -f track_origins=true`.
-- **When the change is to the memcheck run itself** — its options
-  (`MEMORYCHECK_COMMAND_OPTIONS` in `CMakeLists.txt`), `tests/valgrind.supp`,
-  or how CTest starts a test (`add_test` and the test properties in
-  `tests/CMakeLists.txt`, `tests/ui/main.cpp`, `tests/ui/own_display*`): the
-  whole line, `-j 4`, before the push. No other gate exercises these.
+To reproduce or fix a memcheck failure, run the one failing CTest test,
+with origins tracked; for Command Panel, say:
+`VALGRIND_OPTS=--track-origins=yes ctest --test-dir build/debug -T memcheck --output-on-failure -R '^lilivy_ui_tests\.command_panel$'`
+(its log is `build/debug/Testing/Temporary/MemoryChecker.<n>.log`). The
+fix's regression test is shown red and green under the same command.
 
 The gate's options leave out `--track-origins=yes`, which doubles the run
 and only says where an uninitialised value was created; `VALGRIND_OPTS`
@@ -594,9 +589,9 @@ runs `.githooks/commit-msg` over every commit of the PR and fails on any merge
 commit in it, which the local hooks already refused at commit time and at
 push time.
 
-**The local run is a real part of the gate, not a rehearsal**, every line of
-it but memcheck. See §Enforcement for exactly how much of it CI is currently
-carrying.
+**The local run is a real part of the gate, not a rehearsal**, and for
+Valgrind memcheck it is the whole of it. See §Enforcement for exactly how
+much of it CI is currently carrying.
 
 **After this list and before the push, ask the user whether to run
 `/code-review` — it is never auto-run** (§The workflow). It is deliberately *not* called a gate: the gates are the scripted
@@ -681,10 +676,10 @@ cheapest layer that can actually hold it:
 |---|---|---|
 | **`commit-msg` hook** | Grammar, subject length, trailer shapes, AI disclosure shape, no tool as author | Instant. A wrong message is caught before it exists. |
 | **`pre-merge-commit` + `pre-commit` hooks** | No merge commit on any branch, no `git commit` completing one, and no `--squash` merge | The pair is needed: git's own recovery hint after a refused merge ("use `git commit` to complete the merge") runs `pre-commit`, not `pre-merge-commit`. `--squash` reaches only the second, via `SQUASH_MSG`. Neither sees `--ff-only`. |
-| **`pre-push` hook** | No direct push to `master`; no merge commit in the pushed range; format | Seconds only. A hook that costs minutes gets bypassed into irrelevance — leave the slow gates to CI. |
+| **`pre-push` hook** | No direct push to `master`; no merge commit in the pushed range; format | Seconds only. A hook that costs minutes gets bypassed into irrelevance — the slow gates are the gate list's, run by hand (§Gates), and CI's. |
 | **`new-branch.sh` / `check-unpushed.sh` / `check-series.sh`** | The right base for a branch; nothing lost to `--delete-branch`; the branch on top of `origin/master` with every commit green | Scripts, because a rule cannot beat a default. Each closes a failure that is silent at the moment it happens. |
 | **`/code-review`** | Meaning: false claims, colliding keys, tests asserting their own inverse | Not a gate and cannot be one — nothing automated can run it; it is never auto-run. The assistant asks the user whether to run it, and the PR-checklist box records the answer. |
-| **CI** | `hygiene.yml` on every PR and push: the commit grammar over the range, no merge commits, hook/script executability. `ci.yml`: the full gate list, on Linux and MSVC (tag signatures from the first release on) | The backstop, not the primary loop — except for Valgrind memcheck, which runs only here (ADR020). |
+| **CI** | `hygiene.yml` on every PR and push: the commit grammar over the range, no merge commits, hook/script executability. `ci.yml`: the gate list but Valgrind memcheck, on Linux and MSVC (tag signatures from the first release on) | The backstop, not the primary loop. Memcheck has none: it runs only in the local list (ADR023). |
 | **Ruleset on `master`** | Require a PR with rebase as the only method, require linear history, require `commits and hooks`, `gates` and `msvc` up to date, block force-push and deletion; no bypass | The only layer that holds when someone is in a hurry. Hooks are bypassable and local; this is neither. |
 | **The author** | Bisectability, "one branch one change", why-not-what bodies | Genuinely cannot be automated — which is why everything automatable should be automated. Attention is the scarce resource. |
 
@@ -694,8 +689,9 @@ closes it. CI is not such a layer: the repository is public, hosted runners
 cost nothing, and `ci.yml` runs the gate list on every pull request, every
 push to `master` and once a week. If a budget ever returns, cut *when* CI
 runs and *how many runners* it spins up before you cut *which gates* it runs.
-Memcheck as a whole has no local stand-in, only its leak check does: if CI
-ever stops running it, it returns to the local list.
+Valgrind memcheck is the one line CI leaves out, by decision rather than for
+a budget (ADR023): it runs only locally, and only its leak check has a stand-in
+in CI, LeakSanitizer in the `asan` tests.
 
 **The forge refuses; the hooks refuse earlier.** The ruleset turns away a
 direct push, a force-push and a pull request that is not rebased or not
@@ -838,8 +834,8 @@ have to find by reading — or would miss.
 
 ## Definition of done
 
-- The gates pass locally, in the order §Gates lists them, and CI's `gates`
-  job, which adds Valgrind memcheck, is green.
+- The gates pass locally, Valgrind memcheck included, in the order §Gates
+  lists them, and CI's `gates` and `msvc` jobs are green.
 - The branch is on top of `origin/master`, holds no merge commit, and every
   commit builds and passes the tests on its own (`scripts/check-series.sh`).
 - Tests and docs land **with** the change, not after it; a bug fix carries a

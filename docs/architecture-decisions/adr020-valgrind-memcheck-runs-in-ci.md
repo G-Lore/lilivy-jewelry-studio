@@ -1,6 +1,6 @@
 # ADR020: Valgrind memcheck is a required CI gate, and leaves the local gate list
 
-- Status: Accepted
+- Status: Superseded by [ADR023](adr023-valgrind-memcheck-runs-locally-only.md)
 - Date: 2026-12-10
 - Issue: #76
 
