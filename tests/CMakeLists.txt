@@ -180,6 +180,12 @@ foreach(suite IN LISTS lilivy_ui_suites)
     # a slow day. An hour, well inside the CI job's limit; a test that hangs
     # still fails.
     set_tests_properties(${test} PROPERTIES COST ${cost} TIMEOUT 3600)
+    # QtTest gives each test function 300 s of its own and then aborts it;
+    # under Valgrind the track's end-to-end test (MainWindowTest::
+    # track_end_to_end: a shank, gems, cutters, a boolean, undo, a file and
+    # a print) runs past that. The same hour as the suite's, so CTest's
+    # timeout, not QtTest's, is the one that catches a hang.
+    set(function_timeout "QTEST_FUNCTION_TIMEOUT=3600000")
     math(EXPR cost "${cost} - 1")
     # On Linux the test needs an X display, and starts an Xvfb server of its
     # own (LILIVY_UI_TESTS_OWN_DISPLAY, ui/own_display.hpp), so ctest needs
@@ -191,11 +197,11 @@ foreach(suite IN LISTS lilivy_ui_suites)
     # also searches QT_PLUGIN_PATH, so a value left by another Qt install
     # could load a foreign qwindows.dll: the test runs without it.
     if(WIN32)
-        set_tests_properties(${test} PROPERTIES ENVIRONMENT_MODIFICATION
-            "QT_PLUGIN_PATH=unset:")
+        set_tests_properties(${test} PROPERTIES ENVIRONMENT "${function_timeout}"
+            ENVIRONMENT_MODIFICATION "QT_PLUGIN_PATH=unset:")
     else()
         set_tests_properties(${test} PROPERTIES ENVIRONMENT
-            "QT_QPA_PLATFORM=xcb;LILIVY_UI_TESTS_OWN_DISPLAY=1")
+            "QT_QPA_PLATFORM=xcb;LILIVY_UI_TESTS_OWN_DISPLAY=1;${function_timeout}")
         # libxkbcommon-x11 copies X atom names with strndup(name, length)
         # out of replies that are not NUL-terminated, which is valid; ASan's
         # strict_string_checks (the asan preset's ASAN_OPTIONS) wants the

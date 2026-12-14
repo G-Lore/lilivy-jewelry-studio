@@ -9,10 +9,12 @@
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QObject>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QSettings>
 #include <QStatusBar>
@@ -26,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -33,13 +36,18 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
+#include "lilivy/core/ring_profile.hpp"
+#include "lilivy/core/ring_size.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
@@ -49,11 +57,15 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/native.hpp"
 #include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/print.hpp"
+#include "lilivy/geometry/ring.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/gumball.hpp"
+#include "lilivy/ui/interchange.hpp"
+#include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/properties_panel.hpp"
@@ -171,6 +183,72 @@ QToolButton& chip(const MainWindow& window, const QString& name) {
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
     return *button;
+}
+
+// A US 7 comfort-fit shank, 3 by 1.8 mm, as `ring shank us 7 comfort 3 1.8`
+// makes it.
+geometry::Shape us7_shank() {
+    const auto profile = core::profile_outline(core::ProfileKind::ComfortFit,
+                                               core::Millimetres{3.0}, core::Millimetres{1.8});
+    if (!profile) {
+        qFatal("Cannot outline the profile");
+        std::unreachable();
+    }
+    auto made = geometry::make_shank(
+        core::RingSize::from_us(core::UsRingSize::from_number(7.0).value()), *profile, *profile);
+    if (!made) {
+        qFatal("Cannot make the shank");
+        std::unreachable();
+    }
+    return *std::move(made);
+}
+
+// What `shape` weighs cast in `alloy`, as Properties and the print report
+// show it.
+QString weight_of(const geometry::Shape& shape, core::Alloy alloy) {
+    const double grams = core::casting_weight(geometry::volume(shape).value_or(0.0), alloy).value();
+    return QLocale().toString(grams, 'f', 2);
+}
+
+// What a user does: types `line` into the Command panel's line and presses
+// Enter.
+void type_line(const CommandPanel& panel, const QString& line) {
+    auto* input = panel.findChild<QLineEdit*>(u"command_input"_s);
+    if (input == nullptr) {
+        qFatal("The command panel has no command_input");
+        std::unreachable();
+    }
+    QTest::keyClicks(input, line);
+    QTest::keyClick(input, Qt::Key_Return);
+}
+
+// The last line of the Command panel's log.
+QString last_logged(const CommandPanel& panel) {
+    const auto* log = panel.findChild<QPlainTextEdit*>(u"command_log"_s);
+    if (log == nullptr) {
+        qFatal("The command panel has no command_log");
+        std::unreachable();
+    }
+    return log->toPlainText().split(u'\n').last();
+}
+
+// A click in the Top view at (`x`, `y`), its ray coming down from well
+// above a ring on the finger's axis.
+PickRequest click_from_above(float x, float y) {
+    PickRequest request = top_click(x, y);
+    request.ray.origin.z = 50.0F;
+    return request;
+}
+
+// What the undo history and a file must give back: each object's name and
+// role, in order.
+std::vector<std::pair<std::string, core::ObjectRole>> named_roles(
+    const DocumentController& document) {
+    std::vector<std::pair<std::string, core::ObjectRole>> all;
+    for (const geometry::Object& object : document.document().model().objects()) {
+        all.emplace_back(object.name, object.role);
+    }
+    return all;
 }
 
 class MainWindowTest final : public QObject {
@@ -502,6 +580,209 @@ private Q_SLOTS:
         QVERIFY(read.has_value());
         QCOMPARE(read->size(), 1U);
         QCOMPARE(read->front().layer, std::string{"Default"});
+    }
+
+    // Export for Printing writes a metal shank and reports what it weighs
+    // cast, the weight Properties gives; a shrinkage allowance scales the
+    // file, not the weight. A curve, a file not STL and an empty document
+    // are refused, naming why.
+    void print_reports_the_weight_of_an_18k_shank() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(menu_action(window, u"file"_s, u"export_for_printing"_s) != nullptr);
+        const QString path = directory.filePath(u"ring.stl"_s);
+        QVERIFY(!window.print_to(path, geometry::PrintOptions{}));
+        QCOMPARE(window.statusBar()->currentMessage(), u"The document is empty"_s);
+
+        const geometry::Shape shank = us7_shank();
+        auto add = geometry::Edit::add_object("Shank", core::LayerTable::kDefaultLayer, shank,
+                                              core::Millimetres{0.1},
+                                              core::Metal{.alloy = core::Alloy::Gold18kYellow});
+        QVERIFY(add.has_value());
+        QVERIFY(document.push(*std::move(add)));
+        const QString weight = weight_of(shank, core::Alloy::Gold18kYellow);
+
+        const auto printed = window.print_to(path, geometry::PrintOptions{});
+        QVERIFY(printed.has_value());
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exported for printing to ring.stl"_s);
+        QCOMPARE(printed->metal_objects, 1U);
+        const QString summary = print_summary(*printed);
+        QVERIFY2(summary.startsWith(u"1 solid, "_s), qPrintable(summary));
+        QVERIFY2(summary.contains(u"Metal: %1 g cast"_s.arg(weight)), qPrintable(summary));
+        QVERIFY2(!summary.contains(u"shrinkage"_s), qPrintable(summary));
+        document.set_selection(std::array{document.document().model().objects().front().id});
+        QCOMPARE(properties_text(window, u"properties_weight"_s), u"%1 g"_s.arg(weight));
+
+        geometry::PrintOptions shrunk;
+        shrunk.shrinkage = 0.02;
+        const auto scaled = window.print_to(path, shrunk);
+        QVERIFY(scaled.has_value());
+        const QString scaled_summary = print_summary(*scaled);
+        QVERIFY2(scaled_summary.contains(u"for 2 % shrinkage"_s), qPrintable(scaled_summary));
+        QVERIFY2(scaled_summary.contains(u"Metal: %1 g cast"_s.arg(weight)),
+                 qPrintable(scaled_summary));
+
+        auto rail = geometry::make_ring_rail(
+            core::RingSize::from_us(core::UsRingSize::from_number(7.0).value()));
+        QVERIFY(rail.has_value());
+        auto add_rail = geometry::Edit::add_object("Rail", core::LayerTable::kDefaultLayer, *rail,
+                                                   core::Millimetres{0.1});
+        QVERIFY(add_rail.has_value());
+        QVERIFY(document.push(*std::move(add_rail)));
+        // Chosen, a curve is refused by name; with nothing selected, the
+        // whole design prints and the curve is left out.
+        document.select_all();
+        QVERIFY(!window.print_to(path, geometry::PrintOptions{}));
+        QCOMPARE(window.statusBar()->currentMessage(),
+                 u"'Rail' is not a solid: only closed solids can be printed"_s);
+        document.select_none();
+        const auto whole = window.print_to(path, geometry::PrintOptions{});
+        QVERIFY(whole.has_value());
+        QCOMPARE(whole->others_left_out, 1U);
+        QVERIFY2(print_summary(*whole).endsWith(u"1 object that is not a solid left out"_s),
+                 qPrintable(print_summary(*whole)));
+        QVERIFY(!window.print_to(directory.filePath(u"ring.step"_s), geometry::PrintOptions{}));
+        QCOMPARE(window.statusBar()->currentMessage(), u"ring.step: choose a .stl file to print"_s);
+    }
+
+    // The track's end-to-end check (m3a, plan §Verification), headless:
+    // a US 7 comfort shank cast in 18k yellow gold, three round brilliants
+    // clicked onto its top, their cutters taken out of it; Properties gives
+    // each gem's carat and the shank's weight; every step undoes and redoes;
+    // Save, New and Open give the same objects, roles and layers; Export for
+    // Printing passes, leaves the gems out and reports the weight.
+    void track_end_to_end() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        const auto objects = [&document] { return document.document().model().objects(); };
+        const auto ids_where = [&objects](auto&& keep) {
+            std::vector<geometry::ObjectId> ids;
+            for (const geometry::Object& object : objects()) {
+                if (keep(object)) {
+                    ids.push_back(object.id);
+                }
+            }
+            return ids;
+        };
+        // A boolean's result takes its target's name and goes last.
+        const auto the_shank = [&objects]() -> const geometry::Object& {
+            const auto all = objects();
+            const auto found =
+                std::ranges::find(all, std::string{"Shank"}, &geometry::Object::name);
+            if (found == all.end()) {
+                qFatal("No shank");
+                std::unreachable();
+            }
+            return *found;
+        };
+
+        type_line(*panel, u"ring shank us 7 comfort 3 1.8"_s);
+        QCOMPARE(objects().size(), 1U);
+        const geometry::ObjectId shank = objects().front().id;
+        document.set_selection(std::array{shank});
+        type_line(*panel, u"metal 18k-yellow"_s);
+        QCOMPARE(last_logged(*panel), u"1 object is now 18k yellow gold"_s);
+
+        type_line(*panel, u"gem round 1.5"_s);
+        QVERIFY(panel->waiting());
+        for (const float x : {-1.8F, 0.0F, 1.8F}) {
+            QVERIFY(panel->take_click(click_from_above(x, 0.0F)));
+            QVERIFY2(last_logged(*panel).startsWith(u"Added Round 1.50 mm Diamond"_s),
+                     qPrintable(last_logged(*panel)));
+        }
+        type_line(*panel, QString{});
+        QCOMPARE(last_logged(*panel), u"Finished: 3 placed"_s);
+        const auto gems = ids_where([](const geometry::Object& object) {
+            return std::holds_alternative<core::Gem>(object.role);
+        });
+        QCOMPARE(gems.size(), 3U);
+        for (const geometry::ObjectId gem : gems) {
+            // On the shank's top, which is 1.8 mm out from US 7's inside.
+            const auto& placed =
+                std::get<core::Gem>(document.document().model().object(gem)->get().role);
+            QVERIFY(placed.frame().origin().z > 9.0);
+            QVERIFY(placed.frame().z().z > 0.9);
+        }
+
+        document.set_selection(gems);
+        type_line(*panel, u"cutter"_s);
+        QCOMPARE(last_logged(*panel), u"Added 3 cutters"_s);
+        std::vector<geometry::ObjectId> difference{shank};
+        for (const geometry::ObjectId cutter : ids_where([](const geometry::Object& object) {
+                 return object.name.starts_with("Cutter");
+             })) {
+            difference.push_back(cutter);
+        }
+        QCOMPARE(difference.size(), 4U);
+        document.set_selection(difference);
+        const double whole = geometry::volume(objects().front().shape).value_or(0.0);
+        type_line(*panel, u"difference"_s);
+        QCOMPARE(last_logged(*panel), u"Took 3 tools from the target"_s);
+        QCOMPARE(objects().size(), 4U);  // The shank and its three gems.
+        const geometry::Object& cut = the_shank();
+        QCOMPARE(cut.name, std::string{"Shank"});
+        QVERIFY(cut.role == core::ObjectRole{core::Metal{.alloy = core::Alloy::Gold18kYellow}});
+        QVERIFY(geometry::volume(cut.shape).value_or(whole) < whole);  // Seats were cut.
+
+        const QLocale locale;
+        for (const geometry::ObjectId gem : gems) {
+            document.set_selection(std::array{gem});
+            const auto& stone =
+                std::get<core::Gem>(document.document().model().object(gem)->get().role);
+            QCOMPARE(properties_text(window, u"properties_carat"_s),
+                     u"%1 ct"_s.arg(locale.toString(core::estimate_carat(stone).value(), 'f', 3)));
+        }
+        const geometry::ObjectId cast = the_shank().id;
+        document.set_selection(std::array{cast});
+        const QString weight = weight_of(the_shank().shape, core::Alloy::Gold18kYellow);
+        QCOMPARE(properties_text(window, u"properties_weight"_s), u"%1 g"_s.arg(weight));
+
+        // Every step: the shank, its metal, three gems, the cutters and the
+        // difference.
+        const auto made = named_roles(document);
+        const std::size_t layers = document.document().layers().layers().size();
+        int steps = 0;
+        while (document.document().can_undo()) {
+            document.undo();
+            ++steps;
+        }
+        QCOMPARE(steps, 7);
+        QVERIFY(objects().empty());
+        while (document.document().can_redo()) {
+            document.redo();
+        }
+        QVERIFY(named_roles(document) == made);
+        QCOMPARE(document.document().layers().layers().size(), layers);
+
+        const QString design = directory.filePath(u"ring.lilivy"_s);
+        QVERIFY(window.save_to(design));
+        QAction* new_action = menu_action(window, u"file"_s, u"new"_s);
+        QVERIFY(new_action != nullptr);
+        new_action->trigger();  // Saved: nothing to ask.
+        QVERIFY(objects().empty());
+        QVERIFY(window.open_from(design));
+        QVERIFY(named_roles(document) == made);
+        QCOMPARE(document.document().layers().layers().size(), layers);
+        QVERIFY(document.document().layers().id_of(kGemsLayer).has_value());
+
+        document.select_none();
+        const auto printed =
+            window.print_to(directory.filePath(u"ring.stl"_s), geometry::PrintOptions{});
+        QVERIFY2(printed.has_value(), qPrintable(window.statusBar()->currentMessage()));
+        QCOMPARE(printed->report.solids, 1U);
+        QCOMPARE(printed->gems_left_out, 3U);
+        QCOMPARE(printed->metal_objects, 1U);
+        const QString summary = print_summary(*printed);
+        QVERIFY2(summary.contains(u"Metal: %1 g cast"_s.arg(weight)), qPrintable(summary));
+        QVERIFY2(summary.contains(u"3 gems left out"_s), qPrintable(summary));
+        const double designed = geometry::volume(the_shank().shape).value_or(0.0);
+        QVERIFY(std::abs(printed->report.volume - designed) < designed * 1e-2);
     }
 
     // The application starts with an empty document, saved as it is, under

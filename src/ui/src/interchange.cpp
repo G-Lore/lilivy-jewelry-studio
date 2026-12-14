@@ -3,7 +3,9 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QLocale>
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <cstddef>
@@ -15,14 +17,19 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/print.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
@@ -186,6 +193,113 @@ std::expected<void, QString> export_file(const geometry::Document& document,
         return std::unexpected{reason(written.error())};
     }
     return {};
+}
+
+std::expected<PrintExport, QString> export_for_printing(const geometry::Document& document,
+                                                        std::span<const geometry::ObjectId> ids,
+                                                        PrintScope scope, const QString& path,
+                                                        const geometry::PrintOptions& options) {
+    if (QFileInfo(path).suffix().toLower() != u"stl") {
+        return std::unexpected{
+            tr("%1: choose a .stl file to print").arg(QFileInfo(path).fileName())};
+    }
+    if (ids.empty()) {
+        return std::unexpected{tr("Nothing to print")};
+    }
+    PrintExport print;
+    std::vector<geometry::Shape> shapes;
+    QStringList names;
+    for (const geometry::ObjectId id : ids) {
+        const auto object = document.model().object(id);
+        if (!object) {
+            return std::unexpected{describe(geometry::EditError{object.error()})};
+        }
+        const geometry::Object& found = object->get();
+        const QString name = QString::fromStdString(found.name);
+        if (std::holds_alternative<core::Gem>(found.role)) {
+            ++print.gems_left_out;
+            continue;
+        }
+        if (!geometry::is_solids(found.shape)) {
+            if (scope == PrintScope::Everything) {
+                ++print.others_left_out;
+                continue;
+            }
+            return std::unexpected{
+                tr("'%1' is not a solid: only closed solids can be printed").arg(name)};
+        }
+        if (const auto* metal = std::get_if<core::Metal>(&found.role)) {
+            const auto designed = geometry::volume(found.shape);
+            if (!designed) {
+                return std::unexpected{reason(designed.error())};
+            }
+            ++print.metal_objects;
+            print.metal_grams += core::casting_weight(*designed, metal->alloy).value();
+        }
+        shapes.push_back(found.shape);
+        names.append(tr("%1: %2").arg(shapes.size()).arg(name));
+    }
+    if (shapes.empty()) {
+        return std::unexpected{
+            tr("Nothing to print: no object is a solid, gems aside (they are set, not printed)")};
+    }
+    auto report = geometry::export_print_stl(to_path(path), shapes, options);
+    if (!report) {
+        QString why = reason(report.error());
+        if (shapes.size() > 1) {
+            why += tr(" (%1)").arg(names.join(QStringLiteral(", ")));
+        }
+        return std::unexpected{why};
+    }
+    print.report = *report;
+    print.shrinkage = options.shrinkage;
+    return print;
+}
+
+QString print_summary(const PrintExport& print) {
+    constexpr int kVolumeDecimals = 2;
+    constexpr int kSizeDecimals = 2;
+    constexpr int kWeightDecimals = 2;  // As the Properties panel shows it.
+    constexpr int kScaleDecimals = 4;
+    constexpr double kPercent = 100.0;
+    const QLocale locale;
+    const geometry::PrintReport& report = print.report;
+    const auto count = [&locale](std::size_t value) {
+        return locale.toString(static_cast<qulonglong>(value));
+    };
+    QStringList lines;
+    lines.append(
+        report.solids == 1
+            ? tr("1 solid, %1 triangles").arg(count(report.triangles))
+            : tr("%1 solids, %2 triangles").arg(count(report.solids), count(report.triangles)));
+    lines.append(tr("Volume: %1 mm³").arg(locale.toString(report.volume, 'f', kVolumeDecimals)));
+    const core::Aabb& box = report.bounds;
+    lines.append(tr("Size: %1 × %2 × %3 mm")
+                     .arg(locale.toString(box.max.x - box.min.x, 'f', kSizeDecimals),
+                          locale.toString(box.max.y - box.min.y, 'f', kSizeDecimals),
+                          locale.toString(box.max.z - box.min.z, 'f', kSizeDecimals)));
+    lines.append(
+        print.metal_objects == 0
+            ? tr("No object is metal: no weight")
+            : tr("Metal: %1 g cast").arg(locale.toString(print.metal_grams, 'f', kWeightDecimals)));
+    if (print.shrinkage > 0.0) {
+        lines.append(tr("Scaled by %1 for %2 % shrinkage")
+                         .arg(locale.toString(report.scale, 'f', kScaleDecimals),
+                              locale.toString(print.shrinkage * kPercent, 'g')));
+    }
+    if (print.gems_left_out == 1) {
+        lines.append(tr("1 gem left out: stones are set, not printed"));
+    } else if (print.gems_left_out > 1) {
+        lines.append(
+            tr("%1 gems left out: stones are set, not printed").arg(count(print.gems_left_out)));
+    }
+    if (print.others_left_out == 1) {
+        lines.append(tr("1 object that is not a solid left out"));
+    } else if (print.others_left_out > 1) {
+        lines.append(
+            tr("%1 objects that are not solids left out").arg(count(print.others_left_out)));
+    }
+    return lines.join(u'\n');
 }
 
 }  // namespace lilivy::ui

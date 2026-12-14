@@ -6,11 +6,14 @@
 #include <QString>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/print.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/icons.hpp"
+#include "lilivy/ui/interchange.hpp"
 #include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -46,10 +49,13 @@ class Gumball;
 /// Shift+Ctrl+S), which keep the design in a `.lilivy` file
 /// (`geometry::save_document`, `load_document`); then Import (`import`),
 /// which reads a STEP or STL file into the document, and Export Selected and
-/// Export All (`export_selected`, `export_all`), which write objects to one.
-/// Each asks for the file with a dialog, then calls `open_from`, `save_to`,
-/// `import_from` or `export_to`. Save asks only for a design never saved.
-/// They are menu actions, not commands.
+/// Export All (`export_selected`, `export_all`), which write objects to one;
+/// and Export for Printing… (`export_for_printing`), which asks for the
+/// print deflection and a shrinkage allowance (`print_options`, a dialog)
+/// before the file, and shows what it wrote in a message box
+/// (`print_report`). Each asks for the file with a dialog, then calls
+/// `open_from`, `save_to`, `import_from`, `export_to` or `print_to`. Save
+/// asks only for a design never saved. They are menu actions, not commands.
 ///
 /// The window's title is the design's file name, or "Untitled" before it has
 /// one, then " — Lilivy"; while the document holds changes not saved
@@ -129,6 +135,14 @@ public:
     /// do once their dialog has a file; returns whether it was written.
     bool export_to(const QString& path, bool selected_only);
 
+    /// Writes the selected objects, or every solid of the document when
+    /// none is selected (`PrintScope`), gems left out, to the STL file at `path` for a
+    /// printer or a casting house (`ui::export_for_printing`, with
+    /// `options`), and says in the status bar what was written or why not.
+    /// What File > Export for Printing does once its dialogs have the
+    /// options and a file; returns what was written, if it was.
+    std::optional<PrintExport> print_to(const QString& path, const geometry::PrintOptions& options);
+
     /// Reads the `.lilivy` file at `path` (`geometry::load_document`) into a
     /// document that takes the place of the open one
     /// (`DocumentController::replace_document`), fits the views to it, and
@@ -169,6 +183,7 @@ private:
     bool choose_save_as();
     void choose_import();
     void choose_export(bool selected_only);
+    void choose_print();
     /// After a command's button ran it: opens the Command dock, if closed,
     /// and gives its line the focus.
     void command_triggered();
