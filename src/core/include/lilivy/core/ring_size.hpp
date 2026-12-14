@@ -3,6 +3,9 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include "lilivy/core/units.hpp"
 
@@ -10,8 +13,11 @@ namespace lilivy::core {
 
 /// Why a ring size could not be created.
 enum class RingSizeError : std::uint8_t {
-    NotFinite,   ///< The input was NaN or infinite.
-    OutOfRange,  ///< The input is outside the supported size range.
+    NotFinite,     ///< The input was NaN or infinite.
+    OutOfRange,    ///< The input is outside the supported size range.
+    NotOnScale,    ///< A number between the scale's sizes (Japan has whole sizes only).
+    UnknownScale,  ///< Not one of the scales `parse_ring_size` reads.
+    Malformed,     ///< Not a size as the scale writes one (`7.25`, `N1/2`, `54`, `14`).
 };
 
 /// A US/Canada ring size.
@@ -39,5 +45,75 @@ private:
 
     double size_;
 };
+
+/// The size of a ring, in any scale: its inner circumference, the measure
+/// ISO 8653 itself takes. Each scale is a way of writing it, and the
+/// readers give the scale's size nearest to it.
+///
+/// The scales, and where their numbers come from:
+/// - **US/Canada:** inner diameter 11.63 mm at size 0, 0.032 in
+///   (0.8128 mm) more per whole size (Circular of the Bureau of
+///   Standards No. 43, 1921), in quarter sizes; `UsRingSize`, which
+///   takes a size between them too (7.1).
+/// - **UK/Ireland/Australia:** letters A to Z with halves; size C is a
+///   circumference of 40 mm and each letter adds 1.25 mm (BS 6820:1987,
+///   the metric scale that replaced the 1/64 in steps of BS 1283:1945).
+/// - **ISO 8653:2016:** the inner circumference in millimetres, written
+///   to the nearest whole millimetre (`54`); `from_iso` takes any
+///   circumference in range (54.4).
+/// - **Japan:** whole sizes 1 to 30; size 1 is an inner diameter of
+///   13.0 mm and each size adds 1/3 mm (the JCS scale of Japanese
+///   jewellers' tables, 5 = 14.33 mm, 16 = 18.00 mm).
+///
+/// Valid by construction: every `RingSize` lies in the supported range.
+class RingSize final {
+public:
+    /// The circumferences a ring size may have, in millimetres: below the
+    /// smallest size and above the largest of every scale above.
+    static constexpr double kMinCircumference = 36.0;
+    static constexpr double kMaxCircumference = 80.0;
+
+    /// The ring of `circumference`, inside.
+    [[nodiscard]] static std::expected<RingSize, RingSizeError> from_circumference(
+        Millimetres circumference) noexcept;
+    /// The ring of `diameter`, inside.
+    [[nodiscard]] static std::expected<RingSize, RingSizeError> from_diameter(
+        Millimetres diameter) noexcept;
+    /// The ring of a US size, which every US size has.
+    [[nodiscard]] static RingSize from_us(const UsRingSize& size) noexcept;
+    /// The ring of a UK letter, with `1/2` after it for a half (`N`,
+    /// `N1/2`); either case.
+    [[nodiscard]] static std::expected<RingSize, RingSizeError> from_uk(
+        std::string_view letter) noexcept;
+    /// The ring whose inner circumference is `millimetres`, as ISO 8653
+    /// writes it.
+    [[nodiscard]] static std::expected<RingSize, RingSizeError> from_iso(
+        double millimetres) noexcept;
+    /// The ring of a Japanese size, a whole number from 1 to 30.
+    [[nodiscard]] static std::expected<RingSize, RingSizeError> from_jp(double number) noexcept;
+
+    [[nodiscard]] Millimetres circumference() const noexcept { return circumference_; }
+    [[nodiscard]] Millimetres diameter() const noexcept;
+
+    /// The US size nearest, in quarters; none beyond sizes 0 to 16.
+    [[nodiscard]] std::optional<UsRingSize> us() const noexcept;
+    /// The UK size nearest, in halves (`N`, `N1/2`); none beyond A to Z1/2.
+    [[nodiscard]] std::optional<std::string> uk() const;
+    /// The ISO 8653 size: the circumference to the nearest millimetre.
+    [[nodiscard]] int iso() const noexcept;
+    /// The Japanese size nearest; none beyond sizes 1 to 30.
+    [[nodiscard]] std::optional<int> jp() const noexcept;
+
+private:
+    explicit RingSize(Millimetres circumference) noexcept : circumference_{circumference} {}
+
+    Millimetres circumference_;
+};
+
+/// The ring size `value` names in `scale`: `us`, `uk`, `iso` or `jp`,
+/// either case, and the size as that scale writes it (`us 7.25`,
+/// `uk N1/2`, `iso 54`, `jp 14`). Numbers are plain decimals.
+[[nodiscard]] std::expected<RingSize, RingSizeError> parse_ring_size(std::string_view scale,
+                                                                     std::string_view value);
 
 }  // namespace lilivy::core
