@@ -155,8 +155,8 @@ run · `convention` = discipline, not machine-checked.
 - **The gate list is run before every merge**, in the order
   [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates gives. CI runs the same list; if
   the two disagree the doc is the contract and CI is the bug. Valgrind
-  memcheck is the one line only CI runs, required through the `gates` job
-  (ADR020). `CI`/`convention`
+  memcheck is the one line CI leaves out: it runs only locally, before
+  every push (ADR023). `CI`/`convention`
 - **Repository text is English.** Commits, PRs, issues, code comments and
   docs, so the project can be opened to outside contributors. `convention` ·
   [CONTRIBUTING.md](../CONTRIBUTING.md) (top)
@@ -203,14 +203,16 @@ run · `convention` = discipline, not machine-checked.
   The one exception is UBSan's alignment check in OpenCASCADE's headers,
   which its mesher trips, there and in `std::min<unsigned long>` (#111)
   (`tests/ubsan.supp`, ADR015). Valgrind runs in
-  CI, not in the local gate list, except to reproduce a CI failure or to
-  change the memcheck run itself (ADR020).
-  `CI` · [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates
-- **One CTest test per GoogleTest executable, one per ui suite, and
-  `ctest -j`.** Valgrind then starts one process per executable or suite
-  rather than one per test case, which keeps the memcheck gate affordable;
-  it gives each process one core, so `-j` runs the ui suites side by side,
-  from the one `lilivy_ui_tests` executable (`--suite <name>`).
+  the local gate list only, before every push; CI runs the sanitizers
+  (ADR023).
+  `CI`/`convention` · [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates
+- **A few shards per GoogleTest executable, one CTest test per ui suite,
+  and `ctest -j`.** Valgrind then starts a few processes per executable or
+  one per suite rather than one per test case, which keeps the memcheck
+  gate affordable; it gives each process one core, so `-j` runs the shards
+  (`GTEST_TOTAL_SHARDS`/`GTEST_SHARD_INDEX`) and the ui suites side by
+  side, the suites from the one `lilivy_ui_tests` executable
+  (`--suite <name>`).
   `convention` · [`tests/CMakeLists.txt`](../tests/CMakeLists.txt)
 - **A factory's tests cover its rejections**, not only the happy path — the
   rejection is what makes "valid by construction" true. `convention`

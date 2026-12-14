@@ -1,5 +1,6 @@
-# CI — the merge gates, executed. Mirrors CONTRIBUTING.md §Gates: if the two
-# ever disagree, the doc is the contract and this file is the bug.
+# CI — the merge gates, executed. Mirrors CONTRIBUTING.md §Gates, every line
+# but Valgrind memcheck, which runs only locally (ADR023): if the two ever
+# disagree, the doc is the contract and this file is the bug.
 #
 # ── When it runs ────────────────────────────────────────────────────────────
 # The repository is public, so standard hosted runners cost nothing and the
@@ -60,15 +61,7 @@ on:
   schedule:
     - cron: '17 5 * * 1'   # Mondays 05:17 UTC; off the hour, when runners queue
   # By hand, from the Actions tab or `gh workflow run ci.yml --ref <branch>`.
-  # track_origins brings back the Valgrind option the memcheck gate leaves out
-  # (ADR020), for an uninitialised-value report that does not reproduce
-  # locally: `-f track_origins=true`.
   workflow_dispatch:
-    inputs:
-      track_origins:
-        description: Run Valgrind memcheck with --track-origins=yes
-        type: boolean
-        default: false
 
 # A newer run supersedes an older one on a pull request only. Every other run
 # gets a group of its own (its event and commit): a group holds one pending
@@ -130,7 +123,7 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build valgrind cppcheck \
+          sudo apt-get install -y -qq ninja-build cppcheck \
             clang-19 clang-tidy-19 clang-format-19 \
             pkg-config libgl-dev libglu1-mesa-dev libx11-dev \
             '^libxcb.*-dev' libx11-xcb-dev libxrender-dev libxi-dev \
@@ -138,7 +131,7 @@ jobs:
             autoconf autoconf-archive automake libtool \
             xvfb xauth libgl1-mesa-dri
 
-      # ── STACK GATES — exactly CONTRIBUTING §Gates, in the same order ──────
+      # ── STACK GATES — CONTRIBUTING §Gates in its order, memcheck aside ─────
       - name: Format
         run: scripts/check-format.sh
 
@@ -187,30 +180,14 @@ jobs:
         run: cmake --preset debug && cmake --build --preset debug
 
       # The ui tests open windows: each starts an Xvfb server of its own
-      # (tests/ui/own_display.hpp), an untraced child under Valgrind. `-j`
-      # runs the tests side by side, each ui suite a test of its own: Valgrind
-      # gives a process one core. Memcheck's -j is fixed at 4, this runner's
-      # cores: a process under Valgrind takes up to about 2 GB, so a machine
-      # with more cores than memory for them runs out at -j "$(nproc)".
+      # (tests/ui/own_display.hpp). `-j` runs the tests side by side, each ui
+      # suite and each shard of the GoogleTest executables a test of its own.
       - name: Unit tests
         run: ctest --preset debug -j "$(nproc)"
 
-      # A guard, not a fix: OCCT from vcpkg allocates with calloc and free,
-      # which Valgrind sees. MMGT_OPT=0 matters only if a build selects OCCT's
-      # FLEXIBLE memory manager, whose pooling would hide the kernel's memory.
-      # The geometry tests set it too (a CTest property), for local runs.
-      #
-      # Memcheck runs only here: it is not in the local gate list (ADR020),
-      # so what makes it a merge gate is the `master` ruleset requiring this
-      # job's `gates` check. Moving this step to a job of its own, or renaming
-      # the job, un-requires it unless the ruleset names the new check.
-      # VALGRIND_OPTS is empty except on a dispatched run that asks for
-      # origins; Valgrind reads it on top of MEMORYCHECK_COMMAND_OPTIONS.
-      - name: Valgrind memcheck
-        env:
-          MMGT_OPT: '0'
-          VALGRIND_OPTS: ${{ inputs.track_origins && '--track-origins=yes' || '' }}
-        run: ctest --test-dir build/debug -T memcheck --output-on-failure -j 4
+      # Valgrind memcheck, the gate list's fourth line, is not run here: it
+      # runs in the local gate list, before every push (ADR023). This job
+      # runs every other line, in CONTRIBUTING.md §Gates' order.
 
       - name: Build (Clang, ASan + UBSan)
         run: cmake --preset asan && cmake --build --preset asan
@@ -220,14 +197,6 @@ jobs:
 
       - name: clang-tidy and cppcheck
         run: scripts/lint.sh
-
-      - name: Upload Valgrind logs
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: valgrind-logs
-          path: build/debug/Testing/Temporary/MemoryChecker.*.log
-          if-no-files-found: ignore
 
       # ── Optional: uncomment once this repo cuts tags anything external pins ─
       # CONTRIBUTING §Tags: a tag is a mutable ref on a host we do not control,
@@ -249,7 +218,7 @@ jobs:
       #     done
       #     exit $fail
 
-  # The Linux job is the reference (Valgrind exists only there); this one
+  # The Linux job is the reference platform's (Ubuntu 24.04); this one
   # holds the MSVC half of invariant 1 (`/W4 /WX`) and runs the tests under
   # MSVC's AddressSanitizer: the Debug MSVC build with ASan added by the -D
   # flag below (the msvc-debug preset alone builds without it).
