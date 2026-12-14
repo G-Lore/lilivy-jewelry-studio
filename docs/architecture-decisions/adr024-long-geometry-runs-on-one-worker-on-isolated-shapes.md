@@ -110,12 +110,18 @@ convention, as #3 found it, because nothing checks it.
   UI thread when they land, as for any new shape.
 - No `TShape`, surface or curve is reachable from two threads. The
   isolation test checks the copy shares none of them with its source,
-  down to the surfaces, the 3D curves and the curves on faces. It does
-  not prove the kernel keeps no static state two threads share:
-  OpenCASCADE is uninstrumented, so ThreadSanitizer cannot check it.
-- A stop reaches the kernel through its progress indicator: it is seen
-  at the kernel's next check, not at once. Work between kernel runs, such
-  as meshing a solid for printing, sees it only between steps.
+  down to the surfaces, the 3D curves and the curves on faces; a second
+  test runs a difference on a thread while the test's own thread meshes,
+  fillets and finds surface points on the sources, under ASan and
+  Valgrind. Neither proves the kernel keeps no static state the two
+  threads share: OpenCASCADE is uninstrumented, so ThreadSanitizer cannot
+  check it, and the second test can only catch a race that crashes or
+  reads freed memory.
+- A stop reaches the kernel through its progress indicator, which
+  OpenCASCADE 8.0.1's booleans poll as they go (a test sees the kernel's
+  user-break alert): a stop is seen at the kernel's next check, not at
+  once. Work between kernel runs, such as meshing a solid for printing,
+  sees it only between steps.
 - CODING_STANDARD.md §5.1 is amended: besides data that is immutable or
   guarded by a mutex, threads may share atomics holding a stop flag or a
   progress value, which is all an `Interrupt` shares; `Interrupt::never()`,

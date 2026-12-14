@@ -16,15 +16,25 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <expected>
+#include <numbers>
+#include <optional>
 #include <set>
+#include <span>
+#include <stop_token>
+#include <thread>
 
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/fillet.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/surface.hpp"
+#include "lilivy/geometry/tessellate.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -32,7 +42,11 @@ namespace {
 
 using core::Millimetres;
 
+constexpr double kPi = std::numbers::pi;
 constexpr double kSide = 10.0;
+constexpr double kToolRadius = 2.0;
+// The cube less the cylinder through it, top to bottom.
+constexpr double kCutVolume = (kSide * kSide * kSide) - (kPi * kToolRadius * kToolRadius * kSide);
 // Volumes agree with their formulas to this, relative to the volume.
 constexpr double kRelative = 1e-6;
 
@@ -43,6 +57,13 @@ Shape made(const std::expected<Shape, GeometryError>& shape) {
 }
 
 Shape cube() { return made(make_box(Millimetres{kSide}, Millimetres{kSide}, Millimetres{kSide})); }
+
+/// A cylinder down through the middle of `cube()`, longer than it.
+Shape through_tool() {
+    return made(make_cylinder({.x = kSide / 2.0, .y = kSide / 2.0, .z = -1.0},
+                              {.x = 0.0, .y = 0.0, .z = 1.0}, Millimetres{kToolRadius},
+                              Millimetres{kSide + 2.0}));
+}
 
 void expect_volume(const Shape& shape, double expected) {
     const auto enclosed = volume(shape);
@@ -119,6 +140,50 @@ TEST(Isolated, FilletedBoxSharesNothing) {
 TEST(Isolated, TorusSharesNothing) {
     expect_isolated(made(make_torus({.x = 0.0, .y = 0.0, .z = 0.0}, {.x = 0.0, .y = 0.0, .z = 1.0},
                                     Millimetres{5.0}, Millimetres{1.5})));
+}
+
+// The isolation rule (ADR024): a difference of isolated copies on a thread
+// of its own while this thread meshes, fillets and finds surface points on
+// their sources, the shapes a document would still hold. Both sides come
+// out whole. A race here would show under ASan or Valgrind as a crash or an
+// invalid read, not as a wrong value; the test bounds how long this thread
+// works, not how long the other takes.
+TEST(Isolation, DifferenceOnAThreadBesideMeshing) {
+    const Shape target = cube();
+    const Shape tool = through_tool();
+    const Shape target_copy = made(isolated(target));
+    const Shape tool_copy = made(isolated(tool));
+    std::optional<std::expected<Shape, GeometryError>> cut;
+    std::atomic<bool> done{false};
+    std::jthread worker{[&](const std::stop_token& token) {
+        const Interrupt interrupt{token};
+        cut = boolean_difference(target_copy, std::span{&tool_copy, 1}, interrupt);
+        done.store(true, std::memory_order_release);
+    }};
+    constexpr int kMostRounds = 20;
+    const std::array edge{EdgeId{0}};
+    constexpr double kCoarsest = 0.2;
+    int round = 0;
+    do {
+        // A finer deflection each round, so the faces are meshed again: the
+        // kernel keeps a triangulation as fine as the one asked for.
+        const Millimetres deflection{kCoarsest / static_cast<double>(round + 1)};
+        const auto target_mesh = tessellate(target, deflection);
+        ASSERT_TRUE(target_mesh.has_value()) << target_mesh.error().message;
+        const auto tool_mesh = tessellate(tool, deflection);
+        ASSERT_TRUE(tool_mesh.has_value()) << tool_mesh.error().message;
+        expect_volume(made(fillet(target, edge, Millimetres{1.0})),
+                      (kSide * kSide * kSide) - ((1.0 - (kPi / 4.0)) * kSide));
+        const auto frame =
+            surface_frame(tool, {.x = 8.0, .y = 5.0, .z = 5.0}, {.x = 1.0, .y = 0.0, .z = 0.0});
+        ASSERT_TRUE(frame.has_value()) << frame.error().message;
+        EXPECT_NEAR(frame->normal.x, 1.0, kRelative);
+        ++round;
+    } while (!done.load(std::memory_order_acquire) && round < kMostRounds);
+    worker.join();
+    ASSERT_TRUE(cut.has_value());
+    ASSERT_TRUE(cut->has_value()) << cut->error().message;
+    expect_volume(**cut, kCutVolume);
 }
 
 }  // namespace

@@ -9,6 +9,7 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 
 namespace lilivy::geometry {
@@ -88,5 +89,14 @@ struct PrintReport {
 [[nodiscard]] std::expected<PrintReport, GeometryError> export_print_stl(
     const std::filesystem::path& path, std::span<const Shape> shapes,
     const PrintOptions& options) noexcept;
+
+/// `export_print_stl`, polling `interrupt` for a stop between two solids
+/// checked for overlap and two solids meshed, and from inside each overlap
+/// check, and reporting its progress to it: every pair checked and every
+/// solid meshed is one stage. Stopped, it is `Cancelled`, and writes
+/// nothing: no stop is seen once the file is being written.
+[[nodiscard]] std::expected<PrintReport, GeometryError> export_print_stl(
+    const std::filesystem::path& path, std::span<const Shape> shapes, const PrintOptions& options,
+    const Interrupt& interrupt) noexcept;
 
 }  // namespace lilivy::geometry

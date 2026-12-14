@@ -14,12 +14,14 @@ add_library(lilivy_geometry STATIC
     src/gem.cpp
     src/import_check.cpp
     src/interchange.cpp
+    src/interrupt.cpp
     src/model.cpp
     src/native.cpp
     src/polyhedron_solid.cpp
     src/primitives.cpp
     src/print.cpp
     src/profile_wire.cpp
+    src/progress.cpp
     src/ring.cpp
     src/shape.cpp
     src/surface.cpp

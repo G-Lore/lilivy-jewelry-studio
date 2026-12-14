@@ -36,8 +36,10 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "progress.hpp"
 #include "shape_access.hpp"
 #include "topology.hpp"
 #include "triangulate.hpp"
@@ -94,10 +96,16 @@ std::expected<void, GeometryError> check_options(const PrintOptions& options) {
     return {};
 }
 
+/// The error of an export stopped through its `Interrupt`.
+std::unexpected<GeometryError> cancelled() {
+    return detail::fail(GeometryErrorKind::Cancelled, "the export was cancelled");
+}
+
 /// The solids of `shapes`, each a copy with no triangulation, so meshing it
 /// leaves the caller's shapes as they were; refuses a shape that is not
-/// solids.
-std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape> shapes) {
+/// solids. Looks for a stop of `interrupt` before each solid.
+std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape> shapes,
+                                                           const Interrupt& interrupt) {
     std::vector<Solid> solids;
     for (std::size_t index = 0; index < shapes.size(); ++index) {
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(shapes[index]);
@@ -108,6 +116,9 @@ std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape
                                             index + 1));
         }
         for (TopExp_Explorer found{occt, TopAbs_SOLID}; found.More(); found.Next()) {
+            if (interrupt.stopped()) {
+                return cancelled();
+            }
             BRepBuilderAPI_Copy copy{found.Current(), true, false};
             Solid solid{.shape = copy.Shape(), .input = index + 1, .box = {}};
             // A solid turned inside out (reversed) is, to the booleans, all
@@ -126,8 +137,10 @@ std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape
 }
 
 /// The volume `first` and `second` share, measured as the booleans see
-/// it, with the modeling tolerance as their fuzzy value.
-std::expected<double, GeometryError> common_volume(const Solid& first, const Solid& second) {
+/// it, with the modeling tolerance as their fuzzy value. The kernel polls
+/// `interrupt` and reports to it.
+std::expected<double, GeometryError> common_volume(const Solid& first, const Solid& second,
+                                                   const Interrupt& interrupt) {
     BRepAlgoAPI_Common maker;
     ShapeList arguments;
     arguments.Append(first.shape);
@@ -135,10 +148,14 @@ std::expected<double, GeometryError> common_volume(const Solid& first, const Sol
     tools.Append(second.shape);
     maker.SetArguments(arguments);
     maker.SetTools(tools);
-    maker.SetRunParallel(false);  // No worker threads yet (#3).
+    maker.SetRunParallel(false);  // One thread of ours, not the kernel's (ADR024).
     maker.SetNonDestructive(true);
     maker.SetFuzzyValue(kModelingTolerance.value());
-    maker.Build();
+    detail::Progress progress{interrupt};
+    maker.Build(progress.start());
+    if (interrupt.stopped()) {
+        return cancelled();
+    }
     if (maker.HasErrors()) {
         return detail::fail(
             GeometryErrorKind::KernelFailure,
@@ -153,46 +170,75 @@ std::expected<double, GeometryError> common_volume(const Solid& first, const Sol
     return std::abs(properties.Mass());
 }
 
-/// Refuses solids that overlap: boxes that meet, then a common volume.
-std::expected<void, GeometryError> check_apart(const std::vector<Solid>& solids) {
-    const double tolerance = kModelingTolerance.value();
-    const double least = tolerance * tolerance * tolerance;
+/// Two of the solids, by their places in the list.
+struct Pair {
+    std::size_t first;
+    std::size_t second;
+};
+
+/// The pairs of `solids` whose bounding boxes meet: the only ones that can
+/// overlap.
+std::vector<Pair> meeting(const std::vector<Solid>& solids) {
+    std::vector<Pair> pairs;
     for (std::size_t first = 0; first < solids.size(); ++first) {
         for (std::size_t second = first + 1; second < solids.size(); ++second) {
-            const Solid& a = solids.at(first);
-            const Solid& b = solids.at(second);
-            if (a.box.IsOut(b.box)) {
-                continue;
+            if (!solids.at(first).box.IsOut(solids.at(second).box)) {
+                pairs.push_back({.first = first, .second = second});
             }
-            const auto shared = common_volume(a, b);
-            if (!shared) {
-                return std::unexpected{shared.error()};
-            }
-            if (*shared <= least) {
-                continue;
-            }
-            return detail::fail(
-                GeometryErrorKind::InvalidArgument,
-                a.input == b.input
-                    ? std::format(
-                          "input {} holds solids that overlap: union them, or leave one out",
-                          a.input)
-                    : std::format("inputs {} and {} overlap: union them, or leave one out", a.input,
-                                  b.input));
         }
+    }
+    return pairs;
+}
+
+/// Refuses solids that overlap among `pairs`, by their common volume. Each
+/// pair is one of `steps` stages of `interrupt`, from the first.
+std::expected<void, GeometryError> check_apart(const std::vector<Solid>& solids,
+                                               const std::vector<Pair>& pairs, std::size_t steps,
+                                               const Interrupt& interrupt) {
+    const double tolerance = kModelingTolerance.value();
+    const double least = tolerance * tolerance * tolerance;
+    for (std::size_t step = 0; step < pairs.size(); ++step) {
+        if (interrupt.stopped()) {
+            return cancelled();
+        }
+        interrupt.stage(step, steps);
+        const Solid& a = solids.at(pairs.at(step).first);
+        const Solid& b = solids.at(pairs.at(step).second);
+        const auto shared = common_volume(a, b, interrupt);
+        if (!shared) {
+            return std::unexpected{shared.error()};
+        }
+        if (*shared <= least) {
+            continue;
+        }
+        return detail::fail(
+            GeometryErrorKind::InvalidArgument,
+            a.input == b.input
+                ? std::format("input {} holds solids that overlap: union them, or leave one out",
+                              a.input)
+                : std::format("inputs {} and {} overlap: union them, or leave one out", a.input,
+                              b.input));
     }
     return {};
 }
 
 /// Meshes every solid for the file, welded, and refuses one whose mesh is
-/// not closed and manifold, or more triangles than the cap.
+/// not closed and manifold, or more triangles than the cap. Each solid is
+/// one of `steps` stages of `interrupt`, the last ones.
 std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Solid>& solids,
-                                                           const PrintOptions& options) {
+                                                           const PrintOptions& options,
+                                                           std::size_t steps,
+                                                           const Interrupt& interrupt) {
     const double angular = options.angular_deflection.value() * std::numbers::pi / 180.0;
     std::vector<Shell> shells;
     shells.reserve(solids.size());
     std::size_t triangles = 0;
-    for (const Solid& solid : solids) {
+    for (std::size_t index = 0; index < solids.size(); ++index) {
+        if (interrupt.stopped()) {
+            return cancelled();
+        }
+        interrupt.stage(steps - solids.size() + index, steps);
+        const Solid& solid = solids.at(index);
         auto mesh = detail::triangulate(solid.shape, options.deflection, angular);
         if (!mesh) {
             return std::unexpected{std::move(mesh).error()};
@@ -219,6 +265,7 @@ std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Sol
                             kPrintTriangleCap));
         }
         shells.push_back(std::move(shell));
+        interrupt.report(1.0);
     }
     return shells;
 }
@@ -375,6 +422,13 @@ std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
 std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem::path& path,
                                                            std::span<const Shape> shapes,
                                                            const PrintOptions& options) noexcept {
+    return export_print_stl(path, shapes, options, Interrupt::never());
+}
+
+std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem::path& path,
+                                                           std::span<const Shape> shapes,
+                                                           const PrintOptions& options,
+                                                           const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<PrintReport, GeometryError> {
         if (auto checked = check_options(options); !checked) {
             return std::unexpected{std::move(checked).error()};
@@ -382,16 +436,24 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
         if (shapes.empty()) {
             return file_error(path, GeometryErrorKind::InvalidArgument, "nothing to print");
         }
-        auto solids = solids_of(shapes);
+        auto solids = solids_of(shapes, interrupt);
         if (!solids) {
             return std::unexpected{std::move(solids).error()};
         }
-        if (auto apart = check_apart(*solids); !apart) {
+        // Every pair checked and every solid meshed is one stage of the
+        // progress: one kernel run each.
+        const std::vector<Pair> pairs = meeting(*solids);
+        const std::size_t steps = pairs.size() + solids->size();
+        if (auto apart = check_apart(*solids, pairs, steps, interrupt); !apart) {
             return std::unexpected{std::move(apart).error()};
         }
-        auto shells = shells_of(*solids, options);
+        auto shells = shells_of(*solids, options, steps, interrupt);
         if (!shells) {
             return std::unexpected{std::move(shells).error()};
+        }
+        // The last chance to stop: past it, the file is written.
+        if (interrupt.stopped()) {
+            return cancelled();
         }
 
         PrintReport report;

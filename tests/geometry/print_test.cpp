@@ -25,6 +25,7 @@
 #include <iterator>
 #include <numbers>
 #include <random>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -43,6 +44,7 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/gem.hpp"
 #include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/ring.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -384,6 +386,36 @@ TEST_F(Print, BadOptionsAreRefused) {
     ASSERT_FALSE(export_print_stl(path, overlapping, PrintOptions{}).has_value());
     const std::vector<char> kept = bytes_of(path);
     EXPECT_EQ(std::string(kept.begin(), kept.end()), "kept");
+}
+
+// An export stopped before it starts is cancelled and writes nothing,
+// with solids apart and with solids whose boxes meet: either way the stop
+// is seen before the first solid is copied. (The later checks, between
+// pairs, solids meshed and before the write, need a stop in mid-export,
+// which no test makes yet: #122.)
+TEST_F(Print, StoppedExportWritesNothing) {
+    std::stop_source source;
+    source.request_stop();
+    const Interrupt interrupt{source.get_token()};
+    const std::array apart{cube(10.0), cube(10.0, 20.0)};
+    const std::filesystem::path first = file("apart.stl");
+    expect_refused(export_print_stl(first, apart, PrintOptions{}, interrupt),
+                   GeometryErrorKind::Cancelled, "cancelled", first);
+    const std::array touching{cube(10.0), cube(10.0, 10.0)};
+    const std::filesystem::path second = file("touching.stl");
+    expect_refused(export_print_stl(second, touching, PrintOptions{}, interrupt),
+                   GeometryErrorKind::Cancelled, "cancelled", second);
+}
+
+// An export not stopped reports its progress through to the whole: two
+// touching cubes are one pair checked and two solids meshed, three stages.
+TEST_F(Print, ExportReportsProgressToTheWhole) {
+    const std::stop_source source;
+    const Interrupt interrupt{source.get_token()};
+    const std::array touching{cube(10.0), cube(10.0, 10.0)};
+    const auto report = export_print_stl(file("touching.stl"), touching, PrintOptions{}, interrupt);
+    ASSERT_TRUE(report.has_value()) << report.error().message;
+    EXPECT_DOUBLE_EQ(interrupt.fraction(), 1.0);
 }
 
 }  // namespace

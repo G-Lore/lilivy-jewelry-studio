@@ -92,7 +92,10 @@ from a `.lilivy` file.
   revolve, a sweep along one rail or two, and loft: curves into surfaces, or
   capped into solids), the booleans of `boolean.hpp` (union, difference and
   intersection of solids; they run single-threaded, on the calling thread,
-  which is the UI thread until a worker design lands, #3), `transform`
+  and start no thread of their own; each also takes an `Interrupt`, the
+  stop token and progress of `interrupt.hpp`, and ends `Cancelled` when a
+  stop is requested, which is what lets a worker run them, on isolated
+  shapes, ADR024), `transform`
   (a shape placed by a `core::Transform`, its geometry copied so a scale is
   exact), the interchange
   of `interchange.hpp` (STEP read and written through an XCAF document,
