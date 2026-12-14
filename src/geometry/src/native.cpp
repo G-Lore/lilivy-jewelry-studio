@@ -33,6 +33,7 @@
 
 #include "edit_access.hpp"
 #include "errors.hpp"
+#include "file_errors.hpp"
 #include "guarded.hpp"
 #include "import_check.hpp"
 #include "lilivy/core/alloy.hpp"
@@ -1396,15 +1397,8 @@ bool write_file(std::ofstream& out, const std::string& manifest,
 
 // --- Files --------------------------------------------------------------------
 
-/// `path` in UTF-8, for a message.
-std::string utf8(const std::filesystem::path& path) {
-    const std::u8string text = path.u8string();
-    std::string converted;
-    converted.reserve(text.size());
-    std::ranges::transform(text, std::back_inserter(converted),
-                           [](char8_t unit) { return static_cast<char>(unit); });
-    return converted;
-}
+using detail::file_error;
+using detail::utf8;
 
 /// Why a file larger than `kNativeFileCap` is refused: unread when `is` is
 /// "is", unwritten when it is "would be".
@@ -1412,12 +1406,6 @@ std::string too_large(std::string_view is = "is") {
     constexpr std::uintmax_t kMebibyte = std::uintmax_t{1024} * 1024;
     return std::format("the file {} larger than {} MiB, the most a document file may be", is,
                        kNativeFileCap / kMebibyte);
-}
-
-/// An error about the file at `path`: its name, then `what`.
-std::unexpected<GeometryError> file_error(const std::filesystem::path& path, GeometryErrorKind kind,
-                                          std::string_view what) {
-    return detail::fail(kind, std::format("{}: {}", utf8(path.filename()), what));
 }
 
 // --- The reader -----------------------------------------------------------------
