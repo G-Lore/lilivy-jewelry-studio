@@ -190,6 +190,16 @@ Headings within a section, in this order, omitting any that are empty:
   so the Front view looks through the ring. `ring rail` and
   `ring profile` give the circle inside a ring and a profile's curve, for
   sweeps of your own.
+- **STL for printing.** **File > Export for Printing…** writes the
+  selection, or every solid when nothing is selected, as an STL file a
+  printer or a casting house can use. It asks for the deflection (5 µm by
+  default) and a shrinkage allowance in per cent: the file is scaled up
+  so that, shrunk by that much, the cast piece is the size designed (by
+  1/0.98 for 2 %). Gems
+  are left out: they are set, not cast. The file is written only when
+  every object selected is a closed solid and no solid overlaps another
+  (union them, or leave one out); otherwise the status bar says why. A
+  message then gives the triangles, the volume, the size and what the metal weighs cast.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
   to move them by that vector, `scale <factor>` to scale them about their
   centre, or `rotate <angle>` to turn them about their centre, in degrees
