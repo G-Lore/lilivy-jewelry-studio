@@ -5,6 +5,7 @@
 #include <span>
 
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 
 namespace lilivy::geometry {
@@ -25,20 +26,32 @@ namespace lilivy::geometry {
 // invalid.
 //
 // The kernel runs on the calling thread: no operation here starts a thread.
+// Each operation comes in two forms: one taking an `Interrupt`, which it
+// polls for a stop from inside the kernel's run, ending with a `Cancelled`
+// error, and reports its progress to; and one without, which is never
+// stopped (`Interrupt::never()`). A cancelled operation leaves its inputs
+// as they were. Run on another thread, an operation must be given shapes
+// that thread owns (`isolated`, shape.hpp).
 
 /// The union of `solids`, two or more.
 [[nodiscard]] std::expected<Shape, GeometryError> boolean_union(
     std::span<const Shape> solids) noexcept;
+[[nodiscard]] std::expected<Shape, GeometryError> boolean_union(
+    std::span<const Shape> solids, const Interrupt& interrupt) noexcept;
 
 /// What is left of `target` once every one of `tools`, one or more, is
 /// taken out of it. A tool that misses the target takes nothing; tools that
 /// take all of it leave nothing, which is rejected.
 [[nodiscard]] std::expected<Shape, GeometryError> boolean_difference(
     const Shape& target, std::span<const Shape> tools) noexcept;
+[[nodiscard]] std::expected<Shape, GeometryError> boolean_difference(
+    const Shape& target, std::span<const Shape> tools, const Interrupt& interrupt) noexcept;
 
 /// The part that `first` and `second` share. Two solids that share no
 /// volume, apart or only touching, are rejected.
 [[nodiscard]] std::expected<Shape, GeometryError> boolean_intersection(
     const Shape& first, const Shape& second) noexcept;
+[[nodiscard]] std::expected<Shape, GeometryError> boolean_intersection(
+    const Shape& first, const Shape& second, const Interrupt& interrupt) noexcept;
 
 }  // namespace lilivy::geometry

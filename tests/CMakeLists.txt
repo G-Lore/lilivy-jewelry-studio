@@ -91,6 +91,7 @@ add_executable(lilivy_geometry_tests
     geometry/gem_test.cpp
     geometry/guarded_test.cpp
     geometry/interchange_test.cpp
+    geometry/interrupt_test.cpp
     geometry/isolated_test.cpp
     geometry/native_test.cpp
     geometry/primitives_test.cpp
@@ -106,6 +107,7 @@ add_executable(lilivy_geometry_tests
 # to build a shape the layer has no factory for yet (a lone edge), to write
 # a STEP file as other systems write it (XCAF, a style on a sub-shape),
 # to write a native file's shape table as no writer of ours would (BinTools),
+# to run a boolean with an interrupt's progress and see the kernel's break,
 # and to walk a copy's surfaces and curves (TKG2d, for those on a face).
 target_include_directories(lilivy_geometry_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/geometry/src)

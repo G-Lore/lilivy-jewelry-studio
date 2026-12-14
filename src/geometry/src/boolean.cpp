@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/boolean.hpp"
 
+#include <BOPAlgo_Alerts.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -10,6 +11,7 @@
 #include <GProp_GProps.hxx>
 #include <NCollection_List.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <Standard_Type.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Shape.hxx>
@@ -27,8 +29,10 @@
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "progress.hpp"
 #include "shape_access.hpp"
 #include "topology.hpp"
 #include "valid.hpp"
@@ -93,13 +97,19 @@ bool same_solid(const TopoDS_Shape& merged, const TopoDS_Shape& result) {
     return std::abs(enclosed(merged) - enclosed(result)) <= slack;
 }
 
+/// The error of the operation `what`, stopped through its `Interrupt`.
+std::unexpected<GeometryError> cancelled(std::string_view what) {
+    return detail::fail(GeometryErrorKind::Cancelled, std::format("the {} was cancelled", what));
+}
+
 /// Runs `maker` on `arguments` and `tools`, solids only, numbered in that
 /// order, and gives its result, merged and checked, named `what`; a result
-/// with no solid is refused with `empty`.
+/// with no solid is refused with `empty`. The kernel polls `interrupt` for a
+/// stop and reports its progress to it.
 std::expected<Shape, GeometryError> run(BRepAlgoAPI_BooleanOperation& maker,
                                         std::span<const Shape> arguments,
                                         std::span<const Shape> tools, std::string_view what,
-                                        std::string_view empty) {
+                                        std::string_view empty, const Interrupt& interrupt) {
     ShapeList argument_list;
     ShapeList tool_list;
     if (auto added = add_solids(arguments, 1, argument_list); !added) {
@@ -110,13 +120,21 @@ std::expected<Shape, GeometryError> run(BRepAlgoAPI_BooleanOperation& maker,
     }
     maker.SetArguments(argument_list);
     maker.SetTools(tool_list);
-    maker.SetRunParallel(false);  // No worker threads yet (#3).
+    // The kernel's own threads would share the inputs' faces among them;
+    // long work runs on one thread of ours instead (ADR024).
+    maker.SetRunParallel(false);
     // Left to itself, the kernel raises the tolerances of the inputs' own
     // vertices and edges where they meet, in the shapes the document and
     // its undo history still hold.
     maker.SetNonDestructive(true);
     maker.SetFuzzyValue(kModelingTolerance.value());
-    maker.Build();
+    detail::Progress progress{interrupt};
+    maker.Build(progress.start());
+    // A stop seen by the kernel leaves its alert; one requested after the
+    // kernel last looked still means the result is not wanted.
+    if (maker.HasError(STANDARD_TYPE(BOPAlgo_AlertUserBreak)) || interrupt.stopped()) {
+        return cancelled(what);
+    }
     if (maker.HasErrors()) {
         std::ostringstream alerts;
         maker.DumpErrors(alerts);
@@ -135,15 +153,25 @@ std::expected<Shape, GeometryError> run(BRepAlgoAPI_BooleanOperation& maker,
     // are joined back, so the result has the faces a person would draw.
     ShapeUpgrade_UnifySameDomain unify{result, true, true, false};
     unify.Build();
-    if (same_solid(unify.Shape(), result)) {
-        return detail::ShapeAccess::wrap(unify.Shape());
+    std::expected<Shape, GeometryError> finished = same_solid(unify.Shape(), result)
+                                                       ? detail::ShapeAccess::wrap(unify.Shape())
+                                                       : detail::valid(result, what);
+    // Joining the faces and checking the result take time the kernel does
+    // not report: a stop requested meanwhile still means it is not wanted.
+    if (interrupt.stopped()) {
+        return cancelled(what);
     }
-    return detail::valid(result, what);
+    return finished;
 }
 
 }  // namespace
 
 std::expected<Shape, GeometryError> boolean_union(std::span<const Shape> solids) noexcept {
+    return boolean_union(solids, Interrupt::never());
+}
+
+std::expected<Shape, GeometryError> boolean_union(std::span<const Shape> solids,
+                                                  const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         constexpr std::size_t kLeast = 2;
         if (solids.size() < kLeast) {
@@ -152,12 +180,19 @@ std::expected<Shape, GeometryError> boolean_union(std::span<const Shape> solids)
                 std::format("a union needs two solids or more, not {}", solids.size()));
         }
         BRepAlgoAPI_Fuse maker;
-        return run(maker, solids.first(1), solids.subspan(1), "union", "the union is empty");
+        return run(maker, solids.first(1), solids.subspan(1), "union", "the union is empty",
+                   interrupt);
     });
 }
 
 std::expected<Shape, GeometryError> boolean_difference(const Shape& target,
                                                        std::span<const Shape> tools) noexcept {
+    return boolean_difference(target, tools, Interrupt::never());
+}
+
+std::expected<Shape, GeometryError> boolean_difference(const Shape& target,
+                                                       std::span<const Shape> tools,
+                                                       const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         if (tools.empty()) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
@@ -165,16 +200,21 @@ std::expected<Shape, GeometryError> boolean_difference(const Shape& target,
         }
         BRepAlgoAPI_Cut maker;
         return run(maker, std::span{&target, 1}, tools, "difference",
-                   "the tools take all of the target: nothing is left");
+                   "the tools take all of the target: nothing is left", interrupt);
     });
 }
 
 std::expected<Shape, GeometryError> boolean_intersection(const Shape& first,
                                                          const Shape& second) noexcept {
+    return boolean_intersection(first, second, Interrupt::never());
+}
+
+std::expected<Shape, GeometryError> boolean_intersection(const Shape& first, const Shape& second,
+                                                         const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         BRepAlgoAPI_Common maker;
         return run(maker, std::span{&first, 1}, std::span{&second, 1}, "intersection",
-                   "the solids do not overlap");
+                   "the solids do not overlap", interrupt);
     });
 }
 
