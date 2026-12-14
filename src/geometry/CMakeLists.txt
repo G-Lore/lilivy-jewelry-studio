@@ -18,6 +18,8 @@ add_library(lilivy_geometry STATIC
     src/native.cpp
     src/polyhedron_solid.cpp
     src/primitives.cpp
+    src/profile_wire.cpp
+    src/ring.cpp
     src/shape.cpp
     src/surface.cpp
     src/sweep.cpp
