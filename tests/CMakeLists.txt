@@ -25,6 +25,7 @@ add_executable(lilivy_core_tests
     core/layer_test.cpp
     core/mesh_test.cpp
     core/pick_test.cpp
+    core/ring_profile_test.cpp
     core/ring_size_test.cpp
     core/snap_test.cpp
     core/transform_test.cpp
