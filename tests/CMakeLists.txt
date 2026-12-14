@@ -11,6 +11,45 @@ FetchContent_MakeAvailable(googletest)
 
 include(GoogleTest)
 
+# lilivy_add_sharded_test(<executable> <shards> <cost>)
+#
+# Adds a GoogleTest executable as <shards> CTest tests, <executable>.<i>,
+# each running the whole executable with GoogleTest's sharding protocol
+# (GTEST_TOTAL_SHARDS, GTEST_SHARD_INDEX), which runs every test case in
+# exactly one shard. Under Valgrind a process runs on one core: as one
+# process the geometry tests took 2,826 s on CI's runner, the longest test
+# of the memcheck run, while as shards `ctest -j` runs them side by side
+# (ADR020). `ctest -R <executable>` still selects every shard.
+#
+# A shard index out of range makes GoogleTest exit with a failure. A shard
+# that runs no test case, which more shards than cases would give, passes
+# in GoogleTest; the FAIL_REGULAR_EXPRESSION fails it, so a shard count
+# can never quietly drop the cases it was meant to run. (A shard whose
+# every case failed prints the same line and fails on its exit code as
+# well; its output shows the failures.)
+#
+# MMGT_OPT=0 matters only to a build that selects OCCT's FLEXIBLE memory
+# manager, whose pooling would hide the kernel's memory from Valgrind: set
+# on every shard, as a guard, so every run of the tests gets it, a local
+# memcheck included (OCCT from vcpkg uses calloc and free, which Valgrind
+# sees).
+#
+# An hour each, as the ui suites have (below): a shard that hangs still
+# fails, well inside the CI job's limit. COST places the shards in the ui
+# suites' order (below), so CTest starts them after the two longest suites.
+function(lilivy_add_sharded_test executable shards cost)
+    math(EXPR last "${shards} - 1")
+    foreach(index RANGE ${last})
+        set(test ${executable}.${index})
+        add_test(NAME ${test} COMMAND ${executable})
+        set_tests_properties(${test} PROPERTIES
+            ENVIRONMENT "GTEST_TOTAL_SHARDS=${shards};GTEST_SHARD_INDEX=${index};MMGT_OPT=0"
+            FAIL_REGULAR_EXPRESSION "\\[  PASSED  \\] 0 tests"
+            COST ${cost}
+            TIMEOUT 3600)
+    endforeach()
+endfunction()
+
 add_executable(lilivy_core_tests
     core/alloy_test.cpp
     core/camera_test.cpp
@@ -35,13 +74,10 @@ add_executable(lilivy_core_tests
 target_link_libraries(lilivy_core_tests PRIVATE lilivy::core GTest::gtest_main)
 lilivy_set_warnings(lilivy_core_tests)
 
-# One CTest test per executable keeps Valgrind runs cheap (one process).
-add_test(NAME lilivy_core_tests COMMAND lilivy_core_tests)
-# Under Valgrind on CI's runner it took 782 s once the fancy cuts' sweeps
-# over every corner of the proportion ranges came in: an hour, as the ui
-# suites have (below), keeps a slow day from failing it at CTest's default
-# of 1500 s.
-set_tests_properties(lilivy_core_tests PROPERTIES TIMEOUT 3600)
+# As one process under Valgrind it took 1,297 s on CI's runner (run
+# 49346188977), most of it the fancy cuts' sweeps over every corner of the
+# proportion ranges.
+lilivy_add_sharded_test(lilivy_core_tests 3 11.4)
 
 add_executable(lilivy_geometry_tests
     geometry/boolean_test.cpp
@@ -79,20 +115,9 @@ lilivy_set_warnings(lilivy_geometry_tests)
 target_compile_definitions(lilivy_geometry_tests PRIVATE
     LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
-add_test(NAME lilivy_geometry_tests COMMAND lilivy_geometry_tests)
-# OCCT from vcpkg uses its native allocator (calloc and free), which Valgrind
-# sees. MMGT_OPT=0 matters only to a build that selects OCCT's FLEXIBLE memory
-# manager, whose pooling would hide the kernel's memory: set here, as a guard
-# against that, so every run of the test gets it, a local memcheck included.
-set_tests_properties(lilivy_geometry_tests PROPERTIES ENVIRONMENT "MMGT_OPT=0")
-# Under Valgrind it runs a little longer than the Ribbon suite and less than
-# Main Window: its COST ranks it between them in the ui suites' order
-# (below), so a fresh tree starts it early rather than last.
-set_tests_properties(lilivy_geometry_tests PROPERTIES COST 11.5)
-# Under Valgrind on CI's runner it took 1294 s with the round brilliant
-# alone, and passed CTest's default of 1500 s once the fancy cuts' solids
-# came in: an hour, as the ui suites have.
-set_tests_properties(lilivy_geometry_tests PROPERTIES TIMEOUT 3600)
+# As one process under Valgrind it took 2,826 s on CI's runner (run
+# 49346188977), the longest test of the memcheck run.
+lilivy_add_sharded_test(lilivy_geometry_tests 6 11.5)
 
 # The native reader's fuzz target (ADR021), with Clang and AddressSanitizer
 # only: libFuzzer comes with Clang, and MSVC's has no place in the gates.
