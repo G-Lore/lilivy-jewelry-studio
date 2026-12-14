@@ -4,7 +4,7 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-13** — M2, the modeling core, has landed, and so
+> Snapshot: **2026-12-14** — M2, the modeling core, has landed, and so
 > has the themed shell that M3's jewelry tools will stand in.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
@@ -50,6 +50,10 @@
 > `cutter` makes each selected gem's cutting solid, which holds the whole
 > stone with a clearance round its girdle and under its pavilion and a
 > hole below; `difference` then takes the seats out of the metal.
+> On a Rings tab, `ring shank` makes a ring's band from its size, in
+> US, UK, ISO or Japanese sizes, and one of six profiles: turned when the
+> band is even, swept round the finger when it widens to the top;
+> `ring rail` and `ring profile` give the curves for sweeps of one's own.
 > The shell is dark and on-brand, themed from one table of colour tokens,
 > with icons of its own. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
@@ -77,9 +81,9 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 66% | 266 | Ring sizes, the mesh and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; the settings rules to come |
-| geometry | In build | 62% | 223 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); a cutter for every cut, turned or of flat faces, a plain solid with no link to its gem; the exact point and normal of a shape near a click; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 83% | 163 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer; the other modeling tools to come |
+| core | In build | 70% | 281 | Ring sizes in four scales, shank profiles, the mesh and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; the settings rules to come |
+| geometry | In build | 62% | 230 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids; fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); a cutter for every cut, turned or of flat faces, a plain solid with no link to its gem; a ring's rail and shank, turned, or swept round the rail to a taper; the exact point and normal of a shape near a click; STEP and STL import and export; the native `.lilivy` document file, read as untrusted (ADR021) |
+| ui | In build | 83% | 166 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -122,7 +126,14 @@ and stable in real use).
       commands matched by unique prefix; a line that stops short of its
       arguments (`parse_leading`), and one argument at a time
       (`parse_argument`), for the prompts that ask for the rest
-- [ ] Other ring-size scales (UK/AU, EU/ISO, JP)
+- [x] Other ring-size scales: `RingSize`, the inner circumference, made
+      from and read as US, UK/AU (BS 6820), ISO 8653 and Japanese sizes,
+      the nearest size of each, and `parse_ring_size` of a scale and a
+      value, every scale's table cited
+- [x] Shank profiles (`ProfileKind`): half round, comfort fit, flat, flat
+      comfort, knife edge and court, each a closed outline of lines and
+      arcs (`profile_outline`), its inside on v = 0, the same segments at
+      every size
 - [x] Gem cuts with standard proportions and carat-weight estimate:
       all twelve library cuts in three families (`CutFamily`). Fourteen gem materials (`GemMaterial`)
       with specific gravity, refractive index and dispersion, cited; the
@@ -162,6 +173,11 @@ and stable in real use).
       deflection (ADR014)
 - [x] Sweeps: extrude, revolve, a sweep along one rail, a two-rail sweep
       that turns and scales its profile to the second rail, and loft
+- [x] Rings (`ring.hpp`): the rail, the circle of a ring size's inside
+      about the finger (world Y); a profile outline as a closed wire in a
+      frame; and the solid shank, the profile turned when bottom and top
+      are the same, else swept round the rail through the bottom, the
+      sides and the top (`sweep1`)
 - [x] Booleans: union, difference and intersection of solids, single-threaded,
       touching within the modeling tolerance, with coplanar faces merged
 - [x] Fillets and chamfers: constant-radius fillets and equal-distance
@@ -256,6 +272,10 @@ and stable in real use).
       by name) adds a cutting solid for each, made to the standard spec, on
       a Cutters layer (made in the same undo step when missing), all one
       undo step, a button on the Gems tab; `difference` cuts the seats
+- [x] Rings: `ring rail`, `ring profile` and `ring shank` (a size as a
+      scale and a value, a profile kind, a width and a thickness, and a
+      top width and thickness that taper it), each refusal under the word
+      at fault, on their own Rings tab
 - [x] Move, rotate and scale: `move`, `rotate` and `scale` commands on the
       selection, and a gumball in every view whose arrows, rings and scale
       squares drag it, previewed without touching the document, snapped to
