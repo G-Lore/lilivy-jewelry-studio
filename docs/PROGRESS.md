@@ -5,7 +5,9 @@
 > percentages, test counts, LOC or status dates — they link here instead.
 >
 > Snapshot: **2026-12-14** — M2, the modeling core, has landed, and so
-> has the themed shell that M3's jewelry tools will stand in.
+> has the first half of M3, the jewelry tools: designs in files, metals,
+> the gem library set on surfaces, cutters, ring shanks and STL ready
+> for printing. Settings (heads, prongs, halos, pavé) are its second half.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
 > runs over the three layers, the `ui` tests headless. `lilivy` opens a
@@ -67,7 +69,8 @@
 > construction grid, and the status bar switches Osnap, the gumball, Grid
 > Snap (0.1 to 1 mm) and Ortho, beside the cursor's coordinates and the
 > current layer.
-> Next: M3, the jewelry tools.
+> Next: the rest of M3, the settings — long geometry on a worker
+> thread first, then heads and prongs, halos and pavé.
 
 ## How to read this
 
@@ -274,8 +277,9 @@ and stable in real use).
       a button on the Solid tab; a boolean's result takes its first input's
       role, and fillets, chamfers and placement keep it; Properties shows
       the alloy (or Varies) and the casting weight of the metal solids
-- [x] Gems: `gem <cut> <size> [material] [depth] [angle]` sets round
-      and fancy brilliants (a fancy's one size its length) on the surfaces clicked (or at typed points, table up),
+- [x] Gems: `gem <cut> <size> [material] [depth] [angle]` sets any of
+      the twelve library cuts (one size given to a cut that is not round
+      its length) on the surfaces clicked (or at typed points, table up),
       one undo step each, until Enter or Esc: the table along the
       surface's normal, the girdle `depth` below it, turned by `angle`;
       the hovered face marked with its normal, two quick clicks two gems;
