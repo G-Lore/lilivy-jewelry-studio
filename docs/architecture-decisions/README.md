@@ -20,7 +20,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR012](adr012-viewport-draws-meshes.md) | The viewport draws meshes with its own OpenGL, not OpenCASCADE's AIS | Accepted |
 | [ADR013](adr013-direct-modeling-without-feature-history.md) | Direct modeling without feature history | Accepted |
 | [ADR014](adr014-modeling-tolerances-and-deflection-floor.md) | Modeling tolerances and the display deflection floor: one micrometre, rejected below | Accepted |
-| [ADR015](adr015-ubsan-alignment-suppressed-in-opencascade-headers.md) | UBSan's alignment check is suppressed in OpenCASCADE's headers, and only there | Accepted |
+| [ADR015](adr015-ubsan-alignment-suppressed-in-opencascade-headers.md) | UBSan's alignment check is suppressed in OpenCASCADE's headers (amended for #111: and in one `std::min` its mesher reaches) | Accepted |
 | [ADR016](adr016-interchange-representation.md) | Interchange: STEP through XCAF with names, layers and colours; STL imported as a polyhedral B-rep | Accepted |
 | [ADR017](adr017-own-svg-icons-through-qt-svg.md) | Icons are our own SVG set, rendered and tinted through Qt Svg | Accepted |
 | [ADR018](adr018-themed-shell-from-one-token-table.md) | The shell is themed with Fusion, a palette and a style sheet built from one token table; dark only | Accepted |

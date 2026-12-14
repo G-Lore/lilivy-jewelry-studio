@@ -201,7 +201,8 @@ run · `convention` = discipline, not machine-checked.
   on the GCC `debug` build (errors and definite/indirect leaks fail the
   test), the sanitizers on the Clang `asan` build — never both in one build.
   The one exception is UBSan's alignment check in OpenCASCADE's headers,
-  which its mesher trips (`tests/ubsan.supp`, ADR015). Valgrind runs in
+  which its mesher trips, there and in `std::min<unsigned long>` (#111)
+  (`tests/ubsan.supp`, ADR015). Valgrind runs in
   CI, not in the local gate list, except to reproduce a CI failure or to
   change the memcheck run itself (ADR020).
   `CI` · [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates

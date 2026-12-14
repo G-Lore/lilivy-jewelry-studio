@@ -22,3 +22,12 @@
 # the installed include/opencascade/ directory. Harmless on x86-64; remove
 # when vcpkg ships an OCCT whose AllocateOptimal rounds the size up.
 alignment:*/include/opencascade/*
+#
+# The same allocator defect, reached through a frame outside OCCT's
+# headers (#111): meshing a spline face (a tapered ring shank's sweep, a
+# loft) fills the mesher's cell filter, whose NCollection_LocalArray, moved
+# into a misaligned list node, reads its size through libstdc++'s
+# std::min<unsigned long>, the innermost frame. Only that one function's
+# alignment check is hidden; it stands in no other check, and in no other
+# std::min. Remove with the line above (ADR015, amended for #111; #114).
+alignment:std::min<unsigned long>
