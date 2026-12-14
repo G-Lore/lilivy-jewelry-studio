@@ -119,11 +119,11 @@ void compute_normals(core::Mesh& mesh) {
 namespace detail {
 
 std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
-                                                     core::Millimetres deflection) {
+                                                     core::Millimetres deflection, double angular) {
     if (auto checked = check_deflection(deflection); !checked) {
         return std::unexpected{std::move(checked).error()};
     }
-    const BRepMesh_IncrementalMesh mesher{shape, deflection.value()};
+    const BRepMesh_IncrementalMesh mesher{shape, deflection.value(), false, angular};
     if (!mesher.IsDone()) {
         return fail(GeometryErrorKind::KernelFailure, "meshing failed");
     }

@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/geometry/print.hpp"
+
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepGProp.hxx>
+#include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
+#include <NCollection_List.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Shape.hxx>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <numbers>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "errors.hpp"
+#include "file_errors.hpp"
+#include "guarded.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tolerance.hpp"
+#include "shape_access.hpp"
+#include "topology.hpp"
+#include "triangulate.hpp"
+#include "validate.hpp"
+
+namespace lilivy::geometry {
+
+namespace {
+
+using ShapeList = NCollection_List<TopoDS_Shape>;
+
+/// One solid of the inputs: the kernel's, and the input it came from,
+/// counted from 1.
+struct Solid {
+    TopoDS_Shape shape;
+    std::size_t input;
+    Bnd_Box box;
+};
+
+/// One solid meshed for the file: welded, closed and manifold.
+using Shell = core::Mesh;
+
+/// A binary STL file: an 80-byte header, a 4-byte triangle count, then 50
+/// bytes per triangle (a normal and three corners, twelve floats, and a
+/// 2-byte attribute count, 0).
+constexpr std::size_t kHeaderBytes = 80;
+constexpr std::size_t kTriangleBytes = 50;
+
+/// The precision a solid's volume, and two solids' common part, are measured to
+/// (relative), as `volume` measures (shape.cpp).
+constexpr double kVolumePrecision = 1e-9;
+
+constexpr double kMaxAngle = 90.0;
+
+using detail::file_error;
+
+std::expected<void, GeometryError> check_options(const PrintOptions& options) {
+    if (auto checked = detail::check_deflection(options.deflection); !checked) {
+        return std::unexpected{std::move(checked).error()};
+    }
+    const double angle = options.angular_deflection.value();
+    if (!std::isfinite(angle) || angle <= 0.0 || angle > kMaxAngle) {
+        return detail::fail(
+            GeometryErrorKind::InvalidArgument,
+            std::format("the angular deflection must be more than 0 and at most {} degrees, not {}",
+                        kMaxAngle, angle));
+    }
+    if (!std::isfinite(options.shrinkage) || options.shrinkage < 0.0 ||
+        options.shrinkage > kMaxShrinkage) {
+        return detail::fail(GeometryErrorKind::InvalidArgument,
+                            std::format("the shrinkage must be from 0 to {} %, not {} %",
+                                        kMaxShrinkage * 100.0, options.shrinkage * 100.0));
+    }
+    return {};
+}
+
+/// The solids of `shapes`, each a copy with no triangulation, so meshing it
+/// leaves the caller's shapes as they were; refuses a shape that is not
+/// solids.
+std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape> shapes) {
+    std::vector<Solid> solids;
+    for (std::size_t index = 0; index < shapes.size(); ++index) {
+        const TopoDS_Shape& occt = detail::ShapeAccess::occt(shapes[index]);
+        if (!detail::is_solids(occt)) {
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                std::format("input {} is not a solid: only closed solids "
+                                            "can be printed",
+                                            index + 1));
+        }
+        for (TopExp_Explorer found{occt, TopAbs_SOLID}; found.More(); found.Next()) {
+            BRepBuilderAPI_Copy copy{found.Current(), true, false};
+            Solid solid{.shape = copy.Shape(), .input = index + 1, .box = {}};
+            // A solid turned inside out (reversed) is, to the booleans, all
+            // the space outside it, and meshes wound inward, which a slicer
+            // reads as a void: turned outward, it is the part it bounds.
+            GProp_GProps properties;
+            BRepGProp::VolumeProperties(solid.shape, properties, kVolumePrecision);
+            if (properties.Mass() < 0.0) {
+                solid.shape.Reverse();
+            }
+            BRepBndLib::Add(solid.shape, solid.box, false);
+            solids.push_back(std::move(solid));
+        }
+    }
+    return solids;
+}
+
+/// The volume `first` and `second` share, measured as the booleans see
+/// it, with the modeling tolerance as their fuzzy value.
+std::expected<double, GeometryError> common_volume(const Solid& first, const Solid& second) {
+    BRepAlgoAPI_Common maker;
+    ShapeList arguments;
+    arguments.Append(first.shape);
+    ShapeList tools;
+    tools.Append(second.shape);
+    maker.SetArguments(arguments);
+    maker.SetTools(tools);
+    maker.SetRunParallel(false);  // No worker threads yet (#3).
+    maker.SetNonDestructive(true);
+    maker.SetFuzzyValue(kModelingTolerance.value());
+    maker.Build();
+    if (maker.HasErrors()) {
+        return detail::fail(
+            GeometryErrorKind::KernelFailure,
+            first.input == second.input
+                ? std::format("the solids of input {} could not be checked for overlap",
+                              first.input)
+                : std::format("inputs {} and {} could not be checked for overlap", first.input,
+                              second.input));
+    }
+    GProp_GProps properties;
+    BRepGProp::VolumeProperties(maker.Shape(), properties, kVolumePrecision);
+    return std::abs(properties.Mass());
+}
+
+/// Refuses solids that overlap: boxes that meet, then a common volume.
+std::expected<void, GeometryError> check_apart(const std::vector<Solid>& solids) {
+    const double tolerance = kModelingTolerance.value();
+    const double least = tolerance * tolerance * tolerance;
+    for (std::size_t first = 0; first < solids.size(); ++first) {
+        for (std::size_t second = first + 1; second < solids.size(); ++second) {
+            const Solid& a = solids.at(first);
+            const Solid& b = solids.at(second);
+            if (a.box.IsOut(b.box)) {
+                continue;
+            }
+            const auto shared = common_volume(a, b);
+            if (!shared) {
+                return std::unexpected{shared.error()};
+            }
+            if (*shared <= least) {
+                continue;
+            }
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                a.input == b.input
+                    ? std::format(
+                          "input {} holds solids that overlap: union them, or leave one out",
+                          a.input)
+                    : std::format("inputs {} and {} overlap: union them, or leave one out", a.input,
+                                  b.input));
+        }
+    }
+    return {};
+}
+
+/// Meshes every solid for the file, welded, and refuses one whose mesh is
+/// not closed and manifold, or more triangles than the cap.
+std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Solid>& solids,
+                                                           const PrintOptions& options) {
+    const double angular = options.angular_deflection.value() * std::numbers::pi / 180.0;
+    std::vector<Shell> shells;
+    shells.reserve(solids.size());
+    std::size_t triangles = 0;
+    for (const Solid& solid : solids) {
+        auto mesh = detail::triangulate(solid.shape, options.deflection, angular);
+        if (!mesh) {
+            return std::unexpected{std::move(mesh).error()};
+        }
+        Shell shell = core::weld(*mesh, kModelingTolerance.value());
+        if (shell.triangles.empty()) {
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                std::format("input {} meshes into no triangle", solid.input));
+        }
+        const core::MeshClosure closure = core::mesh_closure(shell);
+        if (closure.boundary_edges != 0 || closure.non_manifold_edges != 0) {
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                std::format("input {} does not mesh closed: {} open edges and {} edges of more "
+                            "than two triangles",
+                            solid.input, closure.boundary_edges, closure.non_manifold_edges));
+        }
+        triangles += shell.triangles.size();
+        if (triangles > kPrintTriangleCap) {
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                std::format("the file would hold more than {} triangles: print at a coarser "
+                            "deflection",
+                            kPrintTriangleCap));
+        }
+        shells.push_back(std::move(shell));
+    }
+    return shells;
+}
+
+/// Scales every shell by `scale` about the centre of their common bounding
+/// box, and gives the box as scaled.
+core::Aabb scale_about_centre(std::vector<Shell>& shells, double scale) {
+    core::Aabb box{.min = shells.front().positions.front(),
+                   .max = shells.front().positions.front()};
+    for (const Shell& shell : shells) {
+        if (const auto bounds = core::bounds(shell)) {
+            box.min = {.x = std::min(box.min.x, bounds->min.x),
+                       .y = std::min(box.min.y, bounds->min.y),
+                       .z = std::min(box.min.z, bounds->min.z)};
+            box.max = {.x = std::max(box.max.x, bounds->max.x),
+                       .y = std::max(box.max.y, bounds->max.y),
+                       .z = std::max(box.max.z, bounds->max.z)};
+        }
+    }
+    const core::Point3 centre{.x = (box.min.x + box.max.x) / 2.0,
+                              .y = (box.min.y + box.max.y) / 2.0,
+                              .z = (box.min.z + box.max.z) / 2.0};
+    const auto scaled = [&centre, scale](const core::Point3& point) {
+        return core::Point3{.x = centre.x + ((point.x - centre.x) * scale),
+                            .y = centre.y + ((point.y - centre.y) * scale),
+                            .z = centre.z + ((point.z - centre.z) * scale)};
+    };
+    for (Shell& shell : shells) {
+        std::ranges::transform(shell.positions, shell.positions.begin(), scaled);
+    }
+    return {.min = scaled(box.min), .max = scaled(box.max)};
+}
+
+/// The unit normal of the triangle `a`, `b`, `c` by the right hand, or
+/// zero for one with no area.
+std::array<double, 3> normal_of(const core::Point3& a, const core::Point3& b,
+                                const core::Point3& c) {
+    const std::array<double, 3> u{b.x - a.x, b.y - a.y, b.z - a.z};
+    const std::array<double, 3> v{c.x - a.x, c.y - a.y, c.z - a.z};
+    const std::array<double, 3> n{(u[1] * v[2]) - (u[2] * v[1]), (u[2] * v[0]) - (u[0] * v[2]),
+                                  (u[0] * v[1]) - (u[1] * v[0])};
+    const double length = std::hypot(n[0], n[1], n[2]);
+    if (length == 0.0) {
+        return {0.0, 0.0, 0.0};
+    }
+    return {n[0] / length, n[1] / length, n[2] / length};
+}
+
+/// Appends `value` to `bytes`, least significant byte first, as STL wants
+/// whatever the machine's order.
+void put_u32(std::string& bytes, std::uint32_t value) {
+    constexpr unsigned kBitsPerByte = 8;
+    constexpr std::uint32_t kByteMask = 0xFFU;
+    for (unsigned byte = 0; byte < 4; ++byte) {
+        bytes.push_back(static_cast<char>((value >> (byte * kBitsPerByte)) & kByteMask));
+    }
+}
+
+void put_float(std::string& bytes, double value) {
+    put_u32(bytes, std::bit_cast<std::uint32_t>(static_cast<float>(value)));
+}
+
+/// The words that say what the file is: its units and its scale.
+std::string describe(double scale) {
+    return std::format("Lilivy print STL units=mm scale={:.6f}", scale);
+}
+
+bool write_binary(std::ofstream& out, const std::vector<Shell>& shells, std::size_t triangles,
+                  double scale) {
+    std::string header = describe(scale);
+    header.resize(kHeaderBytes, ' ');
+    out.write(header.data(), static_cast<std::streamsize>(header.size()));
+    std::string bytes;
+    put_u32(bytes, static_cast<std::uint32_t>(triangles));
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    for (const Shell& shell : shells) {
+        for (const auto& [a, b, c] : shell.triangles) {
+            const core::Point3& p = shell.positions.at(a);
+            const core::Point3& q = shell.positions.at(b);
+            const core::Point3& r = shell.positions.at(c);
+            bytes.clear();
+            for (const double value : normal_of(p, q, r)) {
+                put_float(bytes, value);
+            }
+            for (const core::Point3& corner : {p, q, r}) {
+                put_float(bytes, corner.x);
+                put_float(bytes, corner.y);
+                put_float(bytes, corner.z);
+            }
+            bytes.append(2, '\0');  // No attributes.
+            out.write(bytes.data(), static_cast<std::streamsize>(kTriangleBytes));
+        }
+    }
+    return static_cast<bool>(out.flush());
+}
+
+bool write_ascii(std::ofstream& out, const std::vector<Shell>& shells, double scale) {
+    const std::string name = describe(scale);
+    out << "solid " << name << '\n';
+    for (const Shell& shell : shells) {
+        for (const auto& [a, b, c] : shell.triangles) {
+            const core::Point3& p = shell.positions.at(a);
+            const core::Point3& q = shell.positions.at(b);
+            const core::Point3& r = shell.positions.at(c);
+            const auto [nx, ny, nz] = normal_of(p, q, r);
+            out << std::format("  facet normal {:.9e} {:.9e} {:.9e}\n    outer loop\n", nx, ny, nz);
+            for (const core::Point3& corner : {p, q, r}) {
+                out << std::format("      vertex {:.9e} {:.9e} {:.9e}\n", corner.x, corner.y,
+                                   corner.z);
+            }
+            out << "    endloop\n  endfacet\n";
+        }
+    }
+    out << "endsolid " << name << '\n';
+    return static_cast<bool>(out.flush());
+}
+
+/// Writes the file beside `path`, then renames it over it: a failure on
+/// the way leaves the file that was there whole.
+std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
+                                              const std::vector<Shell>& shells,
+                                              std::size_t triangles, double scale, bool binary) {
+    std::filesystem::path written = path;
+    written += ".tmp";
+    std::error_code ignored;
+    {
+        std::ofstream out{written, std::ios::binary | std::ios::trunc};
+        if (!out) {
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              "the file cannot be written");
+        }
+        const bool written_out =
+            binary ? write_binary(out, shells, triangles, scale) : write_ascii(out, shells, scale);
+        // Closed here, and checked: the last bytes can fail to reach the
+        // disk at the close, after the flush said nothing.
+        out.close();
+        if (!written_out || !out) {
+            std::filesystem::remove(written, ignored);
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              "the file cannot be written");
+        }
+    }
+    std::error_code error;
+    std::filesystem::rename(written, path, error);
+    if (error) {
+        std::filesystem::remove(written, ignored);
+        return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be replaced");
+    }
+    return {};
+}
+
+}  // namespace
+
+std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem::path& path,
+                                                           std::span<const Shape> shapes,
+                                                           const PrintOptions& options) noexcept {
+    return detail::guarded([&]() -> std::expected<PrintReport, GeometryError> {
+        if (auto checked = check_options(options); !checked) {
+            return std::unexpected{std::move(checked).error()};
+        }
+        if (shapes.empty()) {
+            return file_error(path, GeometryErrorKind::InvalidArgument, "nothing to print");
+        }
+        auto solids = solids_of(shapes);
+        if (!solids) {
+            return std::unexpected{std::move(solids).error()};
+        }
+        if (auto apart = check_apart(*solids); !apart) {
+            return std::unexpected{std::move(apart).error()};
+        }
+        auto shells = shells_of(*solids, options);
+        if (!shells) {
+            return std::unexpected{std::move(shells).error()};
+        }
+
+        PrintReport report;
+        report.solids = shells->size();
+        report.scale = 1.0 / (1.0 - options.shrinkage);
+        report.bounds = scale_about_centre(*shells, report.scale);
+        for (const Shell& shell : *shells) {
+            report.triangles += shell.triangles.size();
+            report.volume += core::volume(shell);
+        }
+        if (auto written =
+                write_file(path, *shells, report.triangles, report.scale, options.binary);
+            !written) {
+            return std::unexpected{std::move(written).error()};
+        }
+        return report;
+    });
+}
+
+}  // namespace lilivy::geometry

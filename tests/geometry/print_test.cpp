@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "lilivy/geometry/print.hpp"
+
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopLoc_Location.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <ios>
+#include <iterator>
+#include <numbers>
+#include <random>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
+#include "lilivy/core/mesh.hpp"
+#include "lilivy/core/ring_profile.hpp"
+#include "lilivy/core/ring_size.hpp"
+#include "lilivy/core/transform.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/cutter.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/gem.hpp"
+#include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/ring.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/transform.hpp"
+#include "shape_access.hpp"
+
+namespace lilivy::geometry {
+namespace {
+
+using core::Millimetres;
+using core::Point3;
+using core::Vector3;
+
+constexpr double kPi = std::numbers::pi;
+constexpr std::size_t kHeaderBytes = 80;
+constexpr std::size_t kCountBytes = 4;
+constexpr std::size_t kTriangleBytes = 50;
+constexpr std::size_t kFloatBytes = 4;
+
+Shape made(const std::expected<Shape, GeometryError>& shape) {
+    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    return shape.value_or(detail::ShapeAccess::wrap(BRepPrimAPI_MakeBox{1.0, 1.0, 1.0}.Shape()));
+}
+
+/// A cube of `side` from the origin, moved by `x` along x.
+Shape cube(double side, double x = 0.0) {
+    const Shape box = made(make_box(Millimetres{side}, Millimetres{side}, Millimetres{side}));
+    return made(transform(box, core::Transform::translation({.x = x, .y = 0.0, .z = 0.0}).value()));
+}
+
+std::vector<char> bytes_of(const std::filesystem::path& path) {
+    std::ifstream file{path, std::ios::binary};
+    return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
+
+/// The little-endian 32-bit word at `at` in `bytes`.
+std::uint32_t word_at(const std::vector<char>& bytes, std::size_t at) {
+    std::uint32_t word = 0;
+    for (std::size_t index = kFloatBytes; index > 0; --index) {
+        constexpr unsigned kBitsPerByte = 8;
+        word = (word << kBitsPerByte) | static_cast<unsigned char>(bytes.at(at + index - 1));
+    }
+    return word;
+}
+
+/// The box holding every corner of the binary STL file `bytes`, as read.
+core::Aabb corners_box(const std::vector<char>& bytes) {
+    const std::uint32_t count = word_at(bytes, kHeaderBytes);
+    core::Mesh corners;
+    for (std::size_t triangle = 0; triangle < count; ++triangle) {
+        const std::size_t start = kHeaderBytes + kCountBytes + (triangle * kTriangleBytes);
+        for (std::size_t corner = 1; corner <= 3; ++corner) {
+            const auto at = [&](std::size_t axis) {
+                return static_cast<double>(std::bit_cast<float>(
+                    word_at(bytes, start + (((corner * 3) + axis) * kFloatBytes))));
+            };
+            corners.positions.push_back({.x = at(0), .y = at(1), .z = at(2)});
+        }
+    }
+    return core::bounds(corners).value_or(core::Aabb{});
+}
+
+/// Each test's own directory, removed after it.
+class Print : public ::testing::Test {
+protected:
+    void SetUp() override {
+        const auto* const test = ::testing::UnitTest::GetInstance()->current_test_info();
+        std::random_device random;
+        directory_ = std::filesystem::temp_directory_path() /
+                     std::format("lilivy-print-{}-{}", test->name(), random());
+        std::filesystem::create_directories(directory_);
+    }
+
+    void TearDown() override {
+        std::error_code ignored;
+        std::filesystem::remove_all(directory_, ignored);
+    }
+
+    [[nodiscard]] std::filesystem::path file(std::string_view name) const {
+        return directory_ / name;
+    }
+
+private:
+    std::filesystem::path directory_;
+};
+
+/// That `report` was refused as `kind`, with `words` in its message, and
+/// that nothing was written at `path`.
+void expect_refused(const std::expected<PrintReport, GeometryError>& report, GeometryErrorKind kind,
+                    std::string_view words, const std::filesystem::path& path) {
+    ASSERT_FALSE(report.has_value());
+    EXPECT_EQ(report.error().kind, kind) << report.error().message;
+    EXPECT_NE(report.error().message.find(words), std::string::npos) << report.error().message;
+    EXPECT_FALSE(std::filesystem::exists(path));
+    std::filesystem::path beside = path;
+    beside += ".tmp";
+    EXPECT_FALSE(std::filesystem::exists(beside));
+}
+
+// A shank, the ring a casting house is sent, exports closed in one shell,
+// its volume the Pappus volume less what the chords cut off; the binary
+// file is the size its count makes it and its header says units and
+// scale.
+TEST_F(Print, ShankExportsClosed) {
+    const core::RingSize size = core::RingSize::from_us(core::UsRingSize::from_number(7.0).value());
+    constexpr double kWidth = 3.0;
+    constexpr double kThickness = 1.8;
+    const core::ProfileOutline flat =
+        core::profile_outline(core::ProfileKind::Flat, Millimetres{kWidth}, Millimetres{kThickness})
+            .value();
+    const std::array shapes{made(make_shank(size, flat, flat))};
+    const auto path = file("shank.stl");
+    const auto report = export_print_stl(path, shapes, PrintOptions{});
+    ASSERT_TRUE(report.has_value()) << report.error().message;
+    EXPECT_EQ(report->solids, 1U);
+    EXPECT_DOUBLE_EQ(report->scale, 1.0);
+    const double radius = size.diameter().value() / 2.0;
+    const double pappus = 2.0 * kPi * (radius + (kThickness / 2.0)) * kWidth * kThickness;
+    // Chords within 5 µm of a circle of 8 to 10 mm lose well under 0.1 %.
+    EXPECT_LT(report->volume, pappus);
+    EXPECT_NEAR(report->volume, pappus, pappus * 1e-3);
+    EXPECT_NEAR(report->bounds.max.z, radius + kThickness, 1e-6);
+    EXPECT_NEAR(report->bounds.max.y - report->bounds.min.y, kWidth, 1e-6);
+
+    const std::vector<char> bytes = bytes_of(path);
+    ASSERT_GT(bytes.size(), kHeaderBytes + kCountBytes);
+    EXPECT_EQ(word_at(bytes, kHeaderBytes), report->triangles);
+    EXPECT_EQ(bytes.size(), kHeaderBytes + kCountBytes + (report->triangles * kTriangleBytes));
+    const std::string header{bytes.begin(), bytes.begin() + kHeaderBytes};
+    EXPECT_TRUE(header.starts_with("Lilivy print STL units=mm scale=1.000000")) << header;
+}
+
+// Every kind of solid the project makes meshes closed and manifold once
+// welded: curved faces, poles, apexes, seams, swept splines, facets and
+// booleans. Were one not, the mesher would be wrong, not the check.
+TEST_F(Print, EverySolidKindMeshesClosed) {
+    const core::RingSize size = core::RingSize::from_us(core::UsRingSize::from_number(6.0).value());
+    const auto outline = [](core::ProfileKind kind, double width, double thickness) {
+        return core::profile_outline(kind, Millimetres{width}, Millimetres{thickness}).value();
+    };
+    const core::Gem round = core::Gem::make(core::Cut::RoundBrilliant,
+                                            core::GemSize::diameter(Millimetres{1.5}).value(),
+                                            core::GemMaterial::Diamond, core::Frame::world())
+                                .value();
+    const std::vector<Shape> shapes{
+        made(make_sphere({.x = 0, .y = 0, .z = 0}, Millimetres{2.0})),
+        made(make_cylinder({.x = 10, .y = 0, .z = 0}, {.x = 0, .y = 0, .z = 1}, Millimetres{1.0},
+                           Millimetres{3.0})),
+        made(make_cone({.x = 20, .y = 0, .z = 0}, {.x = 0, .y = 0, .z = 1}, Millimetres{1.5},
+                       Millimetres{0.0}, Millimetres{2.0})),
+        made(make_torus({.x = 40, .y = 0, .z = 0}, {.x = 0, .y = 0, .z = 1}, Millimetres{5.0},
+                        Millimetres{1.0})),
+        made(transform(made(make_shank(size, outline(core::ProfileKind::ComfortFit, 2.5, 1.6),
+                                       outline(core::ProfileKind::ComfortFit, 5.0, 2.2))),
+                       core::Transform::translation({.x = 0, .y = 40, .z = 0}).value())),
+        made(transform(made(make_gem(round)),
+                       core::Transform::translation({.x = 60, .y = 0, .z = 0}).value())),
+        made(transform(made(make_cutter(round, core::CutterSpec::standard())),
+                       core::Transform::translation({.x = 70, .y = 0, .z = 0}).value())),
+    };
+    for (std::size_t index = 0; index < shapes.size(); ++index) {
+        const auto report = export_print_stl(file(std::format("{}.stl", index)),
+                                             std::span{&shapes[index], 1}, PrintOptions{});
+        EXPECT_TRUE(report.has_value()) << index << ": " << report.error().message;
+    }
+}
+
+// A solid turned inside out meshes wound inward; it is written wound
+// outward, enclosing its volume, and each triangle's normal points away
+// from the cube's centre.
+TEST_F(Print, InsideOutSolidIsWrittenOutward) {
+    const Shape reversed =
+        detail::ShapeAccess::wrap(detail::ShapeAccess::occt(cube(10.0)).Reversed());
+    const std::array shapes{reversed};
+    const auto path = file("reversed.stl");
+    const auto report = export_print_stl(path, shapes, PrintOptions{});
+    ASSERT_TRUE(report.has_value()) << report.error().message;
+    EXPECT_NEAR(report->volume, 1000.0, 1e-9);
+
+    const std::vector<char> bytes = bytes_of(path);
+    for (std::size_t triangle = 0; triangle < report->triangles; ++triangle) {
+        const std::size_t start = kHeaderBytes + kCountBytes + (triangle * kTriangleBytes);
+        const auto at = [&](std::size_t word) {
+            return static_cast<double>(
+                std::bit_cast<float>(word_at(bytes, start + (word * kFloatBytes))));
+        };
+        // The normal, then the first corner: from the centre (5, 5, 5) out
+        // to the corner's face, along the normal.
+        const double outward =
+            (at(0) * (at(3) - 5.0)) + (at(1) * (at(4) - 5.0)) + (at(2) * (at(5) - 5.0));
+        EXPECT_GT(outward, 0.0) << triangle;
+    }
+}
+
+// The overlap check sees an inside-out solid as the part it bounds, not as
+// all the space outside it: touching another, it is written; holding
+// another inside it, it is refused.
+TEST_F(Print, InsideOutSolidIsCheckedForOverlapAsThePart) {
+    const Shape reversed =
+        detail::ShapeAccess::wrap(detail::ShapeAccess::occt(cube(10.0)).Reversed());
+    const auto path = file("reversed.stl");
+    const std::array touching{reversed, cube(10.0, 10.0)};
+    const auto report = export_print_stl(path, touching, PrintOptions{});
+    ASSERT_TRUE(report.has_value()) << report.error().message;
+    EXPECT_NEAR(report->volume, 2000.0, 1e-9);
+
+    std::filesystem::remove(path);
+    const std::array nested{reversed, cube(2.0, 4.0)};
+    expect_refused(export_print_stl(path, nested, PrintOptions{}),
+                   GeometryErrorKind::InvalidArgument, "inputs 1 and 2 overlap", path);
+}
+
+// What is not solids is refused, naming it: an open shell cannot be
+// printed.
+TEST_F(Print, OpenShellIsRefused) {
+    const Shape shell = detail::ShapeAccess::wrap(BRepPrimAPI_MakeBox{1.0, 1.0, 1.0}.Shell());
+    const std::array shapes{cube(1.0, 5.0), shell};
+    const auto path = file("open.stl");
+    expect_refused(export_print_stl(path, shapes, PrintOptions{}),
+                   GeometryErrorKind::InvalidArgument, "input 2 is not a solid", path);
+}
+
+// Two cubes that overlap are refused; apart, or only touching face to
+// face, they are written as two shells. Solids that overlap within one
+// input are refused too.
+TEST_F(Print, OverlappingSolidsAreRefused) {
+    const auto path = file("cubes.stl");
+    const std::array overlapping{cube(10.0), cube(10.0, 5.0)};
+    expect_refused(export_print_stl(path, overlapping, PrintOptions{}),
+                   GeometryErrorKind::InvalidArgument,
+                   "inputs 1 and 2 overlap: union them, or leave one out", path);
+
+    TopoDS_Compound both;
+    const BRep_Builder builder;
+    builder.MakeCompound(both);
+    builder.Add(both, detail::ShapeAccess::occt(overlapping[0]));
+    builder.Add(both, detail::ShapeAccess::occt(overlapping[1]));
+    const std::array one{cube(1.0, 50.0), detail::ShapeAccess::wrap(both)};
+    expect_refused(export_print_stl(path, one, PrintOptions{}), GeometryErrorKind::InvalidArgument,
+                   "input 2 holds solids that overlap", path);
+
+    for (const double x : {20.0, 10.0}) {
+        const std::array apart{cube(10.0), cube(10.0, x)};
+        const auto report = export_print_stl(path, apart, PrintOptions{});
+        ASSERT_TRUE(report.has_value()) << x << ": " << report.error().message;
+        EXPECT_EQ(report->solids, 2U);
+        EXPECT_EQ(report->triangles, 24U);
+        EXPECT_NEAR(report->volume, 2000.0, 1e-9);
+    }
+}
+
+// A shrinkage of 2 % makes the file 1/0.98 of the design about the centre
+// of its box: what is read back from the file, as the header says.
+TEST_F(Print, ShrinkageScalesAboutTheCentre) {
+    const std::array shapes{cube(10.0)};
+    const auto path = file("cube.stl");
+    PrintOptions options;
+    options.shrinkage = 0.02;
+    const auto report = export_print_stl(path, shapes, options);
+    ASSERT_TRUE(report.has_value()) << report.error().message;
+    constexpr double kScale = 1.0 / 0.98;
+    EXPECT_DOUBLE_EQ(report->scale, kScale);
+    EXPECT_NEAR(report->volume, 1000.0 * kScale * kScale * kScale, 1e-9);
+
+    const std::vector<char> bytes = bytes_of(path);
+    const core::Aabb read = corners_box(bytes);
+    constexpr double kFloat = 1e-5;  // Single precision, at 10 mm.
+    for (const double low : {read.min.x, read.min.y, read.min.z}) {
+        EXPECT_NEAR(low, 5.0 - (5.0 * kScale), kFloat);
+    }
+    for (const double high : {read.max.x, read.max.y, read.max.z}) {
+        EXPECT_NEAR(high, 5.0 + (5.0 * kScale), kFloat);
+    }
+    EXPECT_NEAR(report->bounds.max.x - report->bounds.min.x, 10.0 * kScale, 1e-12);
+    const std::string header{bytes.begin(), bytes.begin() + kHeaderBytes};
+    EXPECT_TRUE(header.starts_with("Lilivy print STL units=mm scale=1.020408")) << header;
+}
+
+// An ASCII file says the same on its `solid` line, and reads back as the
+// solid written.
+TEST_F(Print, AsciiReadsBackAsTheSolid) {
+    const std::array shapes{cube(10.0, 3.0)};
+    const auto path = file("cube.stl");
+    PrintOptions options;
+    options.binary = false;
+    const auto report = export_print_stl(path, shapes, options);
+    ASSERT_TRUE(report.has_value()) << report.error().message;
+    const std::vector<char> bytes = bytes_of(path);
+    const std::string text{bytes.begin(), bytes.end()};
+    EXPECT_TRUE(text.starts_with("solid Lilivy print STL units=mm scale=1.000000\n")) << text;
+    const auto read = import_stl(path);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    EXPECT_TRUE(is_solids(*read));
+    EXPECT_NEAR(volume(*read).value_or(0.0), 1000.0, 1e-3);
+}
+
+// The shapes printed keep their own triangulation: the print mesh is made
+// on a copy, so the document's shapes are not meshed at 5 µm behind its
+// back.
+TEST_F(Print, ShapesAreLeftUnmeshed) {
+    const std::array shapes{made(make_sphere({.x = 0, .y = 0, .z = 0}, Millimetres{2.0}))};
+    ASSERT_TRUE(export_print_stl(file("sphere.stl"), shapes, PrintOptions{}).has_value());
+    for (TopExp_Explorer faces{detail::ShapeAccess::occt(shapes[0]), TopAbs_FACE}; faces.More();
+         faces.Next()) {
+        TopLoc_Location location;
+        EXPECT_TRUE(BRep_Tool::Triangulation(TopoDS::Face(faces.Current()), location).IsNull());
+    }
+}
+
+// Options out of range, and nothing to print, are refused before anything
+// is meshed; a file already there is left whole.
+TEST_F(Print, BadOptionsAreRefused) {
+    const std::array shapes{cube(1.0)};
+    const auto path = file("cube.stl");
+    PrintOptions fine_deflection;
+    fine_deflection.deflection = Millimetres{0.0005};
+    expect_refused(export_print_stl(path, shapes, fine_deflection),
+                   GeometryErrorKind::InvalidArgument, "deflection", path);
+    for (const double angle : {0.0, 91.0}) {
+        PrintOptions options;
+        options.angular_deflection = core::Degrees{angle};
+        expect_refused(export_print_stl(path, shapes, options), GeometryErrorKind::InvalidArgument,
+                       "angular deflection", path);
+    }
+    for (const double shrinkage : {-0.01, 0.25}) {
+        PrintOptions options;
+        options.shrinkage = shrinkage;
+        expect_refused(export_print_stl(path, shapes, options), GeometryErrorKind::InvalidArgument,
+                       "shrinkage", path);
+    }
+    expect_refused(export_print_stl(path, std::span<const Shape>{}, PrintOptions{}),
+                   GeometryErrorKind::InvalidArgument, "nothing to print", path);
+
+    {
+        std::ofstream there{path, std::ios::binary};
+        there << "kept";
+    }
+    const std::array overlapping{cube(10.0), cube(10.0, 5.0)};
+    ASSERT_FALSE(export_print_stl(path, overlapping, PrintOptions{}).has_value());
+    const std::vector<char> kept = bytes_of(path);
+    EXPECT_EQ(std::string(kept.begin(), kept.end()), "kept");
+}
+
+}  // namespace
+}  // namespace lilivy::geometry

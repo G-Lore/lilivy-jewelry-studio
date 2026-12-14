@@ -14,12 +14,19 @@
 
 namespace lilivy::geometry::detail {
 
-/// Meshes `shape` to within `deflection` and returns its triangles, with the
-/// guarantees `tessellate` documents. The kernel keeps the triangulation on
-/// the shape's faces, and the polygons of their edges on it with them.
+/// The kernel's own angular deflection, in radians: what `triangulate`
+/// takes when given none.
+inline constexpr double kKernelAngularDeflection = 0.5;
+
+/// Meshes `shape` to within `deflection`, and to `angular` radians between
+/// the normals at neighbouring nodes of a curved face, and returns its
+/// triangles, with the guarantees `tessellate` documents. The kernel keeps
+/// the triangulation on the shape's faces, and the polygons of their edges
+/// on it with them.
 ///
 /// It calls the kernel unguarded: run it inside `detail::guarded`.
-[[nodiscard]] std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
-                                                                   core::Millimetres deflection);
+[[nodiscard]] std::expected<core::Mesh, GeometryError> triangulate(
+    const TopoDS_Shape& shape, core::Millimetres deflection,
+    double angular = kKernelAngularDeflection);
 
 }  // namespace lilivy::geometry::detail
