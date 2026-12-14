@@ -82,3 +82,41 @@ date; option 4 is option 1 written out longer.
   `AllocateOptimal` rounds the size up, the line, the recover flag and this
   record's decision go, and this record becomes "Superseded".
 - MSVC's ASan has no UBSan, so nothing changes on Windows.
+
+## Amendment: `std::min<unsigned long>` (2026-12-14, #111)
+
+Meshing a spline face reaches the same allocator defect through a frame
+outside `include/opencascade/`. The mesher's `NCollection_CellFilter`
+moves an `NCollection_LocalArray` into a list node that the allocator has
+misaligned. The move reads the array's size through libstdc++'s
+`std::min<unsigned long>`, so the innermost frame is
+`bits/stl_algobase.h`, which the suppression above does not match. The
+cutters of track m3a's A9 avoided spline faces for this reason. A tapered
+ring shank (A10) cannot avoid them: it is a sweep whose profile changes
+size as it goes round.
+
+The owner chose, on 2026-12-14, a second line in `tests/ubsan.supp`:
+`alignment:std::min<unsigned long>`. It matches by function, and only that
+specialisation.
+
+The options weighed:
+
+1. This line.
+2. A vcpkg overlay port that patches `AllocateOptimal`. It fixes #25 at
+   the root, but it is a port of our own to keep, and CI would rebuild
+   OCCT.
+3. Not meshing spline faces under the sanitizers, as option 2 of the
+   decision above. It was rejected for the same reason.
+
+Consequences:
+
+- A misaligned `unsigned long` that our own code passes to `std::min` is
+  no longer reported. In the safe subset a misaligned reference comes only
+  from a broken allocator, and ASan still checks every access, but the
+  alignment check no longer covers that one function.
+- Every other check still runs in `std::min`, and so does the alignment
+  check in every other function of libstdc++.
+- The line goes when the first one goes: when vcpkg ships an OCCT whose
+  `AllocateOptimal` rounds the size up. #25, which the Consequences above
+  name as the trigger, was closed when the first line landed, so the
+  trigger for both lines is now #114.
