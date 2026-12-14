@@ -29,6 +29,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR021](adr021-native-document-format.md) | The native document format: one `.lilivy` file, a JSON manifest read through SAX, shapes in OpenCASCADE's binary B-rep | Accepted |
 | [ADR022](adr022-gems-are-b-rep-solids-with-metadata.md) | Gems are B-rep solids carrying their gem as a role, made only from it | Accepted |
 | [ADR023](adr023-valgrind-memcheck-runs-locally-only.md) | Valgrind memcheck runs in the local gate list, not in CI | Accepted |
+| [ADR024](adr024-long-geometry-runs-on-one-worker-on-isolated-shapes.md) | Long geometry runs on one worker, on isolated shapes; `geometry` gives an interrupt and a deep copy, and starts no thread | Accepted |
 
 ## When to write one
 

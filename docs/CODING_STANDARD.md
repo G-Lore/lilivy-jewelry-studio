@@ -73,8 +73,10 @@ Rules marked **[tool]** are enforced automatically in CI and block merges.
 ## 5. Concurrency
 
 1. Data shared between threads is either immutable or guarded by a mutex held
-   via `std::scoped_lock`. Long work (booleans, render) runs off the UI thread
-   and returns results through a message/queue, never shared mutable state.
+   via `std::scoped_lock`, or is an atomic holding a stop flag or a progress
+   value (`geometry::Interrupt`, ADR024). Long work (booleans, render) runs
+   off the UI thread and returns results through a message/queue, never shared
+   mutable state.
 
 ## 6. Verification required for every change
 

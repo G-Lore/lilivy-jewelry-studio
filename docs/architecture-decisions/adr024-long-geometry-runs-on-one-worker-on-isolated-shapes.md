@@ -1,0 +1,127 @@
+# ADR024: Long geometry runs on one worker, on isolated shapes
+
+- Status: Accepted
+- Date: 2026-12-14
+- Issue: #3
+
+## Context
+
+Every geometry operation runs on the UI thread today. A union of a shank
+and a head, a difference of a ring and its gems' cutters, and the overlap
+check of an export for printing take seconds on a real jewel, and pavé
+will multiply the solids in each. The window freezes for all of it, and
+nothing can stop it once it has started.
+
+Running that work on another thread meets #3. A `Shape` holds an
+OpenCASCADE shape, and copies of a `Shape`, a moved placement of a solid
+and the shapes an undo history keeps share faces, edges and vertices with
+each other. Tessellating stores triangles on the faces and polygons on
+the edges; a boolean reads every face, edge, surface and curve of its
+inputs. If the UI thread meshes a document's shape while a worker reads
+the same faces, the two race inside the kernel. A rule on one function
+("two threads must not tessellate shapes that share faces") cannot be
+kept by its callers: which shapes share faces is invisible from outside
+`geometry`.
+
+The work to move is the work that grows with the selection: `union`,
+`difference`, `intersection`, `cutter`, `cut gems`, `head`, `gems along`,
+`halo`, `pave` and File > Export for Printing. Primitives, curves,
+sweeps, one gem placed per click, fillets and chamfers, transforms and
+file open and save stay on the UI thread: they are short, or they read
+and write the document as they go.
+
+The options:
+
+1. **An executor inside `geometry`**, which starts its threads and hands
+   results back.
+2. **`QThread` or `QtConcurrent` in `ui`**, with a lock or a convention
+   around the shapes.
+3. **OpenCASCADE's own parallel mode** (`SetRunParallel(true)`, over TBB).
+4. **A lock per shape**, held by whoever meshes or builds on it.
+5. **One worker thread in `ui`, on deep copies**, with a cancellation and
+   progress token from `geometry`.
+
+## Decision
+
+We will run long geometry on one worker thread owned by `ui`, one job at
+a time, on shapes no other thread can reach (option 5).
+
+`geometry` stays free of threads and of Qt. It gives the worker what it
+needs and starts nothing:
+
+- **`Interrupt`** (`interrupt.hpp`), built from a `std::stop_token`. An
+  operation polls `stopped()` between its steps and, through a progress
+  indicator of the kernel's, from inside each `Build`; it reports its
+  progress with `report`, and `stage` splits an operation of several
+  kernel runs into stages, since each run counts from 0 again. Another
+  thread reads `fraction()`. Both sides share only the token and atomics:
+  no callback crosses threads.
+- **`GeometryErrorKind::Cancelled`**, the error of an operation that saw
+  a stop: the kernel's user-break alert, or a stop seen between steps.
+  A cancelled operation leaves its inputs as they were.
+- **`isolated(shape)`**, a deep copy (`BRepBuilderAPI_Copy` with its
+  geometry copied and no triangulation) sharing no face, edge, vertex,
+  surface or curve with its source.
+- **`Interrupt` overloads** of the three booleans and of
+  `export_print_stl`. The signatures without one call them with
+  `Interrupt::never()`, which never stops and records nothing.
+
+The isolation rule settles #3: **a shape handed to another thread is
+`isolated` first, on the thread that owns it, and a thread touches only
+shapes it owns** — the ones it was handed and the ones it made. No
+kernel shape, surface or curve is then reachable from two threads,
+whatever the UI thread does meanwhile.
+
+`ui` builds the rest (B3 of the `m3b-settings` track): one runner, owned
+by the document's controller, on a `std::jthread`. A job is given its
+inputs isolated, and the display meshes they need copied, on the UI
+thread; it returns a *landing*, a function the runner calls on the UI
+thread once the job's thread is done with everything it made, which
+pushes one undoable edit or shows an export's report. While a job runs
+the document is *busy*: every command that would change it is refused
+when it is given, not when its edit arrives; views, the camera, the
+selection and Properties stay live. Esc cancels the job.
+
+We rejected option 1 because `geometry` would start threads and would
+still need Qt, or an equivalent, to bring a result back to the UI thread;
+the layer's tests would need a running event loop.
+
+We rejected `QThread` and `QtConcurrent` (option 2) because
+`std::jthread` gives a `std::stop_token` for nothing and joins itself,
+and keeps cancellation testable in `geometry` without Qt. The lock or
+convention they would need is option 4's or option 5's anyway.
+
+We rejected OpenCASCADE's parallel mode (option 3): its threads would
+mesh and read the same shared faces among themselves, and it needs a TBB
+build of the kernel on every runner, a cold rebuild of the dependency
+cache. Every boolean keeps `SetRunParallel(false)`.
+
+We rejected a lock per shape (option 4) because the faces a lock would
+have to cover are shared across shapes the lock's owner cannot see: a
+copy, a moved placement and an undo step's shape hold one face between
+them, so a lock per `Shape` guards nothing, and a lock per face would
+reach into every kernel call. We rejected keeping the rule as a
+convention, as #3 found it, because nothing checks it.
+
+## Consequences
+
+- A job pays a deep copy of its inputs on the UI thread before it starts,
+  and its results have no triangulation: the display meshes them on the
+  UI thread when they land, as for any new shape.
+- No `TShape`, surface or curve is reachable from two threads. The
+  isolation test checks the copy shares none of them with its source,
+  down to the surfaces, the 3D curves and the curves on faces. It does
+  not prove the kernel keeps no static state two threads share:
+  OpenCASCADE is uninstrumented, so ThreadSanitizer cannot check it.
+- A stop reaches the kernel through its progress indicator: it is seen
+  at the kernel's next check, not at once. Work between kernel runs, such
+  as meshing a solid for printing, sees it only between steps.
+- CODING_STANDARD.md §5.1 is amended: besides data that is immutable or
+  guarded by a mutex, threads may share atomics holding a stop flag or a
+  progress value, which is all an `Interrupt` shares; `Interrupt::never()`,
+  a static, records nothing, so no thread writes it.
+- One job at a time: a second long command waits until the first lands,
+  or is cancelled.
+- The worker and the busy document are `ui`'s, described in
+  ARCHITECTURE.md once B3 lands; this record covers the whole design so
+  that the two halves are reviewed against one rule.

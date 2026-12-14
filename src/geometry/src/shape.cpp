@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/shape.hpp"
 
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 
@@ -34,6 +35,15 @@ std::expected<double, GeometryError> volume(const Shape& shape) noexcept {
         // The kernel signs the volume by orientation: a reversed solid,
         // inside out, measures negative. What it encloses is the same.
         return std::abs(properties.Mass());
+    });
+}
+
+std::expected<Shape, GeometryError> isolated(const Shape& shape) noexcept {
+    return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
+        // The geometry copied too, and no mesh: no surface or curve, and
+        // no triangle, is reachable from both.
+        BRepBuilderAPI_Copy copy{detail::ShapeAccess::occt(shape), true, false};
+        return detail::ShapeAccess::wrap(copy.Shape());
     });
 }
 
