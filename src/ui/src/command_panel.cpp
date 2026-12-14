@@ -283,6 +283,13 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                  optional_angle("angle")},
                 &CommandPanel::run_gem);
     add_command("cutter", {}, &CommandPanel::run_cutter);
+    add_command("ring rail", {text("scale"), text("size")}, &CommandPanel::run_ring_rail);
+    add_command("ring profile", {text("kind"), length("width"), length("thickness")},
+                &CommandPanel::run_ring_profile);
+    add_command("ring shank",
+                {text("scale"), text("size"), text("kind"), length("width"), length("thickness"),
+                 optional_length("top width"), optional_length("top thickness")},
+                &CommandPanel::run_ring_shank);
     add_command("move", {point("vector")}, &CommandPanel::run_move);
     add_command("rotate",
                 {angle("angle"), optional_point("axis point"), optional_point("axis direction")},

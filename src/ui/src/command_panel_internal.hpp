@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// Internal to the ui layer: what the command panel's two sources share.
-// `command_panel.cpp` holds the commands, `command_prompts.cpp` the waits
-// (for arguments, for edges, for points on surfaces) that answer them.
+// Internal to the ui layer: what the command panel's sources share.
+// `command_panel.cpp` holds the commands, `command_rings.cpp` the ring
+// commands, and `command_prompts.cpp` the waits (for arguments, for edges,
+// for points on surfaces) that answer them.
 
 #include <QString>
 #include <QStringView>
