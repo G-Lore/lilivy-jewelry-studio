@@ -57,7 +57,12 @@ from a `.lilivy` file.
   itself and is a cone; its slope, at the pavilion's angle across the
   width, set just low enough to hold every pavilion edge by the
   clearance, as if it ran on past the hole, so that the stone is always
-  inside its cutter), and — as they land — setting
+  inside its cutter), rings (`ring_size.hpp`: `RingSize`, a ring's inner circumference,
+  the measure ISO 8653 takes, made from and read as US, UK, ISO and
+  Japanese sizes, each scale's table cited; `ring_profile.hpp`: the six
+  shank profiles, each a closed outline of lines and arcs whose segments
+  are the same at every size, so that two sizes of one kind can be swept
+  from one to the other), and — as they land — setting
   rules. The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
   a GPU. The undo stack is a template
@@ -112,7 +117,14 @@ from a `.lilivy` file.
   it is the ruled cutter the sections describe, with no spline face to
   mesh;
   placed at the gem's frame, a plain solid with no link to its gem,
-  ADR013, which the existing `boolean_difference` subtracts), the
+  ADR013, which the existing `boolean_difference` subtracts), rings
+  (`ring.hpp`, the finger along world Y so that the Front view looks
+  through the ring: `make_ring_rail`, the circle of a size's inside,
+  starting at the bottom; `make_profile`, an outline as a wire in a
+  frame; `make_shank`, a profile revolved when the band is even, else a
+  one-rail sweep round the rail through the profile at the bottom, the
+  sides and the top, whose spline faces, meshed, trip UBSan's alignment
+  check in `std::min<unsigned long>`: ADR015's amendment), the
   exact point and normal of a shape near a point (`surface.hpp`:
   `surface_frame`, the nearest face point, the normal outward on a solid
   and toward the eye on an open surface, the face nearer the eye's side

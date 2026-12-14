@@ -180,6 +180,16 @@ Headings within a section, in this order, omitting any that are empty:
   type `difference` to cut the seats. A cutter is a plain solid: moving
   its gem later leaves it where it was. A selection with anything but
   gems in it is refused.
+- **Ring shanks.** On the new Rings tab, `ring shank us 7 comfort 3 1.8`
+  makes the band of a ring: its size in US (`us 7.25`), UK (`uk N1/2`),
+  ISO 8653 (`iso 54`, the inside circumference in mm) or Japanese
+  (`jp 14`) sizes, one of six profiles (`half-round`, `comfort`, `flat`,
+  `flat-comfort`, `knife-edge`, `court`), and its width and thickness in
+  mm. Give a top width and thickness as well (`... 3 1.8 5 2.2`) and the
+  band widens from the bottom to the top. The finger runs front to back,
+  so the Front view looks through the ring. `ring rail` and
+  `ring profile` give the circle inside a ring and a profile's curve, for
+  sweeps of your own.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
   to move them by that vector, `scale <factor>` to scale them about their
   centre, or `rotate <angle>` to turn them about their centre, in degrees
