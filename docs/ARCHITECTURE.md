@@ -83,7 +83,9 @@ from a `.lilivy` file.
 
 - **Holds:** every call into OpenCASCADE (and Manifold, openNURBS): shape
   construction, booleans, sweeps, fillets, tessellation, file import/export.
-  Today: `Shape`, its volume, the solid primitives (a box, and the curved
+  Today: `Shape`, its volume and its deep copy (`isolated`, sharing no
+  face, edge, vertex, surface or curve with its source: what a shape is
+  made into before another thread may touch it, ADR024), the solid primitives (a box, and the curved
   sphere, cylinder, cone and torus of `primitives.hpp`), the curves of
   `curves.hpp` (wires with no face: a line, a polyline, a circle, an arc, an
   interpolated curve, a rectangle), the sweeps of `sweep.hpp` (extrude,

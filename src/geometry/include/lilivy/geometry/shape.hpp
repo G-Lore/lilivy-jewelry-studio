@@ -19,9 +19,11 @@ struct ShapeAccess;
 ///
 /// Copies are cheap and share one kernel shape, whose geometry no operation
 /// here changes. Tessellation does store its triangles on the kernel's faces,
-/// and different shapes can share faces (a copy, a moved placement of the
-/// same solid), so two threads must not tessellate shapes that share faces
-/// at the same time.
+/// and its polygons on their edges, and different shapes can share faces (a
+/// copy, a moved placement of the same solid). So threads share no kernel
+/// shape (ADR024): a shape handed to another thread is `isolated` first, and
+/// a thread touches only shapes it owns, the ones it was handed and the ones
+/// it made.
 class Shape final {
 public:
     Shape(const Shape&) = default;
@@ -61,5 +63,12 @@ private:
 /// The volume enclosed by `shape`, in cubic millimetres: never negative,
 /// whichever way the shape is oriented.
 [[nodiscard]] std::expected<double, GeometryError> volume(const Shape& shape) noexcept;
+
+/// A deep copy of `shape`, sharing nothing with it: every face, edge and
+/// vertex is new, and so is every surface and curve under them, and it
+/// holds no triangulation. What a shape is made into before it is handed
+/// to another thread, on the thread that owns it: the two can then be read,
+/// meshed and built on at the same time.
+[[nodiscard]] std::expected<Shape, GeometryError> isolated(const Shape& shape) noexcept;
 
 }  // namespace lilivy::geometry
