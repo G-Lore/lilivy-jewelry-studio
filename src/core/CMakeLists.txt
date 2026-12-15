@@ -19,6 +19,7 @@ add_library(lilivy_core STATIC
     src/ring_profile.cpp
     src/ring_size.cpp
     src/role.cpp
+    src/setting.cpp
     src/snap.cpp
     src/transform.cpp
     src/wireframe.cpp)

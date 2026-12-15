@@ -66,6 +66,7 @@ add_executable(lilivy_core_tests
     core/pick_test.cpp
     core/ring_profile_test.cpp
     core/ring_size_test.cpp
+    core/setting_test.cpp
     core/snap_test.cpp
     core/transform_test.cpp
     core/undo_stack_test.cpp
