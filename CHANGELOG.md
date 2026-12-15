@@ -191,8 +191,21 @@ Headings within a section, in this order, omitting any that are empty:
   are, and no cutter is left behind. A gem picked first, or anything but
   gems after the metal, is refused by name; if no gem touches the metal,
   nothing is cut and the command is refused.
+- **Prong heads.** Select gems and type `head` (or press Head on the new
+  Settings tab): each gem gets a prong head, its prongs standing round the
+  girdle and touching it, a gallery rail below joining them, all one solid
+  named for its gem (`Head — Round 6.50 mm Diamond`) on a Settings layer
+  it makes if the document has none, in one undo step. A stone takes 4
+  prongs under 6 mm wide and 6 from 6 mm if round or oval, 6 if a pear,
+  marquise or heart (one on each point), 4 if a cushion or a step cut (one
+  on each corner), of a 0.6 to 1.0 mm wire by its width; `head 6 0.8`
+  asks for six prongs of 0.8 mm wire instead, their tips and feet
+  following the wire. The head is plain until
+  united with a metal shank or given an alloy with `metal`, and keeps no
+  link to its gem. The numbers and their sources are in
+  [docs/settings.md](docs/settings.md).
 - **Long operations run in the background.** `union`, `difference`,
-  `intersection`, `cutter` and `cut gems` now compute while the window
+  `intersection`, `cutter`, `cut gems` and `head` now compute while the window
   stays live: the status bar shows what runs, a progress bar and a Cancel
   button, and Esc cancels it too, adding nothing. Meanwhile the views, the camera,
   the selection and Properties still work, but nothing that would change

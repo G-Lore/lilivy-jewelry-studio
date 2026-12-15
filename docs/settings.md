@@ -10,7 +10,7 @@ The code is `src/core/include/lilivy/core/setting.hpp` (the numbers and
 where each part goes) and `src/geometry/include/lilivy/geometry/setting.hpp`
 (the solids).
 
-## Prong heads
+## Prong heads (`head`)
 
 A head is made as it is cast: prongs straight, reaching above the stone,
 and a gallery rail below the girdle holding them together. The setter cuts

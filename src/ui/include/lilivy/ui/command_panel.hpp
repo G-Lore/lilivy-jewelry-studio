@@ -136,6 +136,20 @@ namespace lilivy::ui {
 /// cannot be made. A cutter keeps no link to its gem (ADR013): `difference`
 /// then cuts the seats, the metal its target and the cutters its tools.
 ///
+/// `head [<prongs>] [<wire>]` adds, for each selected gem, a prong head
+/// (`geometry::make_head`): the gem's standard prongs
+/// (`core::ProngSpec::standard`), their count and wire diameter as typed
+/// if given (the tips and the feet following the wire), and the standard
+/// gallery for them (`core::standard_gallery`).
+/// Each is a plain solid named "Head — <the gem's name>", on the Settings
+/// layer (`kSettingsLayer`), made in the same step if the document has
+/// none, all of them one undo step, with no link to its gem (ADR025): a
+/// union with the shank makes it metal. It refuses a selection that holds
+/// anything but gems, naming the first such object, a count or a wire
+/// outside `core::ProngSpec`'s ranges, and a count below what a selected
+/// gem's cut takes (`core::least_prongs`, naming it), before anything is
+/// made; it adds nothing if any head cannot be made.
+///
 /// The ring commands make rings as a jeweller draws them, the finger along
 /// world Y through the origin (`geometry/ring.hpp`). A size is a scale and
 /// a value, two words (`us 7`, `uk N1/2`, `iso 54`, `jp 14`;
@@ -159,7 +173,8 @@ namespace lilivy::ui {
 /// refuse a selection that holds a gem, naming it, before they compute
 /// anything: a gem keeps the shape of its cut and is never metal (ADR022).
 ///
-/// `union`, `difference`, `intersection` and `cutter` run as jobs, on the
+/// `union`, `difference`, `intersection`, `cutter`, `cut gems` and `head`
+/// run as jobs, on the
 /// document's worker (`DocumentController::jobs`, ADR024): their checks
 /// run first, here, then the job starts on isolated copies of the inputs
 /// and the log says so; the edit is pushed, as one undo step, when the
@@ -386,6 +401,7 @@ private:
     void run_gem(const core::ParsedCommand& command);
     void run_cutter(const core::ParsedCommand& command);
     void run_cut_gems(const core::ParsedCommand& command);
+    void run_head(const core::ParsedCommand& command);
     void run_ring_rail(const core::ParsedCommand& command);
     void run_ring_profile(const core::ParsedCommand& command);
     void run_ring_shank(const core::ParsedCommand& command);

@@ -28,4 +28,11 @@ inline constexpr core::Rgb kGemsLayerColour{.red = 226, .green = 232, .blue = 23
 inline constexpr std::string_view kCuttersLayer = "Cutters";
 inline constexpr core::Rgb kCuttersLayerColour{.red = 200, .green = 92, .blue = 80};
 
+/// The layer every new setting goes on (a head, ADR025), made by the
+/// command that makes the first when the document has none, and its
+/// colour: a cool grey, white metal not yet given an alloy, apart from the
+/// Default layer's gold, the stones' near-white and the cutters' red.
+inline constexpr std::string_view kSettingsLayer = "Settings";
+inline constexpr core::Rgb kSettingsLayerColour{.red = 150, .green = 160, .blue = 172};
+
 }  // namespace lilivy::ui

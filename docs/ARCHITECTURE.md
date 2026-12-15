@@ -360,7 +360,7 @@ from a `.lilivy` file.
 - **Long geometry on the worker (ADR024):** `GeometryJobs`
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
   time on a `std::jthread`; `union`, `difference`, `intersection`,
-  `cutter` and `cut gems` are jobs. A command checks its selection on the UI thread, then
+  `cutter`, `cut gems` and `head` are jobs. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result
@@ -390,6 +390,12 @@ from a `.lilivy` file.
   removes the metal alone and adds the result as it, so the gems stay
   and no cutter is kept. It is not `replace_selection_job`, which would
   remove every object selected, gems too (ADR022).
+- **Settings (ADR025):** a setting command reads the selected gems'
+  values on the UI thread, checks every number there, and makes the
+  settings on the worker, plain solids on the Settings layer
+  (`kSettingsLayer`, `layer_colours.hpp`), made in the same undo step
+  when missing, as the Gems and Cutters layers are. Its buttons are on
+  the Settings tab of the ribbon, after Rings. `head` is the first.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
