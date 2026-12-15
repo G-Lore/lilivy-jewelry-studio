@@ -152,7 +152,15 @@ from a `.lilivy` file.
   exact point and normal of a shape near a point (`surface.hpp`:
   `surface_frame`, the nearest face point, the normal outward on a solid
   and toward the eye on an open surface, the face nearer the eye's side
-  on an edge), and
+  on an edge), prong heads (`setting.hpp`: `make_prong`, one solid of
+  revolution so that no ball is fused onto a cylinder of its own radius;
+  `make_rail`, a torus round a round stone's gallery line, else a circle
+  piped round a periodic B-spline fitted through 24 points of it or more,
+  as many as hug the line within half the rail's radius, fewer
+  than the line has where that is enough, so that booleans on its one
+  surface stay affordable;
+  `make_head`, the prongs and the rail fused, stoppable; a plain solid
+  with no link to its gem, ADR025), and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them, and the shape's snap candidates (its

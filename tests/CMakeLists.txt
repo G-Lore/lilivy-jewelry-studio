@@ -98,6 +98,7 @@ add_executable(lilivy_geometry_tests
     geometry/primitives_test.cpp
     geometry/print_test.cpp
     geometry/ring_test.cpp
+    geometry/setting_test.cpp
     geometry/surface_test.cpp
     geometry/sweep_test.cpp
     geometry/tessellate_test.cpp

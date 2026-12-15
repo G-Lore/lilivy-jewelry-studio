@@ -91,4 +91,20 @@ feet at least 1.5 mm below the girdle.
 
 The rail's centre runs along the girdle's outline moved out by the prong
 wire's radius, its corners rounded to that radius, so that it passes
-through every prong.
+through every prong. A round stone's rail is a torus; any other's is a
+tube about a smooth curve fitted through points spaced evenly along
+that line, 24 of them, or twice as many each time until every point of
+the line is within half the rail's radius of them. Fewer points make a
+surface the kernel's booleans finish sooner: a 6 mm pear's rail takes
+48 of its line's 107 points, and its head test ran in 14 s in the debug
+build, against 25 s through 96 at a quarter of the radius. But 24 alone
+cut inside a narrow baguette's tight corners and missed a corner
+prong. Being thinner than the prongs and below the girdle,
+it stays clear of the stone. Every cut's head at 1.5 and 6 mm, and
+eight long or narrow stones (a 15 × 3 and a 10 × 2 mm baguette, a
+16 × 8 mm emerald and oval cabochon, a 17.5 × 5 mm oval, a 16 × 4 mm
+cushion, a 15 × 6 mm marquise and a 14.4 × 8 mm pear), was made as one
+solid and checked against its stone when the head was written, and
+none shared volume with it (the 1.5 mm cushion has no solid to check,
+#127); the tests keep a 1.5 mm round, a 6 mm pear and a 6 mm baguette,
+which Valgrind can afford.
