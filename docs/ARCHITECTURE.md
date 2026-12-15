@@ -66,8 +66,13 @@ from a `.lilivy` file.
   Japanese sizes, each scale's table cited; `ring_profile.hpp`: the six
   shank profiles, each a closed outline of lines and arcs whose segments
   are the same at every size, so that two sizes of one kind can be swept
-  from one to the other), and — as they land — setting
-  rules. The camera is
+  from one to the other), and settings (`setting.hpp`, ADR025: a prong
+  head's numbers, `ProngSpec`, valid by construction, its standard from
+  the stone's cut and width, cited in [settings.md](settings.md); where
+  each prong goes, a wire's radius off the girdle's outline (a cabochon's
+  a chord's bulge more), evenly about a round stone, else one on each
+  point and corner and the rest by length; the gallery's line, the outline moved out through the prongs,
+  its corners rounded), halos and pavé to land with their rules. The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
   a GPU. The undo stack is a template
   over its records: the records of a document hold shapes, so they live in
