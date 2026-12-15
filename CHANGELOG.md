@@ -205,8 +205,23 @@ Headings within a section, in this order, omitting any that are empty:
   united with a metal shank or given an alloy with `metal`, and keeps no
   link to its gem. The numbers and their sources are in
   [docs/settings.md](docs/settings.md).
+- **Gems along a curve.** Select the object to set stones on, then a
+  curve lying on it or near it, and type `gems along round 1.5 0.2` (or
+  press Gems Along on the Gems tab): a row of 1.5 mm round diamonds is
+  set along the curve, 0.2 mm apart at their girdles, each on the
+  object's surface nearest the curve with its table facing out and its
+  length along the curve, in one undo step. An open curve takes as many
+  as fit from its start; a closed one the most that fit, the gaps evened
+  out round it. A material and a depth may follow, as for `gem`
+  (`gems along round 2 0.3 ruby 0.1`). The log says how many were set
+  and how near the nearest two neighbours' girdles come. On a surface that is not a
+  solid, the whole row faces the side the curve is on. Where setting the
+  stones on a curved surface or sinking them would bring them nearer
+  than the gap, the row is spaced wider (round a closed curve, a stone
+  fewer) so that neighbours keep it. Stones that are not neighbours, on
+  a curve that doubles back on itself, are not checked.
 - **Long operations run in the background.** `union`, `difference`,
-  `intersection`, `cutter`, `cut gems` and `head` now compute while the window
+  `intersection`, `cutter`, `cut gems`, `head` and `gems along` now compute while the window
   stays live: the status bar shows what runs, a progress bar and a Cancel
   button, and Esc cancels it too, adding nothing. Meanwhile the views, the camera,
   the selection and Properties still work, but nothing that would change

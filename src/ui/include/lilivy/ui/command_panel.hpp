@@ -24,9 +24,11 @@
 #include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
+#include "lilivy/core/spacing.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/wireframe.hpp"
+#include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/fillet.hpp"
@@ -149,6 +151,31 @@ namespace lilivy::ui {
 /// outside `core::ProngSpec`'s ranges, and a count below what a selected
 /// gem's cut takes (`core::least_prongs`, naming it), before anything is
 /// made; it adds nothing if any head cannot be made.
+///
+/// `gems along <cut> <size> <gap> [<material>] [<depth>]` sets a row of
+/// gems along a curve on an object, picked in that order: the object
+/// first, then the curve. The cut, size and material are taken as `gem`
+/// takes them; the gap, 0 or more, is between neighbouring girdles. One
+/// job samples the curve (`geometry::sample_curve`), spaces the stones'
+/// centres along it, their lengths along it (`core::space_along`: from
+/// the start of an open curve, as many as fit; round a closed one, the
+/// most that fit, the gaps evened out), and sets a gem at each on the
+/// object's surface nearest it (`geometry::surface_frame`): its table
+/// along the surface's outward normal there, or, on a surface that is no
+/// solid's, the normal on the side the whole curve lies on; its girdle
+/// `depth` below the surface (0 if none); its length along the curve.
+/// Set on the surface and sunk, stones can come nearer than they were
+/// spaced on the curve: the row is then spaced wider (round a loop, a
+/// stone fewer at least) until neighbouring girdles keep the gap
+/// (`core::girdle_gap`, within 5 µm). Stones that are no neighbours, on a
+/// curve that doubles back, are not checked. The gems go on the Gems
+/// layer, made in the same step if the document has none, named as `gem`
+/// names them, all of them one undo step; the log gives how many, and how
+/// near the nearest two neighbours' girdles come. Refused before the job
+/// starts: an object picked first that is a curve or a gem, a second that
+/// is not a curve, a negative gap; refused by the job, adding nothing: a
+/// curve too short for one stone, a place where no gem can sit, or a gap
+/// the row cannot keep.
 ///
 /// The ring commands make rings as a jeweller draws them, the finger along
 /// world Y through the origin (`geometry/ring.hpp`). A size is a scale and
@@ -339,6 +366,28 @@ private:
         core::GemMaterial material;
     };
 
+    /// What `gems along` was asked for, all of it read on the UI thread:
+    /// the stones and their gap and depth, the layer they go on (and
+    /// whether to make it), their name, and the names of the object and
+    /// the curve for the log.
+    struct AlongOrder {
+        GemChoice choice;
+        core::Millimetres gap;
+        core::Millimetres depth;
+        core::LayerId layer;
+        bool add_layer;
+        std::string name;
+        std::string target_name;
+        std::string curve_name;
+    };
+
+    /// What a `gems along` job lands: the edit adding the row, and the
+    /// line the log gives.
+    struct AlongRow {
+        geometry::Edit edit;
+        QString done;
+    };
+
     /// A command a click ran: the prompt before that click, and whether
     /// the command changed the document (with one edit, to undo).
     struct RunByClick {
@@ -402,6 +451,30 @@ private:
     void run_cutter(const core::ParsedCommand& command);
     void run_cut_gems(const core::ParsedCommand& command);
     void run_head(const core::ParsedCommand& command);
+    void run_gems_along(const core::ParsedCommand& command);
+    /// The row `order` asks for, made on the worker from `inputs`, the
+    /// object and the curve, isolated: the curve sampled, the gems spaced
+    /// and set (`spaced_row`), then each meshed and added, the nearest
+    /// girdles measured for the log.
+    [[nodiscard]] static std::expected<AlongRow, geometry::GeometryError> gems_along(
+        std::span<const JobInput> inputs, const geometry::Interrupt& interrupt,
+        const AlongOrder& order);
+    /// The gems of `order` along `curve`, set on `surface`, their girdles
+    /// no nearer than the gap (within `kGapSlack`): spaced on the curve
+    /// (`core::space_along`) and set (`row_along`), then spaced wider by
+    /// what the nearest neighbours fell short (round a loop, at least to a
+    /// stone fewer), up to `kSpacingTries` times.
+    /// Refused if none fits, or if the gap cannot be kept.
+    [[nodiscard]] static std::expected<std::vector<core::Gem>, geometry::GeometryError> spaced_row(
+        const geometry::SampledCurve& curve, const geometry::Shape& surface,
+        const AlongOrder& order, const geometry::Interrupt& interrupt);
+    /// The gems of `order` at `stations`, each on `surface` nearest its
+    /// station (`geometry::surface_frame`), its length along the curve: on
+    /// the outward normal if `solid`, else on the normals all turned to
+    /// the side the curve lies on, whose points' middle is `middle`.
+    [[nodiscard]] static std::expected<std::vector<core::Gem>, geometry::GeometryError> row_along(
+        const geometry::Shape& surface, bool solid, std::span<const core::Station> stations,
+        const core::Point3& middle, const AlongOrder& order, const geometry::Interrupt& interrupt);
     void run_ring_rail(const core::ParsedCommand& command);
     void run_ring_profile(const core::ParsedCommand& command);
     void run_ring_shank(const core::ParsedCommand& command);
@@ -421,9 +494,12 @@ private:
                                                                  std::size_t width_column,
                                                                  core::Millimetres thickness,
                                                                  std::size_t thickness_column);
-    /// The cut, size and material `command` names, checked as a gem of
-    /// them can be made; or, logged under the word at fault, why not.
-    [[nodiscard]] std::optional<GemChoice> gem_choice(const core::ParsedCommand& command);
+    /// The cut, size and material `command` names, the cut and the size its
+    /// first two words and the material, if given, the word at
+    /// `material_at`, checked as a gem of them can be made; or, logged
+    /// under the word at fault, why not.
+    [[nodiscard]] std::optional<GemChoice> gem_choice(const core::ParsedCommand& command,
+                                                      std::size_t material_at = 2);
     /// Places one gem of `command` at `at`: what the `gem` command's wait
     /// for points on surfaces does with each.
     bool place_gem(const core::ParsedCommand& command, const geometry::SurfacePoint& at);
