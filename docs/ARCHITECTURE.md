@@ -72,7 +72,11 @@ from a `.lilivy` file.
   each prong goes, a wire's radius off the girdle's outline (a cabochon's
   a chord's bulge more), evenly about a round stone, else one on each
   point and corner and the rest by length; the gallery's line, the outline moved out through the prongs,
-  its corners rounded), halos and pavé to land with their rules. The camera is
+  its corners rounded), stones in a row (`spacing.hpp`: `space_along`,
+  centres a stone and a gap apart as chords on a polyline, as many as fit
+  from an open one's start, or the most that fit round a closed one with
+  the gaps evened out; `girdle_gap`, how near two placed gems' girdles
+  come), halos and pavé to land with their rules. The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
   a GPU. The undo stack is a template
   over its records: the records of a document hold shapes, so they live in

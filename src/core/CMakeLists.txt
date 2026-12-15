@@ -21,6 +21,7 @@ add_library(lilivy_core STATIC
     src/role.cpp
     src/setting.cpp
     src/snap.cpp
+    src/spacing.cpp
     src/transform.cpp
     src/wireframe.cpp)
 add_library(lilivy::core ALIAS lilivy_core)
