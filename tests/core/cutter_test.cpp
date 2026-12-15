@@ -188,6 +188,92 @@ bool sections_hold(const std::vector<CutterSection>& sections, const Point3& poi
     return false;
 }
 
+Point3 minus(const Point3& lhs, const Point3& rhs) {
+    return {.x = lhs.x - rhs.x, .y = lhs.y - rhs.y, .z = lhs.z - rhs.z};
+}
+
+double dot(const Point3& lhs, const Point3& rhs) {
+    return (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
+}
+
+/// How far `point` is from the triangle `a`, `b`, `c`: from its nearest
+/// point, inside, on an edge or a corner (Ericson, Real-Time Collision
+/// Detection, 5.1.5).
+double triangle_distance(const Point3& point, const Point3& a, const Point3& b, const Point3& c) {
+    const Point3 ab = minus(b, a);
+    const Point3 ac = minus(c, a);
+    const Point3 ap = minus(point, a);
+    const auto from = [&point](const Point3& origin, const Point3& along, double share) {
+        return std::hypot(point.x - (origin.x + (share * along.x)),
+                          point.y - (origin.y + (share * along.y)),
+                          point.z - (origin.z + (share * along.z)));
+    };
+    const double d1 = dot(ab, ap);
+    const double d2 = dot(ac, ap);
+    if (d1 <= 0.0 && d2 <= 0.0) {
+        return from(a, ab, 0.0);
+    }
+    const Point3 bp = minus(point, b);
+    const double d3 = dot(ab, bp);
+    const double d4 = dot(ac, bp);
+    if (d3 >= 0.0 && d4 <= d3) {
+        return from(b, ab, 0.0);
+    }
+    const double vc = (d1 * d4) - (d3 * d2);
+    if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
+        return from(a, ab, d1 / (d1 - d3));
+    }
+    const Point3 cp = minus(point, c);
+    const double d5 = dot(ab, cp);
+    const double d6 = dot(ac, cp);
+    if (d6 >= 0.0 && d5 <= d6) {
+        return from(c, ab, 0.0);
+    }
+    const double vb = (d5 * d2) - (d1 * d6);
+    if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
+        return from(a, ac, d2 / (d2 - d6));
+    }
+    const double va = (d3 * d6) - (d5 * d4);
+    if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0) {
+        return from(b, minus(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    const double denominator = 1.0 / (va + vb + vc);
+    const double v = vb * denominator;
+    const double w = vc * denominator;
+    return std::hypot(point.x - (a.x + (ab.x * v) + (ac.x * w)),
+                      point.y - (a.y + (ab.y * v) + (ac.y * w)),
+                      point.z - (a.z + (ab.z * v) + (ac.z * w)));
+}
+
+/// The nearest any point of `gem`'s pavilion, its edges sampled, comes to
+/// the sloping wall of its cutter's `sections`: the flat faces between the
+/// section where the wall starts to slope and the one where it has
+/// narrowed into the hole, each cut into two triangles.
+double nearest_slope_gap(const Gem& gem, const std::vector<CutterSection>& sections) {
+    const CutterSection& upper = sections.at(sections.size() - 3);
+    const CutterSection& lower = sections.at(sections.size() - 2);
+    const double girdle_bottom = sections.at(1).z;
+    const std::size_t count = upper.outline.points.size();
+    const auto at = [](const CutterSection& section, std::size_t index) {
+        const Point2& point = section.outline.points.at(index);
+        return Point3{.x = point.x, .y = point.y, .z = section.z};
+    };
+    double nearest = std::numeric_limits<double>::infinity();
+    for (const Point3& point : edge_points(gem)) {
+        if (point.z > girdle_bottom + kTolerance) {
+            continue;
+        }
+        for (std::size_t index = 0; index < count; ++index) {
+            const std::size_t next = (index + 1) % count;
+            nearest = std::min(
+                {nearest,
+                 triangle_distance(point, at(upper, index), at(upper, next), at(lower, next)),
+                 triangle_distance(point, at(upper, index), at(lower, next), at(lower, index))});
+        }
+    }
+    return nearest;
+}
+
 /// Whether `gem`'s cutter made to `spec` holds every point that bounds it.
 void expect_cutter_holds(const Gem& gem, const CutterSpec& spec) {
     const std::vector<Point3> points = edge_points(gem);
@@ -424,6 +510,27 @@ TEST(Cutter, HoldsEveryCutWhateverTheSpec) {
     for (const CutterSpec& spec : {CutterSpec::standard(), tightest(), loosest()}) {
         for (const CutFacts& each : kCuts) {
             expect_cutter_holds(stone(each.cut), spec);
+        }
+    }
+}
+
+// Square to the sloping wall, every cut made from sections clears its
+// pavilion by the pavilion clearance at least, wherever it comes nearest:
+// a heart's cleft too, whose faces slope steeper than across the width
+// (#110: 0.970 mm of 1 mm there).
+TEST(CutterSections, ClearThePavilionByItsClearanceSquareToTheWall) {
+    for (const double clearance : {0.05, 1.0}) {
+        CutterValues values = CutterSpec::standard().values();
+        values.girdle_clearance = Millimetres{clearance};
+        values.pavilion_clearance = Millimetres{clearance};
+        const CutterSpec spec = CutterSpec::make(values).value();
+        for (const Cut cut : {Cut::Heart, Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion,
+                              Cut::Emerald, Cut::Asscher, Cut::Baguette, Cut::Princess}) {
+            const Gem gem = stone(cut);
+            const auto sections = cutter_sections(gem, spec);
+            ASSERT_TRUE(sections.has_value());
+            EXPECT_GE(nearest_slope_gap(gem, *sections), clearance - 1e-6)
+                << facts(cut).key << " clearance " << clearance;
         }
     }
 }

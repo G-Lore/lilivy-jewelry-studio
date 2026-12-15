@@ -57,7 +57,8 @@ from a `.lilivy` file.
   point for point, so that a ruled solid through them never crosses
   itself and is a cone; its slope, at the pavilion's angle across the
   width, set just low enough to hold every pavilion edge by the
-  clearance, as if it ran on past the hole, so that the stone is always
+  clearance, square to the nearest face of the slope, as if it ran on
+  past the hole, so that the stone is always
   inside its cutter), rings (`ring_size.hpp`: `RingSize`, a ring's inner circumference,
   the measure ISO 8653 takes, made from and read as US, UK, ISO and
   Japanese sizes, each scale's table cited; `ring_profile.hpp`: the six
