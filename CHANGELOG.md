@@ -190,7 +190,8 @@ Headings within a section, in this order, omitting any that are empty:
   The metal keeps its name, layer and alloy; the gems stay where they
   are, and no cutter is left behind. A gem picked first, or anything but
   gems after the metal, is refused by name; if no gem touches the metal,
-  nothing is cut and the command is refused.
+  nothing is cut and the command is refused. Typed `cut` is now this
+  command's first word: type at least `cutt` for `cutter`.
 - **Prong heads.** Select gems and type `head` (or press Head on the new
   Settings tab): each gem gets a prong head, its prongs standing round the
   girdle and touching it, a gallery rail below joining them, all one solid

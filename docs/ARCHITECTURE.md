@@ -389,7 +389,10 @@ from a `.lilivy` file.
   each and takes them all from the metal in one difference, and its edit
   removes the metal alone and adds the result as it, so the gems stay
   and no cutter is kept. It is not `replace_selection_job`, which would
-  remove every object selected, gems too (ADR022).
+  remove every object selected, gems too (ADR022). Typed, `cut` is that
+  command's first word in full, which wins over a prefix
+  (`CommandRegistry`), so it no longer reaches `cutter`: that needs
+  `cutt` at least.
 - **Settings (ADR025):** a setting command reads the selected gems'
   values on the UI thread, checks every number there, and makes the
   settings on the worker, plain solids on the Settings layer
