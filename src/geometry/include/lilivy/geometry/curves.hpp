@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <expected>
 #include <span>
+#include <vector>
 
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
@@ -57,5 +59,30 @@ namespace lilivy::geometry {
 /// be at least that long and at most `kModelingExtent`.
 [[nodiscard]] std::expected<Shape, GeometryError> make_rectangle(
     const core::Point3& corner, const core::Point3& opposite) noexcept;
+
+/// The most points `sample_curve` gives: a step that would need more is
+/// refused.
+inline constexpr std::size_t kSampleCap = 1'000'000;
+
+/// A curve as points along it, in its own order, and whether it closes.
+/// A closed curve's first point is not repeated at the end.
+struct SampledCurve {
+    std::vector<core::Point3> points;
+    bool closed;
+};
+
+/// Whether `shape` is a curve: a wire, or an edge on its own (a wire of
+/// one edge). What `sample_curve` takes; false if the kernel cannot tell.
+[[nodiscard]] bool is_curve(const Shape& shape) noexcept;
+
+/// Points along `curve` evenly spaced by length, no further apart than
+/// `step` along it: from its start to its end, both included, or round a
+/// closed curve once from its start. Each lies on the curve, in model
+/// space. `InvalidArgument` for a shape that is not a curve (`is_curve`),
+/// a step that is not finite, shorter than `kModelingTolerance` or longer
+/// than `kModelingExtent`, and one that would need more than `kSampleCap`
+/// points; `KernelFailure` if the kernel cannot measure the curve.
+[[nodiscard]] std::expected<SampledCurve, GeometryError> sample_curve(
+    const Shape& curve, core::Millimetres step) noexcept;
 
 }  // namespace lilivy::geometry

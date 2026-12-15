@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/curves.hpp"
 
+#include <BRepAdaptor_CompCurve.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRep_Tool.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <GCPnts_UniformAbscissa.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_Interpolate.hxx>
 #include <NCollection_HArray1.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
+#include <TopoDS_Shape.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Circ.hxx>
@@ -18,8 +25,10 @@
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "errors.hpp"
 #include "guarded.hpp"
@@ -35,6 +44,19 @@
 namespace lilivy::geometry {
 
 namespace {
+
+/// `shape` as the wire it is, or the wire of its one edge; none if it is
+/// neither.
+std::optional<TopoDS_Wire> as_wire(const TopoDS_Shape& shape) {
+    switch (shape.ShapeType()) {
+        case TopAbs_WIRE:
+            return TopoDS::Wire(shape);
+        case TopAbs_EDGE:
+            return BRepBuilderAPI_MakeWire{TopoDS::Edge(shape)}.Wire();
+        default:
+            return std::nullopt;
+    }
+}
 
 /// `edge` as a wire of its own: every curve is a wire.
 Shape wire_of(const TopoDS_Edge& edge) {
@@ -216,6 +238,55 @@ std::expected<Shape, GeometryError> make_rectangle(const core::Point3& corner,
             gp_Pnt{corner.x, corner.y, corner.z}, gp_Pnt{opposite.x, corner.y, corner.z},
             gp_Pnt{opposite.x, opposite.y, corner.z}, gp_Pnt{corner.x, opposite.y, corner.z}, true};
         return detail::ShapeAccess::wrap(polygon.Wire());
+    });
+}
+
+bool is_curve(const Shape& shape) noexcept {
+    return detail::guarded([&]() -> std::expected<bool, GeometryError> {
+               return as_wire(detail::ShapeAccess::occt(shape)).has_value();
+           })
+        .value_or(false);
+}
+
+std::expected<SampledCurve, GeometryError> sample_curve(const Shape& curve,
+                                                        core::Millimetres step) noexcept {
+    return detail::guarded([&]() -> std::expected<SampledCurve, GeometryError> {
+        if (auto checked = detail::check_length("the step", step); !checked) {
+            return std::unexpected{std::move(checked).error()};
+        }
+        const std::optional<TopoDS_Wire> wire = as_wire(detail::ShapeAccess::occt(curve));
+        if (!wire) {
+            return detail::fail(GeometryErrorKind::InvalidArgument, "the shape must be a curve");
+        }
+        const BRepAdaptor_CompCurve adaptor{*wire};
+        const double length = GCPnts_AbscissaPoint::Length(adaptor);
+        if (!std::isfinite(length) || length <= 0.0) {
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                "the curve's length could not be measured");
+        }
+        const double spans = std::ceil(length / step.value());
+        if (!(spans < static_cast<double>(kSampleCap))) {
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                std::format("a step of {} mm along a curve {} mm long needs more than {} points",
+                            step.value(), length, kSampleCap));
+        }
+        // Both ends: one point more than the spans between them.
+        const auto count = static_cast<int>(spans) + 1;
+        const GCPnts_UniformAbscissa uniform{adaptor, count};
+        if (!uniform.IsDone() || uniform.NbPoints() != count) {
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                "the curve could not be divided evenly");
+        }
+        SampledCurve sampled{.points = {}, .closed = BRep_Tool::IsClosed(*wire)};
+        // A closed curve ends where it starts: that point once.
+        const int last = sampled.closed ? count - 1 : count;
+        sampled.points.reserve(static_cast<std::size_t>(last));
+        for (int index = 1; index <= last; ++index) {
+            const gp_Pnt point = adaptor.Value(uniform.Parameter(index));
+            sampled.points.push_back({.x = point.X(), .y = point.Y(), .z = point.Z()});
+        }
+        return sampled;
     });
 }
 
