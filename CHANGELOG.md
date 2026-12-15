@@ -143,8 +143,11 @@ Headings within a section, in this order, omitting any that are empty:
   `metal none` makes them plain again. The Properties panel shows the alloy
   and what the selected metal solids weigh cast, in grams (the model's
   volume times the alloy's density, with nothing added for sprues). A
-  boolean's result takes the metal of the first object picked, and moving,
-  filleting or saving keeps it. Files saved now are format version 2;
+  `difference` keeps its target's metal; a `union` or an `intersection`
+  keeps the metal whichever object was picked first, and takes the name
+  and layer of the metal one, so a part united into a shank is still the
+  shank. Uniting two alloys is refused, naming both. Moving, filleting or
+  saving keeps the metal. Files saved now are format version 2;
   older files still open, their objects plain.
 - **Gems.** `gem <cut> <size> [material] [depth] [angle]` sets round
   brilliants (`gem round 6.5`), the oval, pear, marquise, cushion and
