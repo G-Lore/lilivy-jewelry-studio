@@ -171,7 +171,7 @@ private Q_SLOTS:
                 QVERIFY2(normal.toImage() != disabled.toImage(), qPrintable(file));
             }
         }
-        QCOMPARE(buttons, 41);
+        QCOMPARE(buttons, 42);
         QVERIFY(icon_name("sweep one") == "sweep-one");
         QCOMPARE(action_name("sweep one"), u"cmd_sweep_one"_s);
     }

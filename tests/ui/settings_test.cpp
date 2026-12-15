@@ -11,13 +11,23 @@
 #include <QTest>
 
 #include <array>
+#include <cmath>
 #include <span>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "lilivy/core/alloy.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/role.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -69,6 +79,49 @@ struct Bench {
     void on_layer(const QString& name) const {
         type(u"layer new "_s + name);
         type(u"layer current "_s + name);
+    }
+
+    /// The object `id`, which the model holds.
+    [[nodiscard]] const geometry::Object& object(geometry::ObjectId id) const {
+        const auto found = document.document().model().object(id);
+        if (!found) {
+            qFatal("The model has no such object");
+        }
+        return found->get();
+    }
+
+    [[nodiscard]] double volume(geometry::ObjectId id) const {
+        return geometry::volume(object(id).shape).value_or(-1.0);
+    }
+
+    /// A 20 x 20 x 2 mm sterling silver plate from the origin, on a layer
+    /// "Shank", made current.
+    [[nodiscard]] geometry::ObjectId plate() {
+        on_layer(u"Shank"_s);
+        type(u"box 20 20 2"_s);
+        const geometry::ObjectId made = last_added();
+        select(std::array{made});
+        type(u"metal sterling-925"_s);
+        select({});
+        return made;
+    }
+
+    /// A round brilliant diamond of `size` mm set at `at`, table up, on the
+    /// current layer: the cheapest gem to cut a seat for (a turned cutter).
+    geometry::ObjectId round_gem(const core::Point3& at, double size = 2.0) {
+        const auto gem = core::Gem::make(core::Cut::RoundBrilliant,
+                                         core::GemSize::diameter(core::Millimetres{size}).value(),
+                                         core::GemMaterial::Diamond,
+                                         core::Frame::make(at, {.x = 0.0, .y = 0.0, .z = 1.0},
+                                                           {.x = 1.0, .y = 0.0, .z = 0.0})
+                                             .value())
+                             .value();
+        auto added = geometry::Edit::add_gem(
+            "Round Diamond", document.document().layers().current(), gem, core::Millimetres{0.05});
+        if (!added || !document.push(*std::move(added))) {
+            qFatal("A round gem was refused");
+        }
+        return last_added();
     }
 };
 
@@ -141,6 +194,102 @@ private Q_SLOTS:
                      "one alloy first"_s);
             QCOMPARE(bench.objects().size(), 3U);
         }
+    }
+
+    // #112: `cut gems` takes the seats of two gems out of the plate picked
+    // first, in one job and one undo step. The plate keeps its name, layer
+    // and metal and loses volume; the gems stay, unchanged, and no cutter
+    // is left. One undo gives the plate back whole.
+    void cut_gems_seats_the_gems_in_one_step() {
+        Bench bench;
+        const geometry::ObjectId plate = bench.plate();
+        const core::LayerId shank = bench.object(plate).layer;
+        const double whole = bench.volume(plate);
+        QVERIFY(std::abs(whole - 800.0) < 1e-6);
+        const geometry::ObjectId first = bench.round_gem({.x = 5.0, .y = 5.0, .z = 2.0});
+        const geometry::ObjectId second = bench.round_gem({.x = 15.0, .y = 15.0, .z = 2.0});
+        const core::ObjectRole first_role = bench.object(first).role;
+        const core::ObjectRole second_role = bench.object(second).role;
+
+        bench.select(std::array{plate, first, second});
+        bench.type(u"cut gems"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(), u"Cut 2 seats"_s);
+        QCOMPARE(bench.objects().size(), 3U);
+        QVERIFY(bench.object(first).role == first_role);
+        QVERIFY(bench.object(second).role == second_role);
+        QCOMPARE(bench.object(first).revision, 0U);
+        QCOMPARE(bench.object(second).revision, 0U);
+        const geometry::Object& cut = bench.objects().back();
+        QVERIFY(cut.id != plate);
+        QCOMPARE(cut.name, "Box");
+        QVERIFY(cut.layer == shank);
+        QVERIFY(cut.role == kSilver);
+        QVERIFY(!cut.mesh.triangles.empty());
+        const double seated = bench.volume(cut.id);
+        QVERIFY2(seated > 0.0 && seated < whole - 1.0, qPrintable(QString::number(seated)));
+
+        bench.type(u"undo"_s);
+        QCOMPARE(bench.objects().size(), 3U);
+        QVERIFY(std::abs(bench.volume(plate) - whole) < 1e-6);
+        QVERIFY(bench.object(first).role == first_role);
+    }
+
+    // Gems that do not touch the metal cut no seat: the job ends refused,
+    // naming the metal, and leaves the plate as it was, with no step to
+    // undo.
+    void cut_gems_refuses_gems_that_miss_the_metal() {
+        Bench bench;
+        const geometry::ObjectId plate = bench.plate();
+        const geometry::ObjectId above = bench.round_gem({.x = 5.0, .y = 5.0, .z = 12.0});
+        bench.select(std::array{plate, above});
+        bench.type(u"cut gems"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(), u"No gem touches 'Box': no seat was cut"_s);
+        QCOMPARE(bench.objects().size(), 2U);
+        QCOMPARE(bench.object(plate).revision, 0U);
+    }
+
+    // `cut gems` wants the metal first and only gems after it: a gem picked
+    // first, anything else after the target, or too little selected is
+    // refused, naming the object, and nothing starts.
+    void cut_gems_refuses_what_it_cannot_seat() {
+        Bench bench;
+        const geometry::ObjectId plate = bench.plate();
+        const geometry::ObjectId gem = bench.round_gem({.x = 5.0, .y = 5.0, .z = 2.0});
+        bench.type(u"sphere 15,15 1"_s);
+        const geometry::ObjectId sphere = bench.last_added();
+        bench.type(u"line 0,0 5,5"_s);
+        const geometry::ObjectId line = bench.last_added();
+        const std::size_t count = bench.objects().size();
+
+        struct Attempt {
+            std::vector<geometry::ObjectId> picks;
+            QString refused;
+        };
+        const std::array attempts{
+            Attempt{.picks = {gem, plate},
+                    .refused = u"'Round Diamond' is a gem: select the metal to cut "
+                               "first, then the gems"_s},
+            Attempt{.picks = {plate, gem, sphere},
+                    .refused = u"'Sphere' is not a gem: select the metal first, then only gems"_s},
+            Attempt{.picks = {line, gem},
+                    .refused = u"'Line' is not a solid: select the metal to cut first, then the "
+                               "gems"_s},
+            Attempt{.picks = {plate},
+                    .refused = u"Select the metal, then the gems to seat in it: 1 object is "
+                               "selected"_s},
+            Attempt{.picks = {},
+                    .refused = u"Select the metal, then the gems to seat in it: 0 objects are "
+                               "selected"_s}};
+        for (const Attempt& attempt : attempts) {
+            bench.select(attempt.picks);
+            bench.type(u"cut gems"_s);
+            QVERIFY(!bench.document.busy());
+            QCOMPARE(bench.last_logged(), attempt.refused);
+            QCOMPARE(bench.objects().size(), count);
+        }
+        QCOMPARE(bench.object(plate).revision, 0U);
     }
 };
 

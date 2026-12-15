@@ -195,6 +195,10 @@ constexpr core::Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
 /// No upper bound on how many objects a command takes.
 constexpr std::size_t kAny = std::numeric_limits<std::size_t>::max();
 
+/// The share of the metal's volume `cut gems` must take for a seat to count
+/// as cut: less is a rounding of the kernel's, not a seat.
+constexpr double kUncutShare = 1e-9;
+
 /// The significant digits a cut's ratio is told in: 1.33 for an oval
 /// cabochon's 4/3, 1.05 for an asscher's.
 constexpr int kRatioDigits = 3;
@@ -295,6 +299,7 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                  optional_angle("angle")},
                 &CommandPanel::run_gem);
     add_command("cutter", {}, &CommandPanel::run_cutter);
+    add_command("cut gems", {}, &CommandPanel::run_cut_gems);
     add_command("ring rail", {text("scale"), text("size")}, &CommandPanel::run_ring_rail);
     add_command("ring profile", {text("kind"), length("width"), length("thickness")},
                 &CommandPanel::run_ring_profile);
@@ -1230,6 +1235,110 @@ const geometry::Object& CommandPanel::selected_object(geometry::ObjectId id) con
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
     return object->get();
+}
+
+void CommandPanel::run_cut_gems(const ParsedCommand& /*command*/) {
+    if (!selection_counts(2, kAny, tr("Select the metal, then the gems to seat in it"))) {
+        return;
+    }
+    const auto ids = document_->selection().ids();
+    seat_job(ids.front(), ids.subspan(1));
+}
+
+void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry::ObjectId> gems) {
+    const geometry::Object& metal = selected_object(target);
+    if (std::holds_alternative<core::Gem>(metal.role)) {
+        report(tr("'%1' is a gem: select the metal to cut first, then the gems")
+                   .arg(QString::fromStdString(metal.name)));
+        return;
+    }
+    if (!geometry::is_solids(metal.shape)) {
+        report(tr("'%1' is not a solid: select the metal to cut first, then the gems")
+                   .arg(QString::fromStdString(metal.name)));
+        return;
+    }
+    const std::optional<core::BodyRole> role = core::body_role(metal.role);
+    if (!role || gems.empty()) {
+        qFatal("A seat is cut in a gem, or for no gems");
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    // A gem is a value: the job takes copies, and of the document only the
+    // target, isolated.
+    struct Stone {
+        core::Gem gem;
+        std::string name;
+    };
+    std::vector<Stone> stones;
+    stones.reserve(gems.size());
+    for (const geometry::ObjectId id : gems) {
+        const geometry::Object& stone = selected_object(id);
+        const auto* gem = std::get_if<core::Gem>(&stone.role);
+        if (gem == nullptr) {
+            report(tr("'%1' is not a gem: select the metal first, then only gems")
+                       .arg(QString::fromStdString(stone.name)));
+            return;
+        }
+        stones.push_back({.gem = *gem, .name = stone.name});
+    }
+    const QString done =
+        stones.size() == 1 ? tr("Cut 1 seat") : tr("Cut %1 seats").arg(stones.size());
+    run_edit_job(
+        tr("Cut Gems"), std::array{target},
+        [stones = std::move(stones), target, name = metal.name, layer = metal.layer, role = *role](
+            std::span<const JobInput> inputs,
+            const geometry::Interrupt& interrupt) -> std::expected<Edit, geometry::GeometryError> {
+            // A stage per cutter, and one for the difference.
+            const std::size_t stages = stones.size() + 1;
+            std::vector<geometry::Shape> cutters;
+            cutters.reserve(stones.size());
+            for (std::size_t index = 0; index < stones.size(); ++index) {
+                if (interrupt.stopped()) {
+                    return std::unexpected(
+                        geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                                .message = "cutting the seats was cancelled"});
+                }
+                interrupt.stage(index, stages);
+                const Stone& stone = stones[index];
+                auto cutter = geometry::make_cutter(stone.gem, core::CutterSpec::standard());
+                if (!cutter) {
+                    return std::unexpected(geometry::GeometryError{
+                        .kind = cutter.error().kind,
+                        .message = tr("No cutter for '%1': %2")
+                                       .arg(QString::fromStdString(stone.name),
+                                            QString::fromStdString(cutter.error().message))
+                                       .toStdString()});
+                }
+                cutters.push_back(*std::move(cutter));
+            }
+            interrupt.stage(stones.size(), stages);
+            const geometry::Shape& uncut = inputs[0].shape;
+            auto cut = geometry::boolean_difference(uncut, cutters, interrupt);
+            if (!cut) {
+                return std::unexpected(cut.error());
+            }
+            // A cutter that misses the metal takes nothing from it: if none
+            // takes anything, there is no seat to cut, and no step to undo.
+            const auto whole = geometry::volume(uncut);
+            const auto seated = geometry::volume(*cut);
+            if (whole && seated && *whole - *seated <= kUncutShare * *whole) {
+                return std::unexpected(
+                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::InvalidArgument,
+                                            .message = tr("No gem touches '%1': no seat was cut")
+                                                           .arg(QString::fromStdString(name))
+                                                           .toStdString()});
+            }
+            auto addition = Edit::add_object(name, layer, *cut, kDisplayDeflection, role);
+            if (!addition) {
+                return std::unexpected(addition.error());
+            }
+            // The target is consumed (ADR013); the gems stay where they are,
+            // and the cutters were never added. One group, one undo step.
+            std::vector<Edit> parts;
+            parts.push_back(Edit::remove_object(target));
+            parts.push_back(*std::move(addition));
+            return Edit::group(std::move(parts));
+        },
+        done);
 }
 
 bool CommandPanel::refuses_a_gem() {

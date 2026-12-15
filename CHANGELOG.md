@@ -180,13 +180,21 @@ Headings within a section, in this order, omitting any that are empty:
   cutters, named for their gems (`Cutter — Round 6.50 mm Diamond`), go
   on a Cutters layer that it makes if the document has none, all in one
   undo step. Then select the metal and the cutters, in that order, and
-  type `difference` to cut the seats. A cutter is a plain solid: moving
+  type `difference` to cut the seats; or, with no cutters, select the
+  metal and the gems and use Cut Gems. A cutter is a plain solid: moving
   its gem later leaves it where it was. A selection with anything but
   gems in it is refused.
+- **Cut Gems.** Select the metal, then the gems to seat in it, and type
+  `cut gems` (or press Cut Gems on the Gems tab): each gem's cutter is
+  made and taken out of the metal in one step, which one Undo takes back.
+  The metal keeps its name, layer and alloy; the gems stay where they
+  are, and no cutter is left behind. A gem picked first, or anything but
+  gems after the metal, is refused by name; if no gem touches the metal,
+  nothing is cut and the command is refused.
 - **Long operations run in the background.** `union`, `difference`,
-  `intersection` and `cutter` now compute while the window stays live:
-  the status bar shows what runs, a progress bar and a Cancel button, and
-  Esc cancels it too, adding nothing. Meanwhile the views, the camera,
+  `intersection`, `cutter` and `cut gems` now compute while the window
+  stays live: the status bar shows what runs, a progress bar and a Cancel
+  button, and Esc cancels it too, adding nothing. Meanwhile the views, the camera,
   the selection and Properties still work, but nothing that would change
   the design does: a command that would is refused with "Busy: … — Esc
   cancels", Undo and Redo are off, the gumball is hidden, and New, Open
