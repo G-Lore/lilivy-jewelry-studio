@@ -478,5 +478,25 @@ TEST(BodyRole, EveryRoleButAGemIsABodyRole) {
     EXPECT_FALSE(body_role(round_diamond(6.5)).has_value());
 }
 
+// A union keeps the metal whatever the order of its inputs, and refuses two
+// alloys, naming the first metal's and the first that differs.
+TEST(UnitedRole, KeepsTheOneAlloyAndRefusesTwo) {
+    const BodyRole plain = Plain{};
+    const BodyRole silver = Metal{.alloy = Alloy::Sterling925};
+    const BodyRole platinum = Metal{.alloy = Alloy::Platinum950};
+    const auto united = [](const std::vector<BodyRole>& roles) { return united_role(roles); };
+    EXPECT_EQ(united({}), BodyRole{Plain{}});
+    EXPECT_EQ(united({plain}), plain);
+    EXPECT_EQ(united({silver}), silver);
+    EXPECT_EQ(united({plain, plain}), plain);
+    EXPECT_EQ(united({plain, silver}), silver);
+    EXPECT_EQ(united({silver, plain}), silver);
+    EXPECT_EQ(united({silver, plain, silver}), silver);
+    const auto mixed = united({plain, silver, plain, platinum, silver});
+    ASSERT_FALSE(mixed.has_value());
+    EXPECT_EQ(mixed.error(),
+              (MixedAlloys{.first = Alloy::Sterling925, .second = Alloy::Platinum950}));
+}
+
 }  // namespace
 }  // namespace lilivy::core

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <expected>
 #include <optional>
+#include <span>
 #include <variant>
 
 #include "lilivy/core/alloy.hpp"
@@ -35,5 +37,21 @@ using BodyRole = std::variant<Plain, Metal>;
 
 /// `role` as a body role, or none for a gem, which no modelling makes.
 [[nodiscard]] std::optional<BodyRole> body_role(const ObjectRole& role) noexcept;
+
+/// Why bodies could not be made one: two of them are metal of different
+/// alloys, `first` the first metal's and `second` the first that differs.
+struct MixedAlloys {
+    Alloy first;
+    Alloy second;
+
+    friend constexpr bool operator==(const MixedAlloys&, const MixedAlloys&) noexcept = default;
+};
+
+/// The role of one body made of `roles`, as a union or an intersection
+/// makes one whatever the order: metal if any is metal and every metal one
+/// is of the same alloy, plain if none is metal (or there are none), and
+/// refused when two metal ones are of different alloys.
+[[nodiscard]] std::expected<BodyRole, MixedAlloys> united_role(
+    std::span<const BodyRole> roles) noexcept;
 
 }  // namespace lilivy::core
