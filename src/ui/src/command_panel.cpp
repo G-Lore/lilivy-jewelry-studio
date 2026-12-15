@@ -11,6 +11,7 @@
 #include <QLocale>
 #include <QObject>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -60,14 +61,17 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/fillet.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/sweep.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/alloy_title.hpp"
+#include "lilivy/ui/command_catalogue.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/gem_titles.hpp"
+#include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/osnap.hpp"
@@ -219,6 +223,14 @@ QString gem_refusal(const geometry::Object& gem) {
         .arg(QString::fromStdString(gem.name));
 }
 
+/// The shapes of a job's inputs, in their order: owned by the job.
+std::vector<geometry::Shape> shapes_of(std::span<const JobInput> inputs) {
+    std::vector<geometry::Shape> shapes;
+    shapes.reserve(inputs.size());
+    std::ranges::transform(inputs, std::back_inserter(shapes), &JobInput::shape);
+    return shapes;
+}
+
 /// The longest start that every one of `names` shares.
 std::string common_start(const std::vector<std::string>& names) {
     std::string start = names.front();
@@ -338,6 +350,8 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
             cancel_prompt(tr("Cancelled: the selection changed"));
         }
     });
+    // A job that ends without landing says why: cancelled, or refused.
+    connect(&document_->jobs(), &GeometryJobs::failed, this, &CommandPanel::report);
     connect(viewports_, &ViewportGrid::hovered, this, &CommandPanel::hover);
     connect(viewports_, &ViewportGrid::hover_left, viewports_, &ViewportGrid::clear_marker);
     connect(viewports_, &ViewportGrid::hover_left, this, [this] {
@@ -363,10 +377,11 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
             event->ignore();
             return true;
         }
-        // Esc cancels a command that waits, and with something typed clears
-        // the line; else it goes on to Edit > Select None.
+        // Esc cancels a command that waits; else, with something typed, it
+        // clears the line, and with nothing typed it cancels a job that
+        // runs; else it goes on to the window's Esc, Select None.
         if (key->keyCombination() == QKeyCombination(Qt::Key_Escape) &&
-            (prompt_ || !input_->text().isEmpty())) {
+            (prompt_ || !input_->text().isEmpty() || document_->busy())) {
             event->accept();
             return true;
         }
@@ -397,25 +412,13 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
         case Qt::Key_Tab:
             return complete();
         case Qt::Key_Escape:
-            if (prompt_) {
+            if (!prompt_ && !input_->text().isEmpty()) {
                 input_->clear();
                 draft_.clear();
                 recalled_ = history_.size();
-                // What a wait for points on surfaces placed stays placed.
-                if (surface_prompt() != nullptr) {
-                    finish_surface_prompt();
-                } else {
-                    cancel_prompt(tr("Cancelled"));
-                }
                 return true;
             }
-            if (input_->text().isEmpty()) {
-                return false;
-            }
-            input_->clear();
-            draft_.clear();
-            recalled_ = history_.size();
-            return true;
+            return escape();
         default:
             return false;
     }
@@ -493,6 +496,27 @@ void CommandPanel::run(const QString& line) {
         cancel_prompt(tr("Cancelled"));
     }
     submit(QString(line).replace(u'\t', u' '), false);
+}
+
+bool CommandPanel::escape() {
+    if (prompt_) {
+        input_->clear();
+        draft_.clear();
+        recalled_ = history_.size();
+        // What a wait for points on surfaces placed stays placed.
+        if (surface_prompt() != nullptr) {
+            finish_surface_prompt();
+        } else {
+            cancel_prompt(tr("Cancelled"));
+        }
+        return true;
+    }
+    if (document_->busy()) {
+        // The job says so when it ends (`GeometryJobs::failed`).
+        document_->jobs().cancel();
+        return true;
+    }
+    return false;
 }
 
 std::vector<QString> CommandPanel::command_names() const {
@@ -813,43 +837,43 @@ void CommandPanel::run_loft(const ParsedCommand& /*command*/) {
 }
 
 void CommandPanel::run_union(const ParsedCommand& /*command*/) {
-    if (refuses_a_gem()) {
+    if (refuses_a_gem() || !selection_counts(2, kAny, tr("Select two solids or more to unite"))) {
         return;
     }
-    const auto solids = selected_shapes(2, kAny, tr("Select two solids or more to unite"));
-    if (!solids) {
-        return;
-    }
-    replace_selection(geometry::boolean_union(*solids),
-                      tr("United %1 objects").arg(solids->size()));
+    replace_selection_job(
+        tr("Union"),
+        [](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
+            return geometry::boolean_union(shapes_of(inputs), interrupt);
+        },
+        tr("United %1 objects").arg(document_->selection().ids().size()));
 }
 
 void CommandPanel::run_difference(const ParsedCommand& /*command*/) {
-    if (refuses_a_gem()) {
+    if (refuses_a_gem() ||
+        !selection_counts(2, kAny, tr("Select the target, then one tool or more, in that order"))) {
         return;
     }
-    const auto picked =
-        selected_shapes(2, kAny, tr("Select the target, then one tool or more, in that order"));
-    if (!picked) {
-        return;
-    }
-    const auto tools = std::span{*picked}.subspan(1);
-    replace_selection(
-        geometry::boolean_difference(picked->front(), tools),
-        tr("Took %1 from the target")
-            .arg(tools.size() == 1 ? tr("1 tool") : tr("%1 tools").arg(tools.size())));
+    const std::size_t tools = document_->selection().ids().size() - 1;
+    replace_selection_job(
+        tr("Difference"),
+        [](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
+            const std::vector<geometry::Shape> shapes = shapes_of(inputs);
+            return geometry::boolean_difference(shapes.front(), std::span{shapes}.subspan(1),
+                                                interrupt);
+        },
+        tr("Took %1 from the target").arg(tools == 1 ? tr("1 tool") : tr("%1 tools").arg(tools)));
 }
 
 void CommandPanel::run_intersection(const ParsedCommand& /*command*/) {
-    if (refuses_a_gem()) {
+    if (refuses_a_gem() || !selection_counts(2, 2, tr("Select the two solids to intersect"))) {
         return;
     }
-    const auto solids = selected_shapes(2, 2, tr("Select the two solids to intersect"));
-    if (!solids) {
-        return;
-    }
-    replace_selection(geometry::boolean_intersection(solids->at(0), solids->at(1)),
-                      tr("Intersected 2 solids"));
+    replace_selection_job(
+        tr("Intersection"),
+        [](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
+            return geometry::boolean_intersection(inputs[0].shape, inputs[1].shape, interrupt);
+        },
+        tr("Intersected 2 solids"));
 }
 
 void CommandPanel::run_fillet(const ParsedCommand& command) {
@@ -1054,37 +1078,66 @@ void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
     }
 
     // On the Cutters layer, made in the same step if the document has none:
-    // the id the table will give it is known before the group is applied.
+    // the id the table will give it is known before the group is applied,
+    // and nothing changes the table while the job runs (busy).
     const core::LayerTable& layers = document_->document().layers();
     const std::optional<core::LayerId> existing = layers.id_of(kCuttersLayer);
     const core::LayerId layer = existing.value_or(layers.next_id());
-    std::vector<Edit> parts;
-    if (!existing) {
-        parts.push_back(Edit::add_layer(std::string{kCuttersLayer}, kCuttersLayerColour));
-    }
+    // A gem is a value: the job takes copies, and no shape of the document.
+    struct Stone {
+        core::Gem gem;
+        std::string name;
+    };
+    std::vector<Stone> stones;
+    stones.reserve(ids.size());
     for (const geometry::ObjectId id : ids) {
         const geometry::Object& stone = selected_object(id);
         const auto* gem = std::get_if<core::Gem>(&stone.role);
         if (gem == nullptr) {
             return;  // Refused above, before any cutter was made.
         }
-        const auto cutter = geometry::make_cutter(*gem, core::CutterSpec::standard());
-        if (!cutter) {
-            report(tr("No cutter for '%1': %2")
-                       .arg(QString::fromStdString(stone.name),
-                            QString::fromStdString(cutter.error().message)));
-            return;
-        }
-        auto added = Edit::add_object("Cutter — " + stone.name, layer, *cutter, kDisplayDeflection);
-        if (!added) {
-            report(QString::fromStdString(added.error().message));
-            return;
-        }
-        parts.push_back(*std::move(added));
+        stones.push_back({.gem = *gem, .name = stone.name});
     }
-    // One edit, one undo step, the layer with them.
-    push(Edit::group(std::move(parts)),
-         ids.size() == 1 ? tr("Added 1 cutter") : tr("Added %1 cutters").arg(ids.size()));
+    const QString done =
+        ids.size() == 1 ? tr("Added 1 cutter") : tr("Added %1 cutters").arg(ids.size());
+    run_edit_job(
+        tr("Cutters"), {},
+        [stones = std::move(stones), layer, add_layer = !existing](
+            std::span<const JobInput> /*inputs*/,
+            const geometry::Interrupt& interrupt) -> std::expected<Edit, geometry::GeometryError> {
+            std::vector<Edit> parts;
+            if (add_layer) {
+                parts.push_back(Edit::add_layer(std::string{kCuttersLayer}, kCuttersLayerColour));
+            }
+            for (std::size_t index = 0; index < stones.size(); ++index) {
+                if (interrupt.stopped()) {
+                    return std::unexpected(
+                        geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                                .message = "the cutters were cancelled"});
+                }
+                interrupt.stage(index, stones.size());
+                const Stone& stone = stones[index];
+                const auto cutter = geometry::make_cutter(stone.gem, core::CutterSpec::standard());
+                if (!cutter) {
+                    return std::unexpected(geometry::GeometryError{
+                        .kind = cutter.error().kind,
+                        .message = tr("No cutter for '%1': %2")
+                                       .arg(QString::fromStdString(stone.name),
+                                            QString::fromStdString(cutter.error().message))
+                                       .toStdString()});
+                }
+                auto added =
+                    Edit::add_object("Cutter — " + stone.name, layer, *cutter, kDisplayDeflection);
+                if (!added) {
+                    return std::unexpected(added.error());
+                }
+                parts.push_back(*std::move(added));
+                interrupt.report(1.0);
+            }
+            // One edit, one undo step, the layer with them.
+            return Edit::group(std::move(parts));
+        },
+        done);
 }
 
 void CommandPanel::run_move(const ParsedCommand& command) {
@@ -1179,15 +1232,23 @@ bool CommandPanel::refuses_a_gem() {
     return true;
 }
 
+bool CommandPanel::selection_counts(std::size_t least, std::size_t most, const QString& wanted) {
+    const std::size_t count = document_->selection().ids().size();
+    if (count < least || count > most) {
+        report(count == 1 ? tr("%1: 1 object is selected").arg(wanted)
+                          : tr("%1: %2 objects are selected").arg(wanted).arg(count));
+        return false;
+    }
+    return true;
+}
+
 std::optional<std::vector<geometry::Shape>> CommandPanel::selected_shapes(std::size_t least,
                                                                           std::size_t most,
                                                                           const QString& wanted) {
-    const auto ids = document_->selection().ids();
-    if (ids.size() < least || ids.size() > most) {
-        report(ids.size() == 1 ? tr("%1: 1 object is selected").arg(wanted)
-                               : tr("%1: %2 objects are selected").arg(wanted).arg(ids.size()));
+    if (!selection_counts(least, most, wanted)) {
         return std::nullopt;
     }
+    const auto ids = document_->selection().ids();
     std::vector<geometry::Shape> shapes;
     shapes.reserve(ids.size());
     std::ranges::transform(ids, std::back_inserter(shapes),
@@ -1195,14 +1256,61 @@ std::optional<std::vector<geometry::Shape>> CommandPanel::selected_shapes(std::s
     return shapes;
 }
 
-void CommandPanel::replace_selection(
-    const std::expected<geometry::Shape, geometry::GeometryError>& shape, const QString& done) {
-    const auto ids = document_->selection().ids();
-    if (ids.empty()) {
+void CommandPanel::run_job(QString title, std::span<const geometry::ObjectId> inputs, Job job) {
+    // Copied here, on the UI thread, so that the job shares no kernel
+    // object with the document (ADR024).
+    std::vector<JobInput> copies;
+    copies.reserve(inputs.size());
+    for (const geometry::ObjectId id : inputs) {
+        const auto object = document_->document().model().object(id);
+        if (!object) {
+            report(tr("That object no longer exists."));
+            return;
+        }
+        auto shape = geometry::isolated(object->get().shape);
+        if (!shape) {
+            report(QString::fromStdString(shape.error().message));
+            return;
+        }
+        copies.push_back({.id = id, .shape = *std::move(shape), .mesh = object->get().mesh});
+    }
+    GeometryJobs& jobs = document_->jobs();
+    if (jobs.busy()) {
+        report(busy_refusal(jobs.title()));
+        return;
+    }
+    const QString started = tr("%1… (Esc cancels)").arg(title);
+    if (!jobs.start(std::move(title), std::move(copies), std::move(job))) {
+        return;  // Only an empty job: every command gives one.
+    }
+    report(started);
+}
+
+void CommandPanel::run_edit_job(QString title, std::span<const geometry::ObjectId> inputs,
+                                EditJob make, QString done) {
+    // Made here, on the UI thread; the worker only copies it.
+    const QPointer<CommandPanel> panel{this};
+    run_job(std::move(title), inputs,
+            [make = std::move(make), panel, done = std::move(done)](
+                std::span<const JobInput> given, const geometry::Interrupt& interrupt) mutable
+                -> std::expected<Landing, geometry::GeometryError> {
+                return make(given, interrupt).transform([&panel, &done](Edit edit) -> Landing {
+                    return [panel, done, edit = std::move(edit)]() mutable {
+                        if (panel) {
+                            panel->push(std::move(edit), done);
+                        }
+                    };
+                });
+            });
+}
+
+void CommandPanel::replace_selection_job(QString title, ShapeJob make, QString done) {
+    const auto selected = document_->selection().ids();
+    if (selected.empty()) {
         qFatal("A selection is replaced with nothing selected");
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
-    const geometry::Object& first = selected_object(ids.front());
+    const geometry::Object& first = selected_object(selected.front());
     // The first input's role: a metal plate with a hole cut is metal. A gem
     // has no body role, and its commands refuse it before they get here.
     const std::optional<core::BodyRole> role = core::body_role(first.role);
@@ -1210,20 +1318,27 @@ void CommandPanel::replace_selection(
         report(gem_refusal(first));
         return;
     }
-    auto addition = shape.and_then([&first, &role](const geometry::Shape& made) {
-        return Edit::add_object(first.name, first.layer, made, kDisplayDeflection, *role);
-    });
-    if (!addition) {
-        report(QString::fromStdString(addition.error().message));
-        return;
-    }
-    // The inputs are consumed (ADR013). One group, one undo step: an input
-    // on a locked layer refuses all of it.
-    std::vector<Edit> parts;
-    parts.reserve(ids.size() + 1);
-    std::ranges::transform(ids, std::back_inserter(parts), &Edit::remove_object);
-    parts.push_back(*std::move(addition));
-    push(Edit::group(std::move(parts)), done);
+    std::vector<geometry::ObjectId> ids{selected.begin(), selected.end()};
+    run_edit_job(
+        std::move(title), ids,
+        [make = std::move(make), ids, name = first.name, layer = first.layer, role = *role](
+            std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) mutable
+            -> std::expected<Edit, geometry::GeometryError> {
+            auto addition = make(inputs, interrupt).and_then([&](const geometry::Shape& made) {
+                return Edit::add_object(name, layer, made, kDisplayDeflection, role);
+            });
+            if (!addition) {
+                return std::unexpected(addition.error());
+            }
+            // The inputs are consumed (ADR013). One group, one undo step: an
+            // input on a locked layer refuses all of it.
+            std::vector<Edit> parts;
+            parts.reserve(ids.size() + 1);
+            std::ranges::transform(ids, std::back_inserter(parts), &Edit::remove_object);
+            parts.push_back(*std::move(addition));
+            return Edit::group(std::move(parts));
+        },
+        std::move(done));
 }
 
 void CommandPanel::add_shape(const std::string& name,

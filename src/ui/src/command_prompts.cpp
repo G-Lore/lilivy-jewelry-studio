@@ -42,6 +42,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/surface.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "lilivy/ui/command_catalogue.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/osnap.hpp"
@@ -234,6 +235,12 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
     if (!spec) {
         qFatal("The command '%s' has no spec", command.name.c_str());
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    // While a job runs, nothing may change the document its landing will
+    // edit: refused here, before the command runs or asks for anything.
+    if (document_->busy() && changes_document(command.name)) {
+        report(busy_refusal(document_->jobs().title()));
+        return;
     }
     Q_EMIT this->command_started(QString::fromStdString(command.name));
     // The optional arguments are never asked for: the command has defaults.

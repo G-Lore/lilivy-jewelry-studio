@@ -54,9 +54,23 @@ QString describe_one(geometry::ModelError error) {
 
 }  // namespace
 
-DocumentController::DocumentController() { document_.mark_clean(); }
+DocumentController::DocumentController() {
+    document_.mark_clean();
+    connect(&jobs_, &GeometryJobs::busy_changed, this, &DocumentController::busy_changed);
+}
+
+bool DocumentController::refuses_while_busy() {
+    if (!jobs_.busy()) {
+        return false;
+    }
+    Q_EMIT this->rejected(busy_refusal(jobs_.title()));
+    return true;
+}
 
 bool DocumentController::push(geometry::Edit edit) {
+    if (refuses_while_busy()) {
+        return false;
+    }
     if (auto pushed = document_.push(std::move(edit)); !pushed) {
         Q_EMIT this->rejected(describe(pushed.error()));
         return false;
@@ -66,12 +80,18 @@ bool DocumentController::push(geometry::Edit edit) {
 }
 
 void DocumentController::undo() {
+    if (refuses_while_busy()) {
+        return;
+    }
     if (document_.undo()) {
         document_changed();
     }
 }
 
 void DocumentController::redo() {
+    if (refuses_while_busy()) {
+        return;
+    }
     const auto redone = document_.redo();
     if (!redone) {
         Q_EMIT this->rejected(describe(redone.error()));
@@ -80,7 +100,10 @@ void DocumentController::redo() {
     }
 }
 
-void DocumentController::replace_document(geometry::Document document) {
+bool DocumentController::replace_document(geometry::Document document) {
+    if (refuses_while_busy()) {
+        return false;
+    }
     document_ = std::move(document);
     // Empty before anyone hears of the new document: the ids held name
     // objects of the old one.
@@ -90,6 +113,7 @@ void DocumentController::replace_document(geometry::Document document) {
     if (let_go) {
         Q_EMIT selection_changed();
     }
+    return true;
 }
 
 void DocumentController::select(std::optional<geometry::ObjectId> picked, SelectMode mode) {
@@ -160,6 +184,10 @@ void DocumentController::document_changed() {
 bool DocumentController::can_select(geometry::ObjectId id) const noexcept {
     const auto object = document_.model().object(id);
     return object && ui::selectable(object->get(), document_.layers());
+}
+
+QString busy_refusal(const QString& title) {
+    return DocumentController::tr("Busy: %1 — Esc cancels").arg(title);
 }
 
 QString describe(const geometry::EditError& error) {

@@ -64,12 +64,16 @@ class Gumball;
 /// and closing the window first ask whether to save such changes
 /// (`unsaved_changes`, a `QMessageBox`), ending any gumball drag first: Save
 /// (through Save As for a design never saved), Discard, or Cancel, which
-/// keeps everything as it was.
+/// keeps everything as it was. While a job runs (`DocumentController::busy`),
+/// New, Open and Import refuse before any dialog, and closing the window
+/// cancels the job and closes, asking as ever, once it has ended.
 /// The Edit menu (object name `edit`) holds Undo and Redo (`undo`, `redo`):
 /// Ctrl+Z, and both Ctrl+Y and Ctrl+Shift+Z, beside the platform's own keys.
 /// It also holds Select All (`select_all`, the platform's key, Ctrl+A) and
-/// Select None (`select_none`, Esc): the four are silent, unlike their
-/// buttons, which narrate in the log. Delete is the `delete` command's own
+/// Select None (`select_none`), shown with Esc: the four are silent, unlike
+/// their buttons, which narrate in the log. The key is the window's own
+/// `escape` action, which cancels a waiting command, else a running job,
+/// else selects none (`CommandPanel::escape`). Delete is the `delete` command's own
 /// action (`cmd_delete`, Del).
 /// The View menu (`view`) holds an action per dock, `show_<name>`, that
 /// closes the dock and opens it again where it was, and the actions of the
@@ -188,6 +192,15 @@ private:
     /// and gives its line the focus.
     void command_triggered();
     void report(const QString& message);
+    /// Enables Undo and Redo where the document has something to undo or
+    /// redo and no job runs.
+    void update_history_actions();
+    /// While a job runs: says the document is busy and returns true. What
+    /// New, Open and Import ask before any dialog.
+    bool refuses_while_busy();
+    /// The status bar's job row: the title, a progress bar and Cancel, shown
+    /// while a job runs.
+    void add_job_status();
 
     DocumentController* document_;  // Not owned; outlives the window.
     /// The icons the window's panels show. Before the docks, which hold
@@ -208,6 +221,9 @@ private:
     Gumball* gumball_ = nullptr;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
+    /// Whether a Close was asked for while a job ran: the job is cancelled,
+    /// and the window closes once it has ended.
+    bool close_after_job_ = false;
     /// The design's `.lilivy` file, or empty before it has one.
     QString path_;
     /// The selection before the last click in a view, which a double-click

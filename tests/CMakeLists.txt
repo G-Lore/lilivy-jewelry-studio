@@ -162,6 +162,7 @@ set(lilivy_ui_suites
     main_window
     ribbon
     gumball
+    geometry_jobs
     selection
     viewport
     layers_panel

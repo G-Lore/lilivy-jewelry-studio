@@ -105,9 +105,10 @@ convention, as #3 found it, because nothing checks it.
 
 ## Consequences
 
-- A job pays a deep copy of its inputs on the UI thread before it starts,
-  and its results have no triangulation: the display meshes them on the
-  UI thread when they land, as for any new shape.
+- A job pays a deep copy of its inputs on the UI thread before it starts.
+  It meshes its results for display itself, on the worker, where it owns
+  them, so the edit it lands is ready to draw and the UI thread meshes
+  nothing.
 - No `TShape`, surface or curve is reachable from two threads. The
   isolation test checks the copy shares none of them with its source,
   down to the surfaces, the 3D curves and the curves on faces; a second
@@ -126,8 +127,9 @@ convention, as #3 found it, because nothing checks it.
   guarded by a mutex, threads may share atomics holding a stop flag or a
   progress value, which is all an `Interrupt` shares; `Interrupt::never()`,
   a static, records nothing, so no thread writes it.
-- One job at a time: a second long command waits until the first lands,
-  or is cancelled.
+- One job at a time: while one runs, a second long command, like every
+  command that changes the document, is refused ("Busy"), until the first
+  lands or is cancelled.
 - The worker and the busy document are `ui`'s, described in
   ARCHITECTURE.md once B3 lands; this record covers the whole design so
   that the two halves are reviewed against one rule.

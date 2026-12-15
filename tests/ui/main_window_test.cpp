@@ -73,6 +73,7 @@
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
+#include "wait_for_job.hpp"
 
 namespace lilivy::ui::test {
 namespace {
@@ -712,6 +713,7 @@ private Q_SLOTS:
 
         document.set_selection(gems);
         type_line(*panel, u"cutter"_s);
+        QVERIFY(wait_for_job(document));
         QCOMPARE(last_logged(*panel), u"Added 3 cutters"_s);
         std::vector<geometry::ObjectId> difference{shank};
         for (const geometry::ObjectId cutter : ids_where([](const geometry::Object& object) {
@@ -723,6 +725,7 @@ private Q_SLOTS:
         document.set_selection(difference);
         const double whole = geometry::volume(objects().front().shape).value_or(0.0);
         type_line(*panel, u"difference"_s);
+        QVERIFY(wait_for_job(document));
         QCOMPARE(last_logged(*panel), u"Took 3 tools from the target"_s);
         QCOMPARE(objects().size(), 4U);  // The shank and its three gems.
         const geometry::Object& cut = the_shank();

@@ -341,6 +341,27 @@ from a `.lilivy` file.
   deflection, only approximates. The views make a double-click a second
   click while this wait lasts (`ViewportGrid::set_clicks_only`): two quick
   clicks are two gems, and nothing is taken back or maximised.
+- **Long geometry on the worker (ADR024):** `GeometryJobs`
+  (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
+  time on a `std::jthread`; `union`, `difference`, `intersection` and
+  `cutter` are jobs. A command checks its selection on the UI thread, then
+  `CommandPanel::run_job` hands the job its inputs, each shape
+  `geometry::isolated` and its mesh copied there, so no kernel object is
+  reachable from both threads. The job computes, and meshes its result
+  for display, on the worker, polling an `Interrupt` it is given; it
+  returns a *landing*. Once it ends, its inputs and captures are destroyed
+  on the worker, the worker is joined, and the landing runs on the UI
+  thread, pushing the job's edit as one undo step; a cancel asked for
+  before that drops it. The document is *busy* exactly while a job runs:
+  a command that may change it (`Changes::Document` in `kCommands`) is
+  refused at dispatch, before it asks for anything, and the controller's
+  `push`, `undo`, `redo` and `replace_document` refuse as the backstop;
+  New, Open and Import refuse before any dialog, Close cancels the job and
+  closes once it has ended, Undo and Redo are disabled and the gumball is
+  inert, while views, camera, selection and Properties stay live. The
+  status bar shows the job's title, its progress (read every 100 ms) and
+  Cancel. Esc cancels, in order, the command that waits, the job, and
+  else the selection (`CommandPanel::escape`).
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
@@ -424,7 +445,9 @@ back.
   handles in one layer is what lets the rest of the code follow the safe
   subset.
 - **Long operations leave the UI thread.** Booleans on a pavé ring take
-  seconds; `geometry` not knowing Qt is what makes it safe to run on a worker.
+  seconds; `geometry` not knowing Qt, and a worker handed only isolated
+  copies, is what makes it safe to run them on one (ADR024; the booleans
+  and cutters run there).
 
 ## What this architecture refuses to do
 

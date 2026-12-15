@@ -41,6 +41,8 @@ Gumball::Gumball(DocumentController& document, ViewportGrid& viewports, CommandP
     connect(document_, &DocumentController::changed, this, refresh);
     connect(document_, &DocumentController::selection_changed, this, refresh);
     connect(commands_, &CommandPanel::waiting_changed, this, refresh);
+    // While a job runs the document is busy: the gumball is inert.
+    connect(document_, &DocumentController::busy_changed, this, refresh);
     connect(viewports_, &ViewportGrid::gumball_pressed, this, &Gumball::pressed);
     connect(viewports_, &ViewportGrid::gumball_dragged, this, &Gumball::dragged);
     connect(viewports_, &ViewportGrid::gumball_released, this, &Gumball::released);
@@ -64,8 +66,9 @@ void Gumball::set_enabled(bool enabled) {
 void Gumball::place() {
     const auto ids = document_->selection().ids();
     centre_.reset();
-    // While a command waits, a click is the command's.
-    if (enabled_ && !ids.empty() && !commands_->waiting()) {
+    // While a command waits, a click is the command's; while a job runs,
+    // nothing moves.
+    if (enabled_ && !ids.empty() && !commands_->waiting() && !document_->busy()) {
         if (const auto box = bounds_of(document_->document().model(), ids)) {
             centre_ = centre_of(*box);
         }

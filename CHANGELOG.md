@@ -180,6 +180,15 @@ Headings within a section, in this order, omitting any that are empty:
   type `difference` to cut the seats. A cutter is a plain solid: moving
   its gem later leaves it where it was. A selection with anything but
   gems in it is refused.
+- **Long operations run in the background.** `union`, `difference`,
+  `intersection` and `cutter` now compute while the window stays live:
+  the status bar shows what runs, a progress bar and a Cancel button, and
+  Esc cancels it too, adding nothing. Meanwhile the views, the camera,
+  the selection and Properties still work, but nothing that would change
+  the design does: a command that would is refused with "Busy: … — Esc
+  cancels", Undo and Redo are off, the gumball is hidden, and New, Open
+  and Import say the same before asking anything. Closing the window
+  cancels the operation first, then closes.
 - **Ring shanks.** On the new Rings tab, `ring shank us 7 comfort 3 1.8`
   makes the band of a ring: its size in US (`us 7.25`), UK (`uk N1/2`),
   ISO 8653 (`iso 54`, the inside circumference in mm) or Japanese

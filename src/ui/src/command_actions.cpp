@@ -60,6 +60,7 @@ CommandActions::CommandActions(CommandPanel& panel, const DocumentController& do
     connect(&document, &DocumentController::changed, this, &CommandActions::update_enabled);
     connect(&document, &DocumentController::selection_changed, this,
             &CommandActions::update_enabled);
+    connect(&document, &DocumentController::busy_changed, this, &CommandActions::update_enabled);
     update_enabled();
 }
 
@@ -80,10 +81,10 @@ void CommandActions::update_enabled() {
                 entry.action->setEnabled(selected);
                 break;
             case Needs::Undo:
-                entry.action->setEnabled(current.can_undo());
+                entry.action->setEnabled(!document_->busy() && current.can_undo());
                 break;
             case Needs::Redo:
-                entry.action->setEnabled(current.can_redo());
+                entry.action->setEnabled(!document_->busy() && current.can_redo());
                 break;
         }
     }

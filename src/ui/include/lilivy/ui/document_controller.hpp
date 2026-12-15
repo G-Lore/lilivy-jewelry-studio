@@ -11,6 +11,7 @@
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
@@ -29,6 +30,13 @@ inline constexpr core::Millimetres kDisplayDeflection{0.01};
 /// has left the model, or whose layer is now hidden or locked, is let go,
 /// before `changed` is emitted.
 ///
+/// It owns the one worker that runs long geometry (`jobs`, ADR024). While a
+/// job runs, the document is *busy*: `push`, `undo`, `redo` and
+/// `replace_document` refuse, emitting `rejected` with the job's title, so
+/// that nothing changes the document the job's landing will edit. The
+/// commands refuse first, at dispatch; this is the backstop. The selection
+/// stays live.
+///
 /// A plain QObject, with no parent: create it before the widgets that hold
 /// a reference to it, so that it outlives them.
 class DocumentController final : public QObject {
@@ -41,6 +49,12 @@ public:
 
     [[nodiscard]] const geometry::Document& document() const noexcept { return document_; }
     [[nodiscard]] const Selection& selection() const noexcept { return selection_; }
+
+    /// The worker that runs long geometry for this document.
+    [[nodiscard]] GeometryJobs& jobs() noexcept { return jobs_; }
+
+    /// Whether a job runs, and the document refuses every change.
+    [[nodiscard]] bool busy() const noexcept { return jobs_.busy(); }
 
     /// Changes the selection as a click that picked `picked` does in `mode`
     /// (`SelectMode`). An object that is not selectable is not selected.
@@ -58,20 +72,23 @@ public:
     void set_selection(std::span<const geometry::ObjectId> ids);
 
     /// Pushes `edit` onto the document's undo stack. Emits `changed` if it
-    /// was applied, `rejected` with the reason if not; returns which.
+    /// was applied, `rejected` with the reason if not (busy, too); returns
+    /// which.
     bool push(geometry::Edit edit);
 
-    /// Undoes the last edit, if any, and emits `changed`.
+    /// Undoes the last edit, if any, and emits `changed`; emits `rejected`
+    /// while busy.
     void undo();
 
     /// Redoes the last undone edit, if any, and emits `changed`; emits
-    /// `rejected` if the document now refuses it.
+    /// `rejected` if the document now refuses it, or while busy.
     void redo();
 
     /// Makes `document` the open document, in place of the one held (File >
     /// New and Open): empties the selection, emits `document_replaced`, then
-    /// `changed`, then `selection_changed` if anything was selected.
-    void replace_document(geometry::Document document);
+    /// `changed`, then `selection_changed` if anything was selected. Refused
+    /// while busy (`rejected`), keeping the document held; returns which.
+    [[nodiscard]] bool replace_document(geometry::Document document);
 
     /// Marks the document's present state as the one saved
     /// (`geometry::Document::mark_clean`), after a save. Emits nothing:
@@ -97,15 +114,26 @@ Q_SIGNALS:
     /// The selection changed.
     void selection_changed();
 
+    /// A job started (`true`) or ended (`false`): `busy` changed.
+    void busy_changed(bool busy);
+
 private:
     /// After a change to the document: lets go of what can no longer be
     /// selected, emits `changed`, then `selection_changed` if it let go.
     void document_changed();
     [[nodiscard]] bool can_select(geometry::ObjectId id) const noexcept;
+    /// While busy: emits `rejected`, naming the job, and returns true.
+    bool refuses_while_busy();
 
     geometry::Document document_;
     Selection selection_;
+    // Last: destroyed first, stopping and joining a job that runs.
+    GeometryJobs jobs_;
 };
+
+/// Why the document refuses a change while the job `title` runs, for the
+/// user.
+[[nodiscard]] QString busy_refusal(const QString& title);
 
 /// Why an edit was refused, in words for the user.
 [[nodiscard]] QString describe(const geometry::EditError& error);

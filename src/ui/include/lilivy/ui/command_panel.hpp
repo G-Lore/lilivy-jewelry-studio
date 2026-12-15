@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,10 +28,12 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/fillet.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/surface.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -47,7 +50,8 @@ namespace lilivy::ui {
 /// Enter runs the line. Up and Down step through the lines entered before;
 /// Tab completes a command's name, or lists the names it could become;
 /// with nothing to complete, it moves the focus on as anywhere else. Esc
-/// clears what is typed; on an empty line it is Edit > Select None. Del on
+/// clears what is typed; on an empty line it is the window's Esc (`escape`:
+/// a running job is cancelled, else nothing is selected). Del on
 /// an empty line, while no command waits, is Edit > Delete. The
 /// Edit menu's undo and redo keys act on the document, not on the line.
 /// Every edit a command makes goes through the document's undo stack, like
@@ -153,6 +157,16 @@ namespace lilivy::ui {
 /// refuse a selection that holds a gem, naming it, before they compute
 /// anything: a gem keeps the shape of its cut and is never metal (ADR022).
 ///
+/// `union`, `difference`, `intersection` and `cutter` run as jobs, on the
+/// document's worker (`DocumentController::jobs`, ADR024): their checks
+/// run first, here, then the job starts on isolated copies of the inputs
+/// and the log says so; the edit is pushed, as one undo step, when the
+/// job lands, and a failure or a cancel is logged then. While a job runs,
+/// every command that may change the document (`Changes::Document` in
+/// `kCommands`) is refused before it runs or asks for anything, with
+/// "Busy: <job> — Esc cancels"; the others run. A job command takes no
+/// clicked point, so a double-click never takes one back.
+///
 /// `move <vector>`, `rotate <angle> [<axis point>] [<axis direction>]` and
 /// `scale <factor>` place the selected objects, in place and as one undo
 /// step (`placement_edit`), as a gumball drag does: angles in degrees
@@ -197,6 +211,12 @@ public:
     /// added to the typed history, which Up recalls, and what is being typed
     /// stays. What a ribbon button does.
     void run(const QString& line);
+
+    /// What Esc does when nothing is typed, in this order: cancels the
+    /// command that waits, if one does (a wait for points on surfaces keeps
+    /// what it placed); else cancels the job that runs, if one does. Returns
+    /// whether it did either; if not, Esc is Edit > Select None.
+    bool escape();
 
     /// The full names of the commands, in the order they were registered.
     [[nodiscard]] std::vector<QString> command_names() const;
@@ -504,12 +524,36 @@ private:
                     std::span<const std::expected<geometry::Shape, geometry::GeometryError>> shapes,
                     const QString& done);
 
-    /// Replaces the selected objects with `shape`, made from them, as one
-    /// undo step: each of them removed, and `shape` added, named as the
-    /// first of them is and on its layer. Logs `done`, or why the shape,
-    /// or the edit, was refused, which changes nothing.
-    void replace_selection(const std::expected<geometry::Shape, geometry::GeometryError>& shape,
-                           const QString& done);
+    /// Whether from `least` to `most` objects are selected; if not, logs
+    /// `wanted` with the count selected.
+    [[nodiscard]] bool selection_counts(std::size_t least, std::size_t most, const QString& wanted);
+
+    /// What a boolean computes on the worker from its inputs, in pick order.
+    using ShapeJob =
+        std::move_only_function<std::expected<geometry::Shape, geometry::GeometryError>(
+            std::span<const JobInput>, const geometry::Interrupt&)>;
+
+    /// What a job command makes on the worker: the one edit its landing
+    /// pushes.
+    using EditJob = std::move_only_function<std::expected<geometry::Edit, geometry::GeometryError>(
+        std::span<const JobInput>, const geometry::Interrupt&)>;
+
+    /// Starts `job` on the worker under `title`, on the objects `inputs`, in
+    /// that order: each isolated (`geometry::isolated`), its mesh copied,
+    /// here on the UI thread. Logs that it started, or why it did not.
+    void run_job(QString title, std::span<const geometry::ObjectId> inputs, Job job);
+
+    /// `run_job` for a command whose job makes one edit: the landing pushes
+    /// it and logs `done`, or the reason it was refused. A landing after the
+    /// panel is gone pushes nothing.
+    void run_edit_job(QString title, std::span<const geometry::ObjectId> inputs, EditJob make,
+                      QString done);
+
+    /// Replaces the selected objects with the shape `make` computes from
+    /// them on the worker, as one undo step: each of them removed, and the
+    /// shape added, meshed on the worker, named as the first of them is,
+    /// on its layer, with its role. Logs `done` when it lands, or why not.
+    void replace_selection_job(QString title, ShapeJob make, QString done);
 
     /// Pushes `edit`, then logs `done` or the reason it was refused;
     /// returns whether it was pushed.
