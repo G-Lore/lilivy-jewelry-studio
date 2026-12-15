@@ -788,10 +788,10 @@ private Q_SLOTS:
                 core::ObjectRole{core::Metal{.alloy = core::Alloy::Gold18kRose}});
     }
 
-    // A boolean's result takes its first input's role: a metal plate with a
-    // plain cylinder cut out of it is still metal, and a plain target stays
-    // plain whatever its tools are.
-    void boolean_result_takes_the_first_role() {
+    // A difference's result takes its target's role: a metal plate with a
+    // plain cylinder cut out of it is still metal. (A union's and an
+    // intersection's, whatever the order: the settings suite.)
+    void difference_takes_the_target_role() {
         DocumentController document;
         ViewportGrid grid;
         const CommandPanel panel(document, grid);
@@ -808,13 +808,6 @@ private Q_SLOTS:
         QCOMPARE(log_of(panel).last(), u"Took 1 tool from the target"_s);
         QCOMPARE(objects().size(), 1U);
         QVERIFY(objects().front().role == kSilver);
-
-        type_line(panel, u"sphere 2,2 3"_s);  // Into the plate's corner.
-        document.set_selection(std::array{objects().back().id, objects().front().id});
-        type_line(panel, u"union"_s);
-        QVERIFY(wait_for_job(document));
-        QCOMPARE(objects().size(), 1U);
-        QVERIFY(objects().front().role == core::ObjectRole{core::Plain{}});
     }
 
     // A gem keeps the shape of its cut and is never metal (ADR022): every

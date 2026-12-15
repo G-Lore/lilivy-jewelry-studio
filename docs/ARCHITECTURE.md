@@ -41,7 +41,9 @@ from a `.lilivy` file.
   the casting alloys (`alloy.hpp`: each alloy's fineness and density,
   its source cited, and `casting_weight`), what an object is in the jewel
   (`role.hpp`: `ObjectRole`, plain, metal or a gem, and `BodyRole`, the roles a
-  modelling edit may give, which never holds a gem), gems
+  modelling edit may give, which never holds a gem, and `united_role`,
+  the role of bodies made one: metal when every metal one agrees, refused
+  with `MixedAlloys` when two do not), gems
   (`gem_material.hpp`: each material's specific gravity, refractive index
   and dispersion, cited; `frame.hpp`: the orthonormal `Frame` a gem sits
   in, and `Frame::on_surface`, a gem's frame at a surface point: table
@@ -363,6 +365,12 @@ from a `.lilivy` file.
   status bar shows the job's title, its progress (read every 100 ms) and
   Cancel. Esc cancels, in order, the command that waits, the job, and
   else the selection (`CommandPanel::escape`).
+- **What a boolean's result is:** a difference's takes its target's (the
+  first picked) name, layer and role; a union's and an intersection's,
+  which are the same whatever the pick order, take the name and layer of
+  the first metal object picked, else of the first picked, and the role
+  `core::united_role` gives, so a part united into a shank is still the
+  shank. Two alloys are refused, both named, before the job starts.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without

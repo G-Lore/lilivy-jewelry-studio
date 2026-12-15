@@ -163,6 +163,7 @@ set(lilivy_ui_suites
     ribbon
     gumball
     geometry_jobs
+    settings
     selection
     viewport
     layers_panel

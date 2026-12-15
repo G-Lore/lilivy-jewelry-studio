@@ -35,8 +35,10 @@
 > unsaved changes and a question before losing them. The application
 > starts with an empty document. An object is plain or metal: `metal`
 > casts the selection in one of twelve alloys, and Properties shows the
-> alloy and the casting weight. A boolean's result takes its first
-> input's role, and fillets, placement and the file keep it.
+> alloy and the casting weight. A difference's result takes its target's
+> role, a union's or an intersection's the metal of any input whatever
+> the order (two alloys refused), and fillets, placement and the file
+> keep it.
 > `core` knows what a gem is: fourteen materials, the round brilliant's
 > cited proportions, its facets as a planar polyhedron and its carat
 > estimate (a 6.5 mm diamond is 1.0 ct), the oval, pear, marquise,
@@ -282,8 +284,10 @@ and stable in real use).
       replaces the document, the views and Properties reading it whole; the
       application starts with an empty document
 - [x] Metal: `metal <alloy>` (or `none`) on the selection, one undo step,
-      a button on the Solid tab; a boolean's result takes its first input's
-      role, and fillets, chamfers and placement keep it; Properties shows
+      a button on the Solid tab; a difference's result takes its target's
+      role, a union's or an intersection's the metal of its inputs and the
+      name and layer of the first metal one, whatever the pick order (two
+      alloys refused); fillets, chamfers and placement keep it; Properties shows
       the alloy (or Varies) and the casting weight of the metal solids
 - [x] Gems: `gem <cut> <size> [material] [depth] [angle]` sets any of
       the twelve library cuts (one size given to a cut that is not round

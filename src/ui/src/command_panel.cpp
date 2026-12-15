@@ -840,8 +840,12 @@ void CommandPanel::run_union(const ParsedCommand& /*command*/) {
     if (refuses_a_gem() || !selection_counts(2, kAny, tr("Select two solids or more to unite"))) {
         return;
     }
+    auto result = united_result();
+    if (!result) {
+        return;
+    }
     replace_selection_job(
-        tr("Union"),
+        tr("Union"), *std::move(result),
         [](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
             return geometry::boolean_union(shapes_of(inputs), interrupt);
         },
@@ -853,9 +857,13 @@ void CommandPanel::run_difference(const ParsedCommand& /*command*/) {
         !selection_counts(2, kAny, tr("Select the target, then one tool or more, in that order"))) {
         return;
     }
+    auto result = target_result();
+    if (!result) {
+        return;
+    }
     const std::size_t tools = document_->selection().ids().size() - 1;
     replace_selection_job(
-        tr("Difference"),
+        tr("Difference"), *std::move(result),
         [](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
             const std::vector<geometry::Shape> shapes = shapes_of(inputs);
             return geometry::boolean_difference(shapes.front(), std::span{shapes}.subspan(1),
@@ -868,8 +876,12 @@ void CommandPanel::run_intersection(const ParsedCommand& /*command*/) {
     if (refuses_a_gem() || !selection_counts(2, 2, tr("Select the two solids to intersect"))) {
         return;
     }
+    auto result = united_result();
+    if (!result) {
+        return;
+    }
     replace_selection_job(
-        tr("Intersection"),
+        tr("Intersection"), *std::move(result),
         [](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
             return geometry::boolean_intersection(inputs[0].shape, inputs[1].shape, interrupt);
         },
@@ -1304,28 +1316,68 @@ void CommandPanel::run_edit_job(QString title, std::span<const geometry::ObjectI
             });
 }
 
-void CommandPanel::replace_selection_job(QString title, ShapeJob make, QString done) {
+std::optional<CommandPanel::ResultBody> CommandPanel::target_result() {
     const auto selected = document_->selection().ids();
     if (selected.empty()) {
-        qFatal("A selection is replaced with nothing selected");
+        qFatal("A boolean's target is asked for with nothing selected");
         std::unreachable();  // qFatal does not return, which MSVC cannot see.
     }
-    const geometry::Object& first = selected_object(selected.front());
-    // The first input's role: a metal plate with a hole cut is metal. A gem
-    // has no body role, and its commands refuse it before they get here.
-    const std::optional<core::BodyRole> role = core::body_role(first.role);
+    const geometry::Object& target = selected_object(selected.front());
+    // A metal plate with a hole cut is metal. A gem has no body role, and
+    // its commands refuse it before they get here.
+    const std::optional<core::BodyRole> role = core::body_role(target.role);
     if (!role) {
-        report(gem_refusal(first));
-        return;
+        report(gem_refusal(target));
+        return std::nullopt;
     }
+    return ResultBody{.name = target.name, .layer = target.layer, .role = *role};
+}
+
+std::optional<CommandPanel::ResultBody> CommandPanel::united_result() {
+    const auto selected = document_->selection().ids();
+    if (selected.empty()) {
+        qFatal("A union's result is asked for with nothing selected");
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    std::vector<core::BodyRole> roles;
+    roles.reserve(selected.size());
+    for (const geometry::ObjectId id : selected) {
+        const geometry::Object& object = selected_object(id);
+        const std::optional<core::BodyRole> role = core::body_role(object.role);
+        if (!role) {
+            report(gem_refusal(object));
+            return std::nullopt;
+        }
+        roles.push_back(*role);
+    }
+    const auto role = core::united_role(roles);
+    if (!role) {
+        report(tr("Cannot make one body of %1 and %2: give them one alloy first")
+                   .arg(alloy_title(role.error().first), alloy_title(role.error().second)));
+        return std::nullopt;
+    }
+    // The union of a setting with a shank is the shank, whichever was
+    // picked first: named as the first metal picked, on its layer.
+    const auto metal = std::ranges::find_if(roles, [](const core::BodyRole& each) {
+        return std::holds_alternative<core::Metal>(each);
+    });
+    const geometry::Object& named = selected_object(
+        selected[static_cast<std::size_t>(metal == roles.end() ? 0 : metal - roles.begin())]);
+    return ResultBody{.name = named.name, .layer = named.layer, .role = *role};
+}
+
+void CommandPanel::replace_selection_job(QString title, ResultBody result, ShapeJob make,
+                                         QString done) {
+    const auto selected = document_->selection().ids();
     std::vector<geometry::ObjectId> ids{selected.begin(), selected.end()};
     run_edit_job(
         std::move(title), ids,
-        [make = std::move(make), ids, name = first.name, layer = first.layer, role = *role](
+        [make = std::move(make), ids, result = std::move(result)](
             std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) mutable
             -> std::expected<Edit, geometry::GeometryError> {
             auto addition = make(inputs, interrupt).and_then([&](const geometry::Shape& made) {
-                return Edit::add_object(name, layer, made, kDisplayDeflection, role);
+                return Edit::add_object(result.name, result.layer, made, kDisplayDeflection,
+                                        result.role);
             });
             if (!addition) {
                 return std::unexpected(addition.error());

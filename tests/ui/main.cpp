@@ -58,6 +58,7 @@ constexpr std::array kSuites{
     Suite{"selection", &lilivy::ui::test::run_selection_tests},
     Suite{"gumball", &lilivy::ui::test::run_gumball_tests},
     Suite{"geometry_jobs", &lilivy::ui::test::run_geometry_jobs_tests},
+    Suite{"settings", &lilivy::ui::test::run_settings_tests},
     Suite{"theme", &lilivy::ui::test::run_theme_tests},
     Suite{"icons", &lilivy::ui::test::run_icons_tests},
     Suite{"ribbon", &lilivy::ui::test::run_ribbon_tests},

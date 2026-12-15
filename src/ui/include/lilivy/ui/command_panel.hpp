@@ -18,9 +18,11 @@
 #include "lilivy/core/command_line.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/gem_material.hpp"
+#include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/ring_profile.hpp"
 #include "lilivy/core/ring_size.hpp"
+#include "lilivy/core/role.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
@@ -549,11 +551,29 @@ private:
     void run_edit_job(QString title, std::span<const geometry::ObjectId> inputs, EditJob make,
                       QString done);
 
+    /// What the body a boolean makes is called, where it goes and what it
+    /// is made of.
+    struct ResultBody {
+        std::string name;
+        core::LayerId layer;
+        core::BodyRole role;
+    };
+
+    /// The body a difference makes: the target's, the first picked, name,
+    /// layer and role. None, and the gem named in the log, if it is a gem.
+    [[nodiscard]] std::optional<ResultBody> target_result();
+
+    /// The body a union or an intersection makes, whatever the pick order:
+    /// the name and layer of the first metal object picked, else of the
+    /// first picked, and the role `core::united_role` gives. None, and both
+    /// alloys named in the log, if two are of different alloys.
+    [[nodiscard]] std::optional<ResultBody> united_result();
+
     /// Replaces the selected objects with the shape `make` computes from
     /// them on the worker, as one undo step: each of them removed, and the
-    /// shape added, meshed on the worker, named as the first of them is,
-    /// on its layer, with its role. Logs `done` when it lands, or why not.
-    void replace_selection_job(QString title, ShapeJob make, QString done);
+    /// shape added, meshed on the worker, as `result`. Logs `done` when it
+    /// lands, or why not.
+    void replace_selection_job(QString title, ResultBody result, ShapeJob make, QString done);
 
     /// Pushes `edit`, then logs `done` or the reason it was refused;
     /// returns whether it was pushed.
