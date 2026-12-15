@@ -63,6 +63,7 @@
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
+#include "wait_for_job.hpp"
 
 namespace lilivy::ui::test {
 namespace {
@@ -231,7 +232,7 @@ private Q_SLOTS:
         CommandPanel panel(document, grid);
         type_line(panel, u"box"_s);
         QVERIFY(panel.waiting());
-        document.replace_document(geometry::Document{});
+        QVERIFY(document.replace_document(geometry::Document{}));
         QVERIFY(!panel.waiting());
         QCOMPARE(log_of(panel).last(), u"Cancelled: another document was opened"_s);
     }
@@ -673,6 +674,7 @@ private Q_SLOTS:
 
         document.set_selection(std::array{before[1], before[0]});
         type_line(panel, u"union"_s);
+        QVERIFY(wait_for_job(document));
         QCOMPARE(log_of(panel).last(), u"United 2 objects"_s);
         QCOMPARE(objects().size(), 1U);
         QCOMPARE(objects().front().name, "Sphere");
@@ -710,6 +712,7 @@ private Q_SLOTS:
         type_line(panel, u"sphere 0,0 6"_s);
         document.set_selection(ids());
         type_line(panel, u"difference"_s);
+        QVERIFY(wait_for_job(document));
         QCOMPARE(log_of(panel).last(), u"Took 1 tool from the target"_s);
         QCOMPARE(objects().size(), 1U);
         QCOMPARE(objects().front().name, "Box");
@@ -724,6 +727,7 @@ private Q_SLOTS:
                  qPrintable(log_of(panel).last()));
         document.set_selection(std::array{ids()[1], ids()[2]});
         type_line(panel, u"intersection"_s);
+        QVERIFY(wait_for_job(document));
         QVERIFY2(log_of(panel).last().contains(u"do not overlap"_s),
                  qPrintable(log_of(panel).last()));
         QCOMPARE(objects().size(), 3U);
@@ -800,6 +804,7 @@ private Q_SLOTS:
         type_line(panel, u"cylinder 10,10,-1 0,0,1 3 4"_s);
         document.set_selection(std::array{plate, objects().back().id});
         type_line(panel, u"difference"_s);
+        QVERIFY(wait_for_job(document));
         QCOMPARE(log_of(panel).last(), u"Took 1 tool from the target"_s);
         QCOMPARE(objects().size(), 1U);
         QVERIFY(objects().front().role == kSilver);
@@ -807,6 +812,7 @@ private Q_SLOTS:
         type_line(panel, u"sphere 2,2 3"_s);  // Into the plate's corner.
         document.set_selection(std::array{objects().back().id, objects().front().id});
         type_line(panel, u"union"_s);
+        QVERIFY(wait_for_job(document));
         QCOMPARE(objects().size(), 1U);
         QVERIFY(objects().front().role == core::ObjectRole{core::Plain{}});
     }
@@ -994,6 +1000,7 @@ private Q_SLOTS:
 
         document.set_selection(stones);
         type_line(panel, u"cutter"_s);
+        QVERIFY(wait_for_job(document));
         QCOMPARE(log_of(panel).last(), u"Added 3 cutters"_s);
         QCOMPARE(model().size(), 6U);
         QVERIFY(cutters_layer().has_value());

@@ -4,6 +4,7 @@
 #include <QString>
 #include <QtGlobal>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -26,6 +27,12 @@ inline constexpr std::array kRibbonTabs{RibbonTab::Curve,     RibbonTab::Surface
 /// selected, something to undo or something to redo.
 enum class Needs : std::uint8_t { Nothing, Selection, Undo, Redo };
 
+/// Whether running a command may change the document (`Document`: an edit,
+/// an undo, a layer) or only what is shown and selected (`Nothing`). While
+/// the document is busy with a job, a `Document` command is refused before
+/// it runs or asks for anything (`CommandPanel::run`).
+enum class Changes : std::uint8_t { Document, Nothing };
+
 /// One command as the buttons show it. `name` is the command line's own
 /// name for it (`CommandPanel::command_names`); `label` and `tooltip` are
 /// marked for translation in the context `lilivy::ui::CommandActions`.
@@ -39,6 +46,7 @@ struct CommandDescriptor {
     std::optional<RibbonTab> tab;
     std::uint8_t group;
     bool quick;
+    Changes changes;
     Needs needs;
 };
 
@@ -53,6 +61,7 @@ inline constexpr std::array kCommands{
         .tab = std::nullopt,
         .group = 0,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Undo},
     CommandDescriptor{.name = "redo",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Redo"),
@@ -61,6 +70,7 @@ inline constexpr std::array kCommands{
                       .tab = std::nullopt,
                       .group = 0,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Redo},
     CommandDescriptor{.name = "select all",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Select All"),
@@ -69,6 +79,7 @@ inline constexpr std::array kCommands{
                       .tab = std::nullopt,
                       .group = 0,
                       .quick = true,
+                      .changes = Changes::Nothing,
                       .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "select none",
@@ -77,6 +88,7 @@ inline constexpr std::array kCommands{
         .tab = std::nullopt,
         .group = 0,
         .quick = true,
+        .changes = Changes::Nothing,
         .needs = Needs::Selection},
     CommandDescriptor{
         .name = "delete",
@@ -85,6 +97,7 @@ inline constexpr std::array kCommands{
         .tab = std::nullopt,
         .group = 0,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Selection},
     CommandDescriptor{
         .name = "line",
@@ -93,6 +106,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Curve,
         .group = 1,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "polyline",
@@ -102,6 +116,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Curve,
         .group = 1,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{.name = "rectangle",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Rectangle"),
@@ -110,6 +125,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Curve,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Nothing},
     CommandDescriptor{.name = "circle",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Circle"),
@@ -118,6 +134,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Curve,
                       .group = 2,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "arc",
@@ -126,6 +143,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Curve,
         .group = 2,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{.name = "curve",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Curve"),
@@ -134,6 +152,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Curve,
                       .group = 3,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Nothing},
     CommandDescriptor{.name = "extrude",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Extrude"),
@@ -142,6 +161,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Surface,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{.name = "revolve",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Revolve"),
@@ -150,6 +170,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Surface,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{
         .name = "sweep one",
@@ -159,6 +180,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Surface,
         .group = 2,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Selection},
     CommandDescriptor{.name = "sweep two",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Sweep 2 Rails"),
@@ -168,6 +190,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Surface,
                       .group = 2,
                       .quick = false,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{.name = "loft",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Loft"),
@@ -177,6 +200,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Surface,
                       .group = 2,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{
         .name = "box",
@@ -185,6 +209,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Solid,
         .group = 1,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{.name = "sphere",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Sphere"),
@@ -193,6 +218,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Solid,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "cylinder",
@@ -202,6 +228,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Solid,
         .group = 1,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{.name = "cone",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Cone"),
@@ -211,6 +238,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Solid,
                       .group = 1,
                       .quick = false,
+                      .changes = Changes::Document,
                       .needs = Needs::Nothing},
     CommandDescriptor{.name = "torus",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Torus"),
@@ -219,6 +247,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Solid,
                       .group = 1,
                       .quick = false,
+                      .changes = Changes::Document,
                       .needs = Needs::Nothing},
     CommandDescriptor{.name = "union",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Union"),
@@ -227,6 +256,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Solid,
                       .group = 2,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{
         .name = "difference",
@@ -236,6 +266,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Solid,
         .group = 2,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Selection},
     CommandDescriptor{.name = "intersection",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Intersection"),
@@ -244,6 +275,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Solid,
                       .group = 2,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{
         .name = "fillet",
@@ -253,6 +285,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Solid,
         .group = 3,
         .quick = true,
+        .changes = Changes::Document,
         .needs = Needs::Selection},
     CommandDescriptor{
         .name = "chamfer",
@@ -262,6 +295,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Solid,
         .group = 3,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Selection},
     // On Solid, not Gems: an alloy is what a solid is cast in, and a gem can
     // never be made metal.
@@ -273,6 +307,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Solid,
         .group = 4,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Selection},
     CommandDescriptor{.name = "move",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Move"),
@@ -281,6 +316,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Transform,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{.name = "rotate",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Rotate"),
@@ -289,6 +325,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Transform,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{.name = "scale",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Scale"),
@@ -297,6 +334,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Transform,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Document,
                       .needs = Needs::Selection},
     CommandDescriptor{
         .name = "gem",
@@ -307,6 +345,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Gems,
         .group = 1,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "cutter",
@@ -317,6 +356,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Gems,
         .group = 2,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Selection},
     CommandDescriptor{
         .name = "ring shank",
@@ -328,6 +368,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Rings,
         .group = 1,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "ring rail",
@@ -338,6 +379,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::Rings,
         .group = 2,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{.name = "ring profile",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Ring Profile"),
@@ -347,6 +389,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::Rings,
                       .group = 2,
                       .quick = false,
+                      .changes = Changes::Document,
                       .needs = Needs::Nothing},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
@@ -355,6 +398,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::View,
                       .group = 1,
                       .quick = true,
+                      .changes = Changes::Nothing,
                       .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "view four",
@@ -363,6 +407,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::View,
         .group = 2,
         .quick = false,
+        .changes = Changes::Nothing,
         .needs = Needs::Nothing},
     CommandDescriptor{.name = "view perspective",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Perspective"),
@@ -371,6 +416,7 @@ inline constexpr std::array kCommands{
                       .tab = RibbonTab::View,
                       .group = 2,
                       .quick = false,
+                      .changes = Changes::Nothing,
                       .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "view top",
@@ -379,6 +425,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::View,
         .group = 2,
         .quick = false,
+        .changes = Changes::Nothing,
         .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "view front",
@@ -387,6 +434,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::View,
         .group = 2,
         .quick = false,
+        .changes = Changes::Nothing,
         .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "view right",
@@ -395,6 +443,7 @@ inline constexpr std::array kCommands{
         .tab = RibbonTab::View,
         .group = 2,
         .quick = false,
+        .changes = Changes::Nothing,
         .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "layer new",
@@ -403,6 +452,7 @@ inline constexpr std::array kCommands{
         .tab = std::nullopt,
         .group = 0,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "layer current",
@@ -412,8 +462,18 @@ inline constexpr std::array kCommands{
         .tab = std::nullopt,
         .group = 0,
         .quick = false,
+        .changes = Changes::Document,
         .needs = Needs::Nothing},
 };
+
+/// Whether the command named `name` may change the document: true for a
+/// name no row has, so that a command left out of the catalogue is refused
+/// while busy rather than let through.
+[[nodiscard]] constexpr bool changes_document(std::string_view name) noexcept {
+    return std::ranges::none_of(kCommands, [name](const CommandDescriptor& command) {
+        return command.name == name && command.changes == Changes::Nothing;
+    });
+}
 
 /// Whether `command` has a button, on the ribbon or on Quick Commands, and
 /// so an icon.

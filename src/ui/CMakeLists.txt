@@ -10,6 +10,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/document_controller.hpp
     include/lilivy/ui/gem_titles.hpp
+    include/lilivy/ui/geometry_jobs.hpp
     include/lilivy/ui/file_path.hpp
     include/lilivy/ui/gumball.hpp
     include/lilivy/ui/icons.hpp
@@ -39,6 +40,7 @@ add_library(lilivy_ui STATIC
     src/command_rings.cpp
     src/document_controller.cpp
     src/gem_titles.cpp
+    src/geometry_jobs.cpp
     src/gumball.cpp
     src/icons.cpp
     src/interchange.cpp
@@ -137,11 +139,12 @@ target_include_directories(lilivy_ui PUBLIC
 # other libraries and our own names; Q_SIGNALS, Q_SLOTS and Q_EMIT instead.
 target_compile_definitions(lilivy_ui PUBLIC QT_NO_KEYWORDS)
 
+find_package(Threads REQUIRED)
 target_link_libraries(lilivy_ui
     PUBLIC lilivy::geometry Qt6::Widgets Qt6::OpenGLWidgets KDAB::kddockwidgets
     # The icons are rendered from SVG by our own code (ADR017); no header of
     # the library names Qt Svg.
-    PRIVATE Qt6::Svg)
+    PRIVATE Qt6::Svg Threads::Threads)
 
 target_compile_features(lilivy_ui PUBLIC cxx_std_23)
 lilivy_set_warnings(lilivy_ui)

@@ -293,7 +293,7 @@ private Q_SLOTS:
         QVERIFY(editor != nullptr);
         editor->setText(u"Metal"_s);
 
-        document.replace_document(geometry::Document{});
+        QVERIFY(document.replace_document(geometry::Document{}));
         QVERIFY(table->indexWidget(table->model()->index(0, LayerListModel::kName)) == nullptr);
         QCOMPARE(document.document().layers().layers().front().name, std::string{"Default"});
         QVERIFY(!document.document().can_undo());

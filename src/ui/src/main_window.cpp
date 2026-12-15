@@ -13,16 +13,21 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QKeySequence>
+#include <QLabel>
 #include <QList>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QProgressBar>
+#include <QPushButton>
 #include <QSettings>
 #include <QSize>
 #include <QStatusBar>
 #include <QString>
 #include <QStringView>
+#include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -46,6 +51,7 @@
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
+#include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/gumball.hpp"
 #include "lilivy/ui/interchange.hpp"
 #include "lilivy/ui/layers_panel.hpp"
@@ -173,6 +179,7 @@ MainWindow::MainWindow(DocumentController& document)
     connect(&gumball, &Gumball::refused, this, &MainWindow::report);
     // The status bar holds the toggles, and takes them over (Qt parent
     // ownership); they apply what the settings say at once.
+    add_job_status();
     auto& toggles = make_child<StatusToggles>(*statusBar(), document, commands, osnap, gumball);
     statusBar()->addPermanentWidget(&toggles);
     // The Command dock goes in first, under the views; Quick and Layers,
@@ -238,11 +245,24 @@ MainWindow::MainWindow(DocumentController& document)
     QAction* select_all = edit->addAction(tr("Select &All"));
     select_all->setObjectName(u"select_all"_s);
     select_all->setShortcuts(QKeySequence::SelectAll);
-    QAction* select_none = edit->addAction(tr("Select &None"));
+    // Esc is shown beside Select None, which it is when nothing else
+    // claims it; the key itself is the window's `escape` action below, so
+    // that choosing the menu item only ever empties the selection.
+    QAction* select_none = edit->addAction(tr("Select &None") + u"\tEsc"_s);
     select_none->setObjectName(u"select_none"_s);
-    select_none->setShortcut(QKeySequence(Qt::Key_Escape));
     connect(select_all, &QAction::triggered, document_, &DocumentController::select_all);
     connect(select_none, &QAction::triggered, document_, &DocumentController::select_none);
+    // Esc: the command that waits, then the job that runs, then the
+    // selection (`CommandPanel::escape`).
+    auto& escape = make_child<QAction>(*this);
+    escape.setObjectName(u"escape"_s);
+    escape.setShortcut(QKeySequence(Qt::Key_Escape));
+    addAction(&escape);
+    connect(&escape, &QAction::triggered, this, [this] {
+        if (!commands_->escape()) {
+            document_->select_none();
+        }
+    });
     edit->addSeparator();
     // The Delete command's own action, which narrates in the log as a button
     // does: Del reaches it from the command line only when nothing is typed.
@@ -315,6 +335,14 @@ MainWindow::MainWindow(DocumentController& document)
         }
     });
     connect(document_, &DocumentController::rejected, this, &MainWindow::report);
+    connect(document_, &DocumentController::busy_changed, this, [this](bool busy) {
+        update_history_actions();
+        if (!busy && close_after_job_) {
+            close_after_job_ = false;
+            // Out of the job's landing, which this signal ends.
+            QTimer::singleShot(0, this, [this] { close(); });
+        }
+    });
     document_changed();
 }
 
@@ -338,9 +366,56 @@ void MainWindow::document_changed() {
                          .colour = QColor(item.colour.red, item.colour.green, item.colour.blue)};
     });
     grid_->set_scene(scene);
-    undo_->setEnabled(document.can_undo());
-    redo_->setEnabled(document.can_redo());
+    update_history_actions();
     update_title();
+}
+
+void MainWindow::update_history_actions() {
+    const geometry::Document& document = document_->document();
+    undo_->setEnabled(!document_->busy() && document.can_undo());
+    redo_->setEnabled(!document_->busy() && document.can_redo());
+}
+
+bool MainWindow::refuses_while_busy() {
+    if (!document_->busy()) {
+        return false;
+    }
+    report(busy_refusal(document_->jobs().title()));
+    return true;
+}
+
+void MainWindow::add_job_status() {
+    auto& row = make_child<QWidget>(*statusBar());
+    row.setObjectName(u"job_status"_s);
+    auto& layout = make_child<QHBoxLayout>(row);
+    row.setLayout(&layout);
+    layout.setContentsMargins(0, 0, 0, 0);
+    auto& title = make_child<QLabel>(row);
+    title.setObjectName(u"job_title"_s);
+    layout.addWidget(&title);
+    auto& progress = make_child<QProgressBar>(row);
+    progress.setObjectName(u"job_progress"_s);
+    constexpr int kSteps = 1000;
+    progress.setRange(0, kSteps);
+    layout.addWidget(&progress);
+    auto& cancel = make_child<QPushButton>(row);
+    cancel.setObjectName(u"job_cancel"_s);
+    cancel.setText(tr("Cancel"));
+    layout.addWidget(&cancel);
+    row.setVisible(false);
+    statusBar()->addPermanentWidget(&row);
+
+    GeometryJobs& jobs = document_->jobs();
+    connect(&cancel, &QPushButton::clicked, &jobs, &GeometryJobs::cancel);
+    connect(&jobs, &GeometryJobs::busy_changed, &row, [&row, &title, &progress, &jobs](bool busy) {
+        title.setText(jobs.title());
+        progress.setValue(0);
+        row.setVisible(busy);
+    });
+    connect(&jobs, &GeometryJobs::progressed, &row,
+            [&progress](const QString& /*title*/, double fraction) {
+                progress.setValue(static_cast<int>(fraction * kSteps));
+            });
 }
 
 void MainWindow::update_title() {
@@ -378,6 +453,19 @@ bool MainWindow::may_discard() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+    // A job's edit must not land in a document whose window is gone: the
+    // job is cancelled, its edit dropped, and the window closes, asking
+    // about unsaved changes as ever, once it has ended.
+    if (document_->busy()) {
+        if (!close_after_job_) {
+            report(tr("Cancelling %1; the window closes once it has stopped")
+                       .arg(document_->jobs().title()));
+        }
+        close_after_job_ = true;
+        document_->jobs().cancel();
+        event->ignore();
+        return;
+    }
     if (may_discard()) {
         KDDockWidgets::QtWidgets::MainWindow::closeEvent(event);
     } else {
@@ -386,18 +474,22 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 }
 
 void MainWindow::choose_new() {
-    if (!may_discard()) {
+    if (refuses_while_busy() || !may_discard()) {
         return;
     }
     geometry::Document empty;
     empty.mark_clean();  // Nothing in it to lose.
-    // Before the replacement, whose `changed` sets the title.
-    path_.clear();
-    document_->replace_document(std::move(empty));
+    // Before the replacement, whose `changed` sets the title; put back if
+    // it is refused, so that a save never writes one design under
+    // another's name.
+    QString previous = std::exchange(path_, QString{});
+    if (!document_->replace_document(std::move(empty))) {
+        path_ = std::move(previous);
+    }
 }
 
 void MainWindow::choose_open() {
-    if (!may_discard()) {
+    if (refuses_while_busy() || !may_discard()) {
         return;
     }
     const QString path =
@@ -408,6 +500,9 @@ void MainWindow::choose_open() {
 }
 
 bool MainWindow::open_from(const QString& path) {
+    if (refuses_while_busy()) {
+        return false;
+    }
     // A design opened under another name could never be saved back to it.
     if (const auto refused = not_a_design(path)) {
         report(*refused);
@@ -418,8 +513,13 @@ bool MainWindow::open_from(const QString& path) {
         report(QString::fromStdString(loaded.error().message));
         return false;
     }
-    path_ = path;  // Before the replacement, whose `changed` sets the title.
-    document_->replace_document(*std::move(loaded));
+    // Before the replacement, whose `changed` sets the title; put back if
+    // it is refused.
+    QString previous = std::exchange(path_, path);
+    if (!document_->replace_document(*std::move(loaded))) {
+        path_ = std::move(previous);
+        return false;
+    }
     grid_->zoom_extents();
     report(tr("Opened %1").arg(QFileInfo(path).fileName()));
     return true;
@@ -532,6 +632,9 @@ std::optional<PrintExport> MainWindow::print_to(const QString& path,
 }
 
 void MainWindow::choose_import() {
+    if (refuses_while_busy()) {
+        return;
+    }
     const QString path = QFileDialog::getOpenFileName(
         this, tr("Import"), {}, tr("STEP or STL (*.step *.stp *.stl);;All files (*)"));
     if (!path.isEmpty()) {
