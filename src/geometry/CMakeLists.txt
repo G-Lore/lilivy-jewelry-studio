@@ -11,6 +11,7 @@ add_library(lilivy_geometry STATIC
     src/display.cpp
     src/edit.cpp
     src/fillet.cpp
+    src/head.cpp
     src/gem.cpp
     src/import_check.cpp
     src/interchange.cpp
@@ -23,6 +24,7 @@ add_library(lilivy_geometry STATIC
     src/profile_wire.cpp
     src/progress.cpp
     src/ring.cpp
+    src/setting.cpp
     src/shape.cpp
     src/surface.cpp
     src/sweep.cpp
