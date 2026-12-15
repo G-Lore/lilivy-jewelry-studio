@@ -56,6 +56,8 @@
 > hole below; `difference` then takes the seats out of the metal, or
 > `cut gems` makes the cutters and takes the seats out in one step,
 > keeping the gems and no cutter.
+> `gems along` sets a row of stones along a curve on an object, a gap
+> apart at their girdles, evened out round a closed curve, in one step.
 > On a Settings tab, `head` makes a prong head for each selected gem:
 > prongs round its girdle and a gallery rail below, one plain solid on a
 > Settings layer, to unite with the shank (ADR025).
@@ -76,7 +78,7 @@
 > construction grid, and the status bar switches Osnap, the gumball, Grid
 > Snap (0.1 to 1 mm) and Ortho, beside the cursor's coordinates and the
 > current layer.
-> Next: the rest of M3's settings — gems along a curve, halos and pavé.
+> Next: the rest of M3's settings — halos and pavé.
 
 ## How to read this
 
@@ -96,7 +98,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 71% | 311 | Ring sizes in four scales, shank profiles, the mesh (welded, its closure counted, for printing) and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; prong heads' numbers and placements, and stones spaced in a row along a line, done; halos' and pavé's to come |
 | geometry | In build | 65% | 265 | OpenCASCADE through vcpkg; a box, the curved solids and six curves, checked against the modeling tolerance, and a curve sampled evenly by length; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids, stoppable through an interrupt that also reports progress, as is the print export; a deep copy sharing nothing, what a worker thread is handed (ADR024); fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); a cutter for every cut, turned or of flat faces, a plain solid with no link to its gem; a prong head for every cut, its prongs and gallery rail fused into one plain solid (ADR025); a ring's rail and shank, turned, or swept round the rail to a taper; the exact point and normal of a shape near a click; STEP and STL import and export, and STL for printing (solids only, closed, manifold and apart, with a shrinkage allowance); the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 85% | 181 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer, and `cut gems`, the seats of the selected gems cut in the metal picked first in one step; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; the `head` command on a Settings tab, a prong head for each selected gem on a Settings layer; File > Export for Printing, reporting the metal's weight cast; booleans, cutters and heads run on one worker thread, the document busy meanwhile, with progress and Cancel in the status bar; the other modeling tools to come |
+| ui | In build | 85% | 187 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer, and `cut gems`, the seats of the selected gems cut in the metal picked first in one step, and `gems along`, a row of gems along a curve on an object; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; the `head` command on a Settings tab, a prong head for each selected gem on a Settings layer; File > Export for Printing, reporting the metal's weight cast; booleans, cutters, heads and rows of gems run on one worker thread, the document busy meanwhile, with progress and Cancel in the status bar; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -339,6 +341,14 @@ and stable in real use).
       job and one undo step, a plain solid named after its gem on a
       Settings layer (made in the same step when missing; ADR025), a
       button on its own Settings tab
+- [x] Gems along a curve: `gems along <cut> <size> <gap> [material]
+      [depth]` on an object and a curve, picked in that order (refusing
+      a curve or a gem first, no curve second and a negative gap by
+      name), sets a row of gems in one job and one undo step on the Gems
+      layer, spaced by chords along the curve, each on the surface
+      nearest it (on an open surface, facing the curve's side), its
+      length along the curve; the log gives the count and the nearest
+      neighbours' gap
 - [x] Rings: `ring rail`, `ring profile` and `ring shank` (a size as a
       scale and a value, a profile kind, a width and a thickness, and a
       top width and thickness that taper it), each refusal under the word

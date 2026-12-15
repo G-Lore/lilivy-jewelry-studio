@@ -357,6 +357,18 @@ inline constexpr std::array kCommands{
         .changes = Changes::Document,
         .needs = Needs::Nothing},
     CommandDescriptor{
+        .name = "gems along",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Gems Along"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "A row of gems of the cut, size and gap typed (round 1.5 0.2) along the curve "
+            "selected second, on the object selected first"),
+        .tab = RibbonTab::Gems,
+        .group = 1,
+        .quick = false,
+        .changes = Changes::Document,
+        .needs = Needs::Selection},
+    CommandDescriptor{
         .name = "cutter",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Cutter"),
         .tooltip = QT_TRANSLATE_NOOP(

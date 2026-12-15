@@ -25,6 +25,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/role.hpp"
+#include "lilivy/core/spacing.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -392,6 +393,233 @@ private Q_SLOTS:
             QCOMPARE(bench.last_logged(), attempt.refused);
             QCOMPARE(bench.objects().size(), count);
         }
+    }
+
+    // #97: three 1.5 mm stones along a 6.4 mm arc lying on a cylinder's
+    // side, sunk 0.5 mm, in one job and one undo step: each on the Gems
+    // layer, its table facing straight out from the axis, its girdle on the
+    // arc's height, and the girdles no nearer than the gap typed. Sunk, the
+    // centres draw in to a 9.5 mm radius: spaced as on the arc, the girdles
+    // came 0.22 mm apart, and the row is spaced wider. A fourth would not fit.
+    void gems_along_sets_a_row_on_a_cylinder() {
+        Bench bench;
+        bench.type(u"cylinder 0,0,0 0,0,1 10 4"_s);
+        const geometry::ObjectId cylinder = bench.last_added();
+        bench.type(u"arc 10,0,2 9.8,1.989974874,2 8,6,2"_s);
+        const geometry::ObjectId arc = bench.last_added();
+
+        bench.select(std::array{cylinder, arc});
+        bench.type(u"gems along round 1.5 0.3 diamond 0.5"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const QString logged = bench.last_logged();
+        QVERIFY2(logged.startsWith(u"Added 3 gems along 'Arc', neighbouring girdles "_s),
+                 qPrintable(logged));
+        QCOMPARE(bench.objects().size(), 5U);
+        const auto gems_layer = bench.document.document().layers().id_of(kGemsLayer);
+        QVERIFY(gems_layer.has_value());
+        std::vector<core::Gem> gems;
+        for (const geometry::Object& stone : bench.objects().subspan(2)) {
+            QCOMPARE(stone.name, "Round 1.50 mm Diamond");
+            QVERIFY(stone.layer == *gems_layer);
+            const auto* gem = std::get_if<core::Gem>(&stone.role);
+            QVERIFY(gem != nullptr);
+            const core::Frame& frame = gem->frame();
+            const double radius = std::hypot(frame.origin().x, frame.origin().y);
+            QVERIFY2(std::abs(radius - 9.5) < 1e-6, qPrintable(QString::number(radius)));
+            QVERIFY(std::abs(frame.origin().z - 2.0) < 1e-6);
+            QVERIFY(std::abs(frame.z().x - (frame.origin().x / radius)) < 1e-6);
+            QVERIFY(std::abs(frame.z().y - (frame.origin().y / radius)) < 1e-6);
+            QVERIFY(std::abs(frame.z().z) < 1e-6);
+            // Its length along the arc, which runs round the axis.
+            QVERIFY(std::abs(frame.x().z) < 1e-6);
+            gems.push_back(*gem);
+        }
+        for (std::size_t index = 1; index < gems.size(); ++index) {
+            const double gap = core::girdle_gap(gems[index - 1], gems[index]).value();
+            // Within the 5 µm a round girdle's 64 sides stand off its circle.
+            QVERIFY2(gap >= 0.3 - 0.005, qPrintable(QString::number(gap)));
+        }
+
+        bench.type(u"undo"_s);
+        QCOMPARE(bench.objects().size(), 2U);
+        QVERIFY(!bench.document.document().layers().id_of(kGemsLayer).has_value());
+    }
+
+    // A surface that is no solid's has no outside: each stone faces the
+    // side its curve lies on, here a curve 0.5 mm off either face of a
+    // flat sheet standing in the XZ plane.
+    void gems_along_a_sheet_face_the_curve() {
+        Bench bench;
+        bench.type(u"line 0,0,0 10,0,0"_s);
+        const geometry::ObjectId base = bench.last_added();
+        bench.select(std::array{base});
+        bench.type(u"extrude 0,0,10"_s);
+        const geometry::ObjectId sheet = bench.last_added();
+        QVERIFY(!geometry::is_solids(bench.object(sheet).shape));
+
+        for (const double side : {0.5, -0.5}) {
+            bench.type(u"line 4,%1,5 6,%1,5"_s.arg(side));
+            const geometry::ObjectId curve = bench.last_added();
+            bench.select(std::array{sheet, curve});
+            bench.type(u"gems along round 1.5 0.3"_s);
+            QVERIFY(wait_for_job(bench.document));
+            QCOMPARE(bench.last_logged(), u"Added 1 gem along 'Line'"_s);
+            const auto* gem = std::get_if<core::Gem>(&bench.objects().back().role);
+            QVERIFY(gem != nullptr);
+            QVERIFY(std::abs(gem->frame().origin().y) < 1e-6);
+            QVERIFY2(std::abs(gem->frame().z().y - std::copysign(1.0, side)) < 1e-6,
+                     qPrintable(QString::number(gem->frame().z().y)));
+        }
+    }
+
+    // A row faces one side, the side the curve lies on as a whole: a curve
+    // that crosses the sheet, 10 µm on one face at the first stone and on
+    // the other at the second, does not turn its stones back to back.
+    void gems_along_a_sheet_face_one_side() {
+        Bench bench;
+        bench.type(u"line 0,0,0 10,0,0"_s);
+        const geometry::ObjectId base = bench.last_added();
+        bench.select(std::array{base});
+        bench.type(u"extrude 0,0,10"_s);
+        const geometry::ObjectId sheet = bench.last_added();
+        bench.type(u"polyline 4,0.01,5 5.5,0.01,5 5.8,-0.01,5 7.5,-0.01,5"_s);
+        const geometry::ObjectId crossing = bench.last_added();
+
+        bench.select(std::array{sheet, crossing});
+        bench.type(u"gems along round 1.5 0.3"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const QString logged = bench.last_logged();
+        QVERIFY2(logged.startsWith(u"Added 2 gems along 'Polyline'"_s), qPrintable(logged));
+        const auto* first = std::get_if<core::Gem>(&bench.objects()[3].role);
+        const auto* second = std::get_if<core::Gem>(&bench.objects()[4].role);
+        QVERIFY(first != nullptr && second != nullptr);
+        QVERIFY(std::abs(std::abs(first->frame().z().y) - 1.0) < 1e-6);
+        QVERIFY2(std::abs(first->frame().z().y - second->frame().z().y) < 1e-6,
+                 qPrintable(QString::number(second->frame().z().y)));
+    }
+
+    // Round a loop the gaps are even, so spacing the row a little wider
+    // gives the same row until a stone is dropped. Six stones round a
+    // 2.06 mm cylinder, sunk 0.475 mm, draw in under the gap: the row
+    // takes one stone fewer at once, rather than trying the same six
+    // eight times and refusing.
+    void gems_along_a_loop_drops_a_stone_to_keep_the_gap() {
+        Bench bench;
+        bench.type(u"cylinder 0,0,0 0,0,1 2.06 4"_s);
+        const geometry::ObjectId cylinder = bench.last_added();
+        bench.type(u"circle 0,0,2 2.06"_s);
+        const geometry::ObjectId ring = bench.last_added();
+
+        bench.select(std::array{cylinder, ring});
+        bench.type(u"gems along round 1.5 0.3 diamond 0.475"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const QString logged = bench.last_logged();
+        QVERIFY2(logged.startsWith(u"Added 5 gems along 'Circle', neighbouring girdles "_s),
+                 qPrintable(logged));
+        std::vector<core::Gem> gems;
+        for (const geometry::Object& stone : bench.objects().subspan(2)) {
+            const auto* gem = std::get_if<core::Gem>(&stone.role);
+            QVERIFY(gem != nullptr);
+            gems.push_back(*gem);
+        }
+        QCOMPARE(gems.size(), 5U);
+        for (std::size_t index = 0; index < gems.size(); ++index) {
+            const double gap =
+                core::girdle_gap(gems[index], gems[(index + 1) % gems.size()]).value();
+            QVERIFY2(gap >= 0.3 - 0.005, qPrintable(QString::number(gap)));
+        }
+    }
+
+    // On a curved sheet the side is the curve's on average, not summed: a
+    // stone's place on a chord between the curve's samples sags off the
+    // surface toward its hollow, by 0.6 µm on a 0.5 mm radius, and four
+    // such sags summed passed the 1 µm a side needs and turned the row in.
+    // On this open half-pipe of 300°, with the curve lying in it, the
+    // stones face out from the axis, away from the curve's middle.
+    void gems_along_a_curved_sheet_faces_out() {
+        Bench bench;
+        bench.type(u"arc -0.4330127,0.25,0 0.5,0,0 -0.4330127,-0.25,0"_s);
+        const geometry::ObjectId base = bench.last_added();
+        bench.select(std::array{base});
+        bench.type(u"extrude 0,0,2"_s);
+        const geometry::ObjectId sheet = bench.last_added();
+        QVERIFY(!geometry::is_solids(bench.object(sheet).shape));
+        bench.type(u"arc -0.4330127,0.25,1 0.5,0,1 -0.4330127,-0.25,1"_s);
+        const geometry::ObjectId curve = bench.last_added();
+
+        bench.select(std::array{sheet, curve});
+        bench.type(u"gems along round 0.6 0.1"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const QString logged = bench.last_logged();
+        QVERIFY2(logged.startsWith(u"Added "_s), qPrintable(logged));
+        QVERIFY(bench.objects().size() >= 5U);  // Two stones at least.
+        for (const geometry::Object& stone : bench.objects().subspan(3)) {
+            const auto* gem = std::get_if<core::Gem>(&stone.role);
+            QVERIFY(gem != nullptr);
+            const core::Frame& frame = gem->frame();
+            const double radius = std::hypot(frame.origin().x, frame.origin().y);
+            QVERIFY2(std::abs(frame.z().x - (frame.origin().x / radius)) < 1e-6 &&
+                         std::abs(frame.z().y - (frame.origin().y / radius)) < 1e-6,
+                     qPrintable(u"%1 %2"_s.arg(frame.z().x).arg(frame.z().y)));
+        }
+    }
+
+    // `gems along` takes the object first and the curve second, a gap of
+    // 0 or more, and a curve long enough for a stone: anything else is
+    // refused, naming what, and adds nothing. `gem` is still `gem`.
+    void gems_along_refuses_what_it_cannot_set() {
+        Bench bench;
+        bench.type(u"cylinder 0,0,0 0,0,1 10 4"_s);
+        const geometry::ObjectId cylinder = bench.last_added();
+        bench.type(u"box 1 1 1"_s);
+        const geometry::ObjectId box = bench.last_added();
+        bench.type(u"arc 10,0,2 9.8,1.989974874,2 8,6,2"_s);
+        const geometry::ObjectId arc = bench.last_added();
+        bench.type(u"line 10,0,1 10,0,2"_s);
+        const geometry::ObjectId short_line = bench.last_added();
+        const std::size_t count = bench.objects().size();
+
+        struct Attempt {
+            std::vector<geometry::ObjectId> picks;
+            QString line;
+            QString refused;
+        };
+        const std::array attempts{
+            Attempt{.picks = {cylinder, box},
+                    .line = u"gems along round 1.5 0.3"_s,
+                    .refused = u"'Box' is not a curve: select the object to set the gems on "
+                               "first, then the curve"_s},
+            Attempt{.picks = {arc, cylinder},
+                    .line = u"gems along round 1.5 0.3"_s,
+                    .refused = u"'Arc' is a curve: select the object to set the gems on first, "
+                               "then the curve"_s},
+            Attempt{.picks = {cylinder},
+                    .line = u"gems along round 1.5 0.3"_s,
+                    .refused = u"Select the object to set the gems on, then the curve: 1 object "
+                               "is selected"_s},
+            Attempt{.picks = {cylinder, arc},
+                    .line = u"gems along round 1.5 -0.1"_s,
+                    .refused = u"The gap between the girdles is 0 mm or more"_s}};
+        for (const Attempt& attempt : attempts) {
+            bench.select(attempt.picks);
+            bench.type(attempt.line);
+            QVERIFY(!bench.document.busy());
+            QCOMPARE(bench.last_logged(), attempt.refused);
+            QCOMPARE(bench.objects().size(), count);
+        }
+
+        // Refused by the job, before any gem is made: no stone fits.
+        bench.select(std::array{cylinder, short_line});
+        bench.type(u"gems along round 1.5 0.3"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(),
+                 u"No Round 1.50 mm Diamond fits along 'Line' with a 0.3 mm gap"_s);
+        QCOMPARE(bench.objects().size(), count);
+
+        bench.select({});
+        bench.type(u"gem round 1.5"_s);
+        QCOMPARE(bench.last_logged(), u"Point on surface; Enter or Esc to finish:"_s);
+        bench.type(u""_s);
     }
 };
 

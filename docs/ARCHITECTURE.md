@@ -365,7 +365,7 @@ from a `.lilivy` file.
 - **Long geometry on the worker (ADR024):** `GeometryJobs`
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
   time on a `std::jthread`; `union`, `difference`, `intersection`,
-  `cutter`, `cut gems` and `head` are jobs. A command checks its selection on the UI thread, then
+  `cutter`, `cut gems`, `head` and `gems along` are jobs. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result
@@ -404,6 +404,23 @@ from a `.lilivy` file.
   (`kSettingsLayer`, `layer_colours.hpp`), made in the same undo step
   when missing, as the Gems and Cutters layers are. Its buttons are on
   the Settings tab of the ribbon, after Rings. `head` is the first.
+- **Gems along a curve:** `gems along` takes the object first, then the
+  curve (`geometry::is_curve`), and checks both and every word on the UI
+  thread. Its job samples the curve every 0.05 mm at most
+  (`geometry::sample_curve`), spaces the stones by chords
+  (`core::space_along`), and sets each on the object's surface nearest
+  its place on the curve (`geometry::surface_frame`), its length along
+  the curve. A solid gives the outward normal; a surface that is no
+  solid's has no outside, so the row's normals are turned to agree from
+  stone to stone and then, all together, to the side the curve stands
+  off to. Set on the surface and sunk by the depth, the centres can draw
+  in: the job measures neighbouring girdles (`core::girdle_gap`) and spaces the
+  row wider by what the nearest pair fell short (round a loop, at least
+  to one stone fewer, its gaps being even), until it keeps the gap
+  within 5 µm, or refuses after eight tries. Only then are the gems
+  meshed, through `Edit::add_gem` on the Gems layer, one group, one undo
+  step. `gems` is a word of no other command, so `gem` still resolves to
+  `gem`.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without

@@ -98,6 +98,7 @@ qt_add_resources(lilivy_ui "icons"
         icons/extrude.svg
         icons/fillet.svg
         icons/gem.svg
+        icons/gems-along.svg
         icons/head.svg
         icons/intersection.svg
         icons/layer-current.svg

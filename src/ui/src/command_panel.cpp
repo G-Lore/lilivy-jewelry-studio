@@ -50,6 +50,7 @@
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/setting.hpp"
 #include "lilivy/core/snap.hpp"
+#include "lilivy/core/spacing.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
@@ -67,6 +68,7 @@
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/setting.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/surface.hpp"
 #include "lilivy/geometry/sweep.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/alloy_title.hpp"
@@ -209,6 +211,116 @@ constexpr double kUncutShare = 1e-9;
 /// cabochon's 4/3, 1.05 for an asscher's.
 constexpr int kRatioDigits = 3;
 
+/// How far apart, at most, `gems along` samples its curve: a stone's
+/// centre lies on the chords between the samples, which stand off a 5 mm
+/// radius by 0.06 µm.
+constexpr Millimetres kAlongStep{0.05};
+
+/// The places after the point a gap is told to in the log.
+constexpr int kGapDecimals = 3;
+
+double dot(const core::Vector3& lhs, const core::Vector3& rhs) noexcept {
+    return (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
+}
+
+core::Vector3 between(const core::Point3& from, const core::Point3& to) noexcept {
+    return {.x = to.x - from.x, .y = to.y - from.y, .z = to.z - from.z};
+}
+
+core::Vector3 reversed(const core::Vector3& vector) noexcept {
+    return {.x = -vector.x, .y = -vector.y, .z = -vector.z};
+}
+
+/// The normals of a row of stones on a surface that is no solid's, which
+/// has no outside, all turned to the one side the curve lies on: `nearest`
+/// either side. Each normal is first turned to agree with the one before
+/// it (a fold sharper than a right angle defeats this: #134), then the
+/// row takes the side its stations stand off the surface to, on average
+/// over the row; where the curve lies in the surface, the side its
+/// stations stand off `middle`, the middle of its points, to; else the
+/// side +Z is on. An average within the modeling tolerance is no side: a
+/// station on a chord between samples sags off a curved surface by far
+/// less, however many stations there are.
+/// side +Z is on. A sum within the modeling tolerance is no side.
+std::vector<core::Vector3> facing_the_curve(std::span<const geometry::SurfacePoint> nearest,
+                                            std::span<const core::Station> stations,
+                                            const core::Point3& middle) {
+    std::vector<core::Vector3> normals;
+    normals.reserve(nearest.size());
+    for (const geometry::SurfacePoint& each : nearest) {
+        const core::Vector3& normal = each.normal;
+        normals.push_back(!normals.empty() && dot(normal, normals.back()) < 0.0 ? reversed(normal)
+                                                                                : normal);
+    }
+    const auto side_of = [&](auto offset) {
+        double sum = 0.0;
+        for (std::size_t index = 0; index < normals.size(); ++index) {
+            sum += dot(offset(index), normals[index]);
+        }
+        return sum / static_cast<double>(normals.size());
+    };
+    const double tolerance = geometry::kModelingTolerance.value();
+    for (const double side :
+         {side_of(
+              [&](std::size_t index) { return between(nearest[index].point, stations[index].at); }),
+          side_of([&](std::size_t index) { return between(middle, stations[index].at); }),
+          side_of([](std::size_t /*index*/) { return kUp; })}) {
+        if (side < -tolerance) {
+            std::ranges::transform(normals, normals.begin(), reversed);
+            return normals;
+        }
+        if (side > tolerance) {
+            return normals;
+        }
+    }
+    return normals;
+}
+
+/// How near neighbouring girdles of a row may come under the gap asked
+/// for and the row still keep it: what a retry would gain is lost in the
+/// kernel's tolerance. The gap measured is the solids' own, between their
+/// girdle polygons, whose corners stand 0.12 % of the radius beyond the
+/// round's circle: two straight 1.5 mm neighbours spaced on the circles
+/// measure 1.8 µm under the gap, and 6 mm ones 7 µm, which a retry makes
+/// up.
+constexpr double kGapSlack = 0.005;
+
+/// How many times `gems along` spaces its row again, wider, when the
+/// stones set on the surface come nearer than the gap.
+constexpr int kSpacingTries = 8;
+
+/// How far past a loop's even chord, as a share of it, a retry spaces its
+/// row: beyond the share `core::space_along` lets a chord fall short of
+/// the spacing and still take it, so the loop takes one stone fewer.
+constexpr double kPastTheChord = 1e-9;
+
+/// The middle of `points`: their mean.
+core::Point3 middle_of(std::span<const core::Point3> points) {
+    core::Point3 sum{.x = 0.0, .y = 0.0, .z = 0.0};
+    for (const core::Point3& each : points) {
+        sum.x += each.x;
+        sum.y += each.y;
+        sum.z += each.z;
+    }
+    const auto many = static_cast<double>(std::max<std::size_t>(points.size(), 1));
+    return {.x = sum.x / many, .y = sum.y / many, .z = sum.z / many};
+}
+
+/// How near the girdles of the nearest two neighbours in the row `gems`
+/// come: each stone and the next, and round a loop (`closed`) the last and
+/// the first too, unless there are only two. Stones that are no
+/// neighbours, on a curve that doubles back, are not measured. Infinite
+/// for fewer than two.
+double nearest_gap(std::span<const core::Gem> gems, bool closed) {
+    const std::size_t pairs = closed && gems.size() > 2 ? gems.size() : gems.size() - 1;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (std::size_t index = 0; gems.size() > 1 && index < pairs; ++index) {
+        nearest = std::min(nearest,
+                           core::girdle_gap(gems[index], gems[(index + 1) % gems.size()]).value());
+    }
+    return nearest;
+}
+
 /// Whether every one of `shapes` is a flat closed curve: what capping
 /// them into a solid needs.
 bool all_flat_closed(std::span<const geometry::Shape> shapes) {
@@ -340,6 +452,10 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("cut gems", {}, &CommandPanel::run_cut_gems);
     add_command("head", {optional_count("prongs"), optional_length("wire")},
                 &CommandPanel::run_head);
+    add_command("gems along",
+                {text("cut"), text("size"), length("gap"), optional_text("material"),
+                 optional_length("depth")},
+                &CommandPanel::run_gems_along);
     add_command("ring rail", {text("scale"), text("size")}, &CommandPanel::run_ring_rail);
     add_command("ring profile", {text("kind"), length("width"), length("thickness")},
                 &CommandPanel::run_ring_profile);
@@ -997,7 +1113,8 @@ void CommandPanel::run_gem(const ParsedCommand& command) {
     }
 }
 
-std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedCommand& command) {
+std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedCommand& command,
+                                                                std::size_t material_at) {
     const auto keys_of = [](const auto& table) {
         QStringList keys;
         for (const auto& each : table) {
@@ -1026,12 +1143,12 @@ std::optional<CommandPanel::GemChoice> CommandPanel::gem_choice(const ParsedComm
         return std::nullopt;
     }
     core::GemMaterial material = core::GemMaterial::Diamond;
-    if (command.arguments.size() > 2) {
-        const std::string typed_material = text_at(command, 2);
+    if (command.arguments.size() > material_at) {
+        const std::string typed_material = text_at(command, material_at);
         const std::optional<core::GemMaterial> parsed = core::parse_gem_material(typed_material);
         if (!parsed) {
             report_error(
-                command.arguments.at(2).column,
+                command.arguments.at(material_at).column,
                 tr("No gem material is named '%1'; type one of %2")
                     .arg(QString::fromStdString(typed_material), keys_of(core::kGemMaterials)));
             return std::nullopt;
@@ -1288,6 +1405,232 @@ void CommandPanel::run_head(const ParsedCommand& command) {
             return Edit::group(std::move(parts));
         },
         done);
+}
+
+void CommandPanel::run_gems_along(const ParsedCommand& command) {
+    constexpr std::size_t kGapAt = 2;
+    constexpr std::size_t kMaterialAt = 3;
+    constexpr std::size_t kDepthAt = 4;
+    const std::optional<GemChoice> choice = gem_choice(command, kMaterialAt);
+    if (!choice) {
+        return;
+    }
+    const Millimetres gap = length_at(command, kGapAt);
+    if (!(gap.value() >= 0.0)) {
+        report_error(command.arguments.at(kGapAt).column,
+                     tr("The gap between the girdles is 0 mm or more"));
+        return;
+    }
+    const Millimetres depth =
+        command.arguments.size() > kDepthAt ? length_at(command, kDepthAt) : Millimetres{0.0};
+    if (!selection_counts(2, 2, tr("Select the object to set the gems on, then the curve"))) {
+        return;
+    }
+    const auto ids = document_->selection().ids();
+    const geometry::Object& target = selected_object(ids[0]);
+    const geometry::Object& curve = selected_object(ids[1]);
+    const QString order = tr("select the object to set the gems on first, then the curve");
+    if (geometry::is_curve(target.shape)) {
+        report(tr("'%1' is a curve: %2").arg(QString::fromStdString(target.name), order));
+        return;
+    }
+    if (std::holds_alternative<core::Gem>(target.role)) {
+        report(tr("'%1' is a gem: %2").arg(QString::fromStdString(target.name), order));
+        return;
+    }
+    if (!geometry::is_curve(curve.shape)) {
+        report(tr("'%1' is not a curve: %2").arg(QString::fromStdString(curve.name), order));
+        return;
+    }
+    // Every stone is of the one cut, size and material: named once, here.
+    const auto probe =
+        core::Gem::make(choice->cut, choice->size, choice->material, core::Frame::world());
+    if (!probe) {
+        report(tr("No gem of that cut and size can be made"));  // `gem_choice` made one.
+        return;
+    }
+
+    // On the Gems layer, made in the same step if the document has none:
+    // the id the table will give it is known before the group is applied,
+    // and nothing changes the table while the job runs (busy).
+    const core::LayerTable& layers = document_->document().layers();
+    const std::optional<core::LayerId> existing = layers.id_of(kGemsLayer);
+    const core::LayerId layer = existing.value_or(layers.next_id());
+    const QPointer<CommandPanel> panel{this};
+    run_job(tr("Gems Along"), std::array{ids[0], ids[1]},
+            [panel, order = AlongOrder{.choice = *choice,
+                                       .gap = gap,
+                                       .depth = depth,
+                                       .layer = layer,
+                                       .add_layer = !existing,
+                                       .name = gem_object_name(*probe),
+                                       .target_name = target.name,
+                                       .curve_name = curve.name}](
+                std::span<const JobInput> inputs, const geometry::Interrupt& interrupt)
+                -> std::expected<Landing, geometry::GeometryError> {
+                return gems_along(inputs, interrupt, order).transform([&panel](AlongRow row) {
+                    return Landing{[panel, row = std::move(row)]() mutable {
+                        if (panel) {
+                            panel->push(std::move(row.edit), row.done);
+                        }
+                    }};
+                });
+            });
+}
+
+std::expected<CommandPanel::AlongRow, geometry::GeometryError> CommandPanel::gems_along(
+    std::span<const JobInput> inputs, const geometry::Interrupt& interrupt,
+    const AlongOrder& order) {
+    const auto sampled = geometry::sample_curve(inputs[1].shape, kAlongStep);
+    if (!sampled) {
+        return std::unexpected(sampled.error());
+    }
+    auto gems = spaced_row(*sampled, inputs[0].shape, order, interrupt);
+    if (!gems) {
+        return std::unexpected(gems.error());
+    }
+    std::vector<Edit> parts;
+    parts.reserve(gems->size() + 1);
+    if (order.add_layer) {
+        parts.push_back(Edit::add_layer(std::string{kGemsLayer}, kGemsLayerColour));
+    }
+    // A stage per gem: meshing them is most of the job.
+    for (std::size_t index = 0; index < gems->size(); ++index) {
+        if (interrupt.stopped()) {
+            return std::unexpected(
+                geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                        .message = "the gems along a curve were cancelled"});
+        }
+        interrupt.stage(index, gems->size());
+        auto added = Edit::add_gem(order.name, order.layer, (*gems)[index], kDisplayDeflection);
+        if (!added) {
+            return std::unexpected(added.error());
+        }
+        parts.push_back(*std::move(added));
+        interrupt.report(1.0);
+    }
+    const QString along = QString::fromStdString(order.curve_name);
+    QString done =
+        gems->size() == 1
+            ? tr("Added 1 gem along '%1'").arg(along)
+            : tr("Added %1 gems along '%2', neighbouring girdles %3 mm apart at the nearest")
+                  .arg(QString::number(gems->size()), along,
+                       QLocale().toString(nearest_gap(*gems, sampled->closed), 'f', kGapDecimals));
+    // One edit, one undo step, the layer with them.
+    return AlongRow{
+        .edit = parts.size() == 1 ? std::move(parts.front()) : Edit::group(std::move(parts)),
+        .done = std::move(done)};
+}
+
+std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::spaced_row(
+    const geometry::SampledCurve& curve, const geometry::Shape& surface, const AlongOrder& order,
+    const geometry::Interrupt& interrupt) {
+    const QString along = QString::fromStdString(order.curve_name);
+    const core::Point3 middle = middle_of(curve.points);
+    const bool solid = geometry::is_solids(surface);
+    const double gap = order.gap.value();
+    // Spaced on the curve, the stones set on the surface (and sunk by the
+    // depth) can come nearer: on a convex surface their centres draw in.
+    // Each try widens the spacing by what the last one fell short.
+    const double stone = order.choice.size.length().value();
+    double wider = 0.0;
+    for (int attempt = 0; attempt < kSpacingTries; ++attempt) {
+        const std::vector<core::Station> stations = core::space_along(
+            curve.points, curve.closed, order.choice.size.length(), Millimetres{gap + wider});
+        if (stations.empty() && attempt > 0) {
+            break;  // Stones fitted at the gap, but drawn in, too few keep it.
+        }
+        if (stations.empty()) {
+            return std::unexpected(geometry::GeometryError{
+                .kind = geometry::GeometryErrorKind::InvalidArgument,
+                .message =
+                    tr("No %1 fits along '%2' with a %3 mm gap")
+                        .arg(QString::fromStdString(order.name), along, QLocale().toString(gap))
+                        .toStdString()});
+        }
+        auto gems = row_along(surface, solid, stations, middle, order, interrupt);
+        if (!gems) {
+            return gems;
+        }
+        const double nearest = nearest_gap(*gems, curve.closed);
+        if (nearest >= gap - kGapSlack) {
+            return gems;
+        }
+        wider += gap - nearest;
+        // Round a loop the gaps are evened out: the same count gives the
+        // same row until the spacing passes its chord, so take one stone
+        // fewer at least.
+        if (curve.closed && stations.size() > 1) {
+            const double chord =
+                std::hypot(stations[1].at.x - stations[0].at.x, stations[1].at.y - stations[0].at.y,
+                           stations[1].at.z - stations[0].at.z);
+            wider = std::max(wider, chord - stone - gap + (chord * kPastTheChord));
+        }
+    }
+    return std::unexpected(geometry::GeometryError{
+        .kind = geometry::GeometryErrorKind::InvalidArgument,
+        .message =
+            tr("The stones along '%1' cannot keep a %2 mm gap on '%3'")
+                .arg(along, QLocale().toString(gap), QString::fromStdString(order.target_name))
+                .toStdString()});
+}
+
+std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::row_along(
+    const geometry::Shape& surface, bool solid, std::span<const core::Station> stations,
+    const core::Point3& middle, const AlongOrder& order, const geometry::Interrupt& interrupt) {
+    const QString along = QString::fromStdString(order.curve_name);
+    const QString target = QString::fromStdString(order.target_name);
+    std::vector<geometry::SurfacePoint> nearest;
+    nearest.reserve(stations.size());
+    for (std::size_t index = 0; index < stations.size(); ++index) {
+        if (interrupt.stopped()) {
+            return std::unexpected(
+                geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                        .message = "the gems along a curve were cancelled"});
+        }
+        // A solid gives its outward normal whatever the side asked.
+        auto found = geometry::surface_frame(surface, stations[index].at, kUp);
+        if (!found) {
+            return std::unexpected(geometry::GeometryError{
+                .kind = found.error().kind,
+                .message = tr("No point of '%1' for stone %2 along '%3': %4")
+                               .arg(target, QString::number(index + 1), along,
+                                    QString::fromStdString(found.error().message))
+                               .toStdString()});
+        }
+        nearest.push_back(*found);
+    }
+    std::vector<core::Vector3> normals;
+    if (solid) {
+        normals.reserve(nearest.size());
+        std::ranges::transform(nearest, std::back_inserter(normals),
+                               &geometry::SurfacePoint::normal);
+    } else {
+        normals = facing_the_curve(nearest, stations, middle);
+    }
+    std::vector<core::Gem> gems;
+    gems.reserve(stations.size());
+    for (std::size_t index = 0; index < stations.size(); ++index) {
+        // Its length along the curve: a curve that runs into the surface
+        // there, or a depth that puts the stone out of reach, gives none.
+        const auto gem =
+            core::Frame::on_surface(nearest[index].point, normals[index], order.depth,
+                                    stations[index].tangent, core::Degrees{0.0})
+                .transform_error([](core::FrameError) { return core::GemError::SizeOutOfRange; })
+                .and_then([&order](const core::Frame& frame) {
+                    return core::Gem::make(order.choice.cut, order.choice.size,
+                                           order.choice.material, frame);
+                });
+        if (!gem) {
+            return std::unexpected(geometry::GeometryError{
+                .kind = geometry::GeometryErrorKind::InvalidArgument,
+                .message = tr("Stone %1 along '%2' cannot sit on '%3' there")
+                               .arg(QString::number(index + 1), along, target)
+                               .toStdString()});
+        }
+        gems.push_back(*gem);
+    }
+    return gems;
 }
 
 void CommandPanel::run_move(const ParsedCommand& command) {
