@@ -32,10 +32,8 @@ struct CutterValues {
     Millimetres top_extension;
     /// The gap between the pavilion and the cutter's sloping wall below it,
     /// square to the wall, carried on down past the hole, where they come
-    /// nearest: exactly that for the round brilliant, at least that for the
-    /// other cuts, whose deepest points can set the wall lower (except by a
-    /// heart's cleft, where it can fall a few hundredths short of a large
-    /// clearance, #110); under a cabochon, the gap below its flat base.
+    /// nearest, for every faceted cut; under a cabochon, the gap below its
+    /// flat base.
     Millimetres pavilion_clearance;
     /// The hole under the stone: its width, a share of the stone's width,
     /// and its length about the same share of the stone's length (see
@@ -147,8 +145,10 @@ struct CutterSection {
 /// section of the wall is the outline scaled by a share in between, so
 /// every wall is flat and the sloping part is a cone over the outline: its
 /// slope is the pavilion's angle across the stone's width (shallower along
-/// its length), and points along each pavilion edge are checked to be
-/// inside it. The stone is inside its cutter, whatever the spec.
+/// its length, and steeper on a side nearer the centre), and points along
+/// each pavilion edge are checked to be inside it by `pavilion_clearance`,
+/// square to its nearest face. The stone is inside its cutter, whatever
+/// the spec.
 [[nodiscard]] std::optional<std::vector<CutterSection>> cutter_sections(const Gem& gem,
                                                                         const CutterSpec& spec);
 

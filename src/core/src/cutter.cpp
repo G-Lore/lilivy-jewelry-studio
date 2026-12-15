@@ -28,6 +28,56 @@ double radians(Degrees angle) noexcept {
     return angle.value() * std::numbers::pi / kHalfTurnDegrees;
 }
 
+/// The pavilion's angle of `gem`, in radians: its slope from the girdle's
+/// plane.
+double pavilion_angle(const Gem& gem) noexcept {
+    return radians(gem.proportions().values().pavilion_angle);
+}
+
+double dot(const Vector3& lhs, const Vector3& rhs) noexcept {
+    return (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
+}
+
+Vector3 cross(const Vector3& lhs, const Vector3& rhs) noexcept {
+    return {.x = (lhs.y * rhs.z) - (lhs.z * rhs.y),
+            .y = (lhs.z * rhs.x) - (lhs.x * rhs.z),
+            .z = (lhs.x * rhs.y) - (lhs.y * rhs.x)};
+}
+
+/// How far `point` is from the ray from the origin along `along`.
+double ray_distance(const Vector3& point, const Vector3& along) noexcept {
+    const double share = std::max(0.0, dot(point, along) / dot(along, along));
+    return std::hypot(point.x - (share * along.x), point.y - (share * along.y),
+                      point.z - (share * along.z));
+}
+
+/// How far `point` is from the flat wedge between the rays from the origin
+/// along `from` and along `to`: from the plane they span where `point`'s
+/// foot on it is between them, else from the nearer ray.
+double wedge_distance(const Vector3& point, const Vector3& from, const Vector3& to) noexcept {
+    const Vector3 normal = cross(from, to);
+    const double area = dot(normal, normal);
+    if (area > 0.0) {
+        const double off = dot(point, normal) / area;
+        const Vector3 foot{.x = point.x - (off * normal.x),
+                           .y = point.y - (off * normal.y),
+                           .z = point.z - (off * normal.z)};
+        // The foot as a share of each ray, by the Gram matrix of the two.
+        const double from_from = dot(from, from);
+        const double from_to = dot(from, to);
+        const double to_to = dot(to, to);
+        const double along_from = dot(foot, from);
+        const double along_to = dot(foot, to);
+        const double determinant = (from_from * to_to) - (from_to * from_to);
+        const double of_from = ((along_from * to_to) - (along_to * from_to)) / determinant;
+        const double of_to = ((along_to * from_from) - (along_from * from_to)) / determinant;
+        if (of_from >= 0.0 && of_to >= 0.0) {
+            return std::abs(off) * std::sqrt(area);
+        }
+    }
+    return std::min(ray_distance(point, from), ray_distance(point, to));
+}
+
 bool within(double value, double least, double most) noexcept {
     return value >= least && value <= most;
 }
@@ -47,6 +97,14 @@ constexpr int kHalvings = 60;
 /// How many stretches each edge of a stone's facets is cut into, for the
 /// points along it the slope is made to hold.
 constexpr int kEdgeSamples = 24;
+
+/// How many times a slope carried on up may double how far it widens, to
+/// hold a point with its clearance: far more than any clearance the
+/// ranges allow needs.
+constexpr int kDoublings = 32;
+
+/// How much a slope carried on up widens from one try to the next.
+constexpr double kWidening = 2.0;
 
 /// The least lag a slope is given, if it has one: a straight wall under
 /// the girdle any shorter would be a sliver of a face no kernel makes.
@@ -162,14 +220,15 @@ bool is_inside(const Outline& outline, const Point2& point) noexcept {
     return inside;
 }
 
-/// The furthest `fits(by)` holds, for `by` from 0 to `most`, where it holds
-/// at 0 and, once it fails, fails further on: `most` if it holds there.
+/// The furthest `fits(by)` holds, for `by` from `least` to `most`, where it
+/// holds at `least` and, once it fails, fails further on: `most` if it holds
+/// there.
 template <typename Fits>
-double furthest_fitting(double most, const Fits& fits) {
+double furthest_fitting(double least, double most, const Fits& fits) {
     if (fits(most)) {
         return most;
     }
-    double holds = 0.0;
+    double holds = least;
     double fails = most;
     for (int halving = 0; halving < kHalvings; ++halving) {
         const double middle = (holds + fails) / 2.0;
@@ -195,9 +254,10 @@ struct Slope {
 
 /// The slope at the pavilion's angle of `gem`, closing in by `closing`
 /// into the hole, that holds every one of `points` on the girdle's bottom
-/// `girdle_bottom` or below it, with `clearance` to spare square to it. A
-/// point holds at a closing in when `holds(point, by)`, for `by` up to
-/// `most`, where the wall has closed in all the way.
+/// `girdle_bottom` or below it, its lag then lengthened by `spare` across.
+/// A point holds at a closing in when `holds(point, by)`, for `by` up to
+/// `most`, where the wall has closed in all the way; a `by` below 0 is the
+/// slope carried on up, wider than the girdle's wall.
 ///
 /// Each point is held by the slope carried on down past the hole, a cone
 /// for a round stone: so the hole, narrower than the slope above it, holds
@@ -206,9 +266,8 @@ struct Slope {
 /// `kLeastLag`.
 template <typename Holds>
 Slope slope_holding(const Gem& gem, const std::vector<Point3>& points, double girdle_bottom,
-                    double closing, double most, double clearance, const Holds& holds) {
-    const double angle = radians(gem.proportions().values().pavilion_angle);
-    const double tangent = std::tan(angle);
+                    double closing, double most, double spare, const Holds& holds) {
+    const double tangent = std::tan(pavilion_angle(gem));
     double lag = std::numeric_limits<double>::lowest();
     for (const Point3& point : points) {
         const double depth = girdle_bottom - point.z;
@@ -220,12 +279,16 @@ Slope slope_holding(const Gem& gem, const std::vector<Point3>& points, double gi
         if (needed <= most && holds(point, std::max(needed, 0.0))) {
             continue;  // The slope so far holds it already.
         }
-        const double reach =
-            furthest_fitting(most, [&holds, &point](double by) { return holds(point, by); });
-        lag = std::max(lag, run - reach);
+        const auto fits = [&holds, &point](double by) { return holds(point, by); };
+        // Held by the wall closed in by nothing, or carried on up and out
+        // until it holds the point: by the width at a time, doubled.
+        double least = 0.0;
+        for (int doubling = 0; doubling < kDoublings && !fits(least); ++doubling) {
+            least = least == 0.0 ? -most : least * kWidening;
+        }
+        lag = std::max(lag, run - furthest_fitting(least, most, fits));
     }
-    // The clearance square to the wall is this much across.
-    const double held = std::max(0.0, lag + (clearance / std::sin(angle)));
+    const double held = std::max(0.0, lag + spare);
     return {.tangent = tangent,
             .lag = held > 0.0 ? std::max(held, kLeastLag) : 0.0,
             .closing = closing};
@@ -295,11 +358,12 @@ std::optional<CutterProfile> cutter_profile(const Gem& gem, const CutterSpec& sp
     const double girdle_bottom = -girdle_top;
     const double stone_top = std::ranges::max(corners | std::views::transform(&Point3::z));
     const double top = top_of(values, girdle_top, stone_top);
-    const Slope slope =
-        slope_holding(gem, local_edge_points(gem), girdle_bottom, wall - hole, wall,
-                      values.pavilion_clearance.value(), [wall](const Point3& point, double by) {
-                          return std::hypot(point.x, point.y) <= wall - by;
-                      });
+    // A cone: the clearance square to its wall is this much across.
+    const double spare = values.pavilion_clearance.value() / std::sin(pavilion_angle(gem));
+    const Slope slope = slope_holding(gem, local_edge_points(gem), girdle_bottom, wall - hole, wall,
+                                      spare, [wall](const Point3& point, double by) {
+                                          return std::hypot(point.x, point.y) <= wall - by;
+                                      });
     const double straight_bottom = girdle_bottom - (slope.lag * slope.tangent);
     const double narrowed = girdle_bottom - ((slope.closing + slope.lag) * slope.tangent);
     const double bottom = std::min(lowest_of(corners), narrowed) - values.hole_depth.value();
@@ -332,11 +396,39 @@ std::optional<std::vector<CutterSection>> cutter_sections(const Gem& gem, const 
     // A wall closed in by `by` across the width is the wall scaled about the
     // centre to a half width `by` narrower; inside it is inside the wall
     // once scaled back out. It closes in all the way short of a sliver.
+    //
+    // Its slope is a cone over the outline, each side a flat face: from its
+    // apex, `rise` up the rays through the wall's points. A point is held
+    // with the clearance when it is inside and no face is nearer (#110):
+    // across the width, a face of a side nearer the centre slopes steeper.
+    const double clearance = values.pavilion_clearance.value();
+    const double tangent = std::tan(pavilion_angle(gem));
+    const double rise = tangent * half_width;
+    std::vector<Vector3> rays;
+    rays.reserve(wall.points.size());
+    std::ranges::transform(wall.points, std::back_inserter(rays), [rise](const Point2& point) {
+        return Vector3{.x = point.x, .y = point.y, .z = rise};
+    });
+    const auto clear = [&rays, clearance](const Vector3& from_apex) {
+        for (std::size_t at = 0; at < rays.size(); ++at) {
+            if (wedge_distance(from_apex, rays.at(at), rays.at((at + 1) % rays.size())) <
+                clearance) {
+                return false;
+            }
+        }
+        return true;
+    };
     const Slope slope = slope_holding(
         gem, local_edge_points(gem), girdle_bottom, half_width - hole, half_width - kCoincidence,
-        values.pavilion_clearance.value(), [&wall, half_width](const Point3& point, double by) {
+        0.0, [&wall, &clear, half_width, tangent, clearance](const Point3& point, double by) {
             const double out = half_width / (half_width - by);
-            return is_inside(wall, {.x = point.x * out, .y = point.y * out});
+            if (!is_inside(wall, {.x = point.x * out, .y = point.y * out})) {
+                return false;
+            }
+            // Closed in by `by` at the point's height, the cone's apex is
+            // this far below it.
+            return clearance <= 0.0 ||
+                   clear({.x = point.x, .y = point.y, .z = tangent * (half_width - by)});
         });
     const double straight_bottom = girdle_bottom - (slope.lag * slope.tangent);
     const double narrowed = girdle_bottom - ((slope.closing + slope.lag) * slope.tangent);
