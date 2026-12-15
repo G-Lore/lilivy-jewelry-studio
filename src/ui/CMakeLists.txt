@@ -88,6 +88,7 @@ qt_add_resources(lilivy_ui "icons"
         icons/circle.svg
         icons/cone.svg
         icons/curve.svg
+        icons/cut-gems.svg
         icons/cutter.svg
         icons/cylinder.svg
         icons/delete.svg

@@ -385,6 +385,7 @@ private:
     void run_metal(const core::ParsedCommand& command);
     void run_gem(const core::ParsedCommand& command);
     void run_cutter(const core::ParsedCommand& command);
+    void run_cut_gems(const core::ParsedCommand& command);
     void run_ring_rail(const core::ParsedCommand& command);
     void run_ring_profile(const core::ParsedCommand& command);
     void run_ring_shank(const core::ParsedCommand& command);
@@ -574,6 +575,15 @@ private:
     /// shape added, meshed on the worker, as `result`. Logs `done` when it
     /// lands, or why not.
     void replace_selection_job(QString title, ResultBody result, ShapeJob make, QString done);
+
+    /// Cuts the seats of `gems` in `target`, as one job and one undo step:
+    /// a cutter for each (`geometry::make_cutter`, the standard spec), all
+    /// taken from the target in one difference, which replaces the target
+    /// with its name, layer and role. The gems stay; the cutters are not
+    /// kept. Refused, the object named in the log, if the target is a gem
+    /// or not a solid, or any of `gems` is not a gem. Both are objects of
+    /// the selection.
+    void seat_job(geometry::ObjectId target, std::span<const geometry::ObjectId> gems);
 
     /// Pushes `edit`, then logs `done` or the reason it was refused;
     /// returns whether it was pushed.

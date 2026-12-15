@@ -346,8 +346,8 @@ from a `.lilivy` file.
   clicks are two gems, and nothing is taken back or maximised.
 - **Long geometry on the worker (ADR024):** `GeometryJobs`
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
-  time on a `std::jthread`; `union`, `difference`, `intersection` and
-  `cutter` are jobs. A command checks its selection on the UI thread, then
+  time on a `std::jthread`; `union`, `difference`, `intersection`,
+  `cutter` and `cut gems` are jobs. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result
@@ -371,6 +371,12 @@ from a `.lilivy` file.
   the first metal object picked, else of the first picked, and the role
   `core::united_role` gives, so a part united into a shank is still the
   shank. Two alloys are refused, both named, before the job starts.
+  `cut gems` (`CommandPanel::seat_job`, the seating step every setting
+  ends in) takes the metal first, then gems: one job makes a cutter for
+  each and takes them all from the metal in one difference, and its edit
+  removes the metal alone and adds the result as it, so the gems stay
+  and no cutter is kept. It is not `replace_selection_job`, which would
+  remove every object selected, gems too (ADR022).
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
