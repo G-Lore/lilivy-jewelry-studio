@@ -16,12 +16,21 @@ namespace lilivy::ui {
 
 /// A tab of the ribbon, in the order the ribbon shows them. A tab is shown
 /// if and only if a row of `kCommands` names it (`ribbon_tabs`).
-enum class RibbonTab : std::uint8_t { Curve, Surface, Solid, Transform, Gems, Rings, View };
+enum class RibbonTab : std::uint8_t {
+    Curve,
+    Surface,
+    Solid,
+    Transform,
+    Gems,
+    Rings,
+    Settings,
+    View
+};
 
 /// Every tab there can be, in enum order.
 inline constexpr std::array kRibbonTabs{RibbonTab::Curve,     RibbonTab::Surface, RibbonTab::Solid,
                                         RibbonTab::Transform, RibbonTab::Gems,    RibbonTab::Rings,
-                                        RibbonTab::View};
+                                        RibbonTab::Settings,  RibbonTab::View};
 
 /// What a command's button needs before it is enabled: nothing, something
 /// selected, something to undo or something to redo.
@@ -402,6 +411,18 @@ inline constexpr std::array kCommands{
                       .quick = false,
                       .changes = Changes::Document,
                       .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "head",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Head"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "A prong head for each selected gem, its prongs and wire as typed (head 6 0.8) or "
+            "the stone's standard"),
+        .tab = RibbonTab::Settings,
+        .group = 1,
+        .quick = false,
+        .changes = Changes::Document,
+        .needs = Needs::Selection},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

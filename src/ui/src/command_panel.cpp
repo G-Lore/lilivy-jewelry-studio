@@ -48,6 +48,7 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/pick.hpp"
 #include "lilivy/core/role.hpp"
+#include "lilivy/core/setting.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
@@ -64,6 +65,7 @@
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/setting.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/sweep.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -131,6 +133,10 @@ ArgumentSpec optional_text(std::string name) {
 
 ArgumentSpec optional_length(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Length, .optional = true};
+}
+
+ArgumentSpec optional_count(std::string name) {
+    return {.name = std::move(name), .kind = ArgumentKind::Count, .optional = true};
 }
 
 ArgumentSpec optional_angle(std::string name) {
@@ -227,6 +233,38 @@ QString gem_refusal(const geometry::Object& gem) {
         .arg(QString::fromStdString(gem.name));
 }
 
+/// The prongs of a head for `gem`, named `name`: its standard spec with
+/// `prongs` and `wire` in place of its count and wire where given, the tip
+/// and the feet following the wire (`core::ProngSpec::standard`); or why
+/// not, a count or a wire out of range, or fewer prongs than its cut's
+/// corners.
+std::expected<core::ProngSpec, QString> head_spec(const std::string& name, const core::Gem& gem,
+                                                  std::optional<std::uint32_t> prongs,
+                                                  std::optional<Millimetres> wire) {
+    // A typed wire carries the tip and the feet with it, as the standard's.
+    auto spec =
+        wire ? core::ProngSpec::standard(gem, *wire)
+             : std::expected<core::ProngSpec, core::SettingError>{core::ProngSpec::standard(gem)};
+    if (spec && prongs) {
+        core::ProngValues values = spec->values();
+        values.count = *prongs;
+        spec = core::ProngSpec::make(values);
+    }
+    if (!spec) {
+        return std::unexpected(CommandPanel::tr("A head takes %1 to %2 prongs of %3 to %4 mm wire")
+                                   .arg(core::ProngSpec::kCountMinimum)
+                                   .arg(core::ProngSpec::kCountMaximum)
+                                   .arg(core::ProngSpec::kWireMinimum)
+                                   .arg(core::ProngSpec::kWireMaximum));
+    }
+    if (const std::uint32_t least = core::least_prongs(gem.cut()); spec->values().count < least) {
+        return std::unexpected(CommandPanel::tr("'%1' takes %2 prongs at least, one on each corner")
+                                   .arg(QString::fromStdString(name))
+                                   .arg(least));
+    }
+    return *spec;
+}
+
 /// The shapes of a job's inputs, in their order: owned by the job.
 std::vector<geometry::Shape> shapes_of(std::span<const JobInput> inputs) {
     std::vector<geometry::Shape> shapes;
@@ -300,6 +338,8 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                 &CommandPanel::run_gem);
     add_command("cutter", {}, &CommandPanel::run_cutter);
     add_command("cut gems", {}, &CommandPanel::run_cut_gems);
+    add_command("head", {optional_count("prongs"), optional_length("wire")},
+                &CommandPanel::run_head);
     add_command("ring rail", {text("scale"), text("size")}, &CommandPanel::run_ring_rail);
     add_command("ring profile", {text("kind"), length("width"), length("thickness")},
                 &CommandPanel::run_ring_profile);
@@ -1150,6 +1190,99 @@ void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
                 }
                 parts.push_back(*std::move(added));
                 interrupt.report(1.0);
+            }
+            // One edit, one undo step, the layer with them.
+            return Edit::group(std::move(parts));
+        },
+        done);
+}
+
+void CommandPanel::run_head(const ParsedCommand& command) {
+    const auto ids = document_->selection().ids();
+    if (ids.empty()) {
+        report(tr("Nothing is selected"));
+        return;
+    }
+    const auto plain = std::ranges::find_if(ids, [this](geometry::ObjectId id) {
+        return !std::holds_alternative<core::Gem>(selected_object(id).role);
+    });
+    if (plain != ids.end()) {
+        report(tr("'%1' is not a gem: select only gems to make their heads")
+                   .arg(QString::fromStdString(selected_object(*plain).name)));
+        return;
+    }
+    const std::optional<std::uint32_t> prongs =
+        command.arguments.empty() ? std::nullopt : std::optional{count_at(command, 0)};
+    const std::optional<Millimetres> wire =
+        command.arguments.size() > 1 ? std::optional{length_at(command, 1)} : std::nullopt;
+
+    // Each gem's head made to its standard spec, with what was typed in
+    // place of its count and wire: every refusal before the job starts.
+    struct Stone {
+        core::Gem gem;
+        std::string name;
+        core::ProngSpec spec;
+        core::GalleryValues gallery;
+    };
+    std::vector<Stone> stones;
+    stones.reserve(ids.size());
+    for (const geometry::ObjectId id : ids) {
+        const geometry::Object& stone = selected_object(id);
+        const auto* gem = std::get_if<core::Gem>(&stone.role);
+        if (gem == nullptr) {
+            return;  // Refused above, before any head was made.
+        }
+        const auto spec = head_spec(stone.name, *gem, prongs, wire);
+        if (!spec) {
+            report(spec.error());
+            return;
+        }
+        stones.push_back({.gem = *gem,
+                          .name = stone.name,
+                          .spec = *spec,
+                          .gallery = core::standard_gallery(*spec)});
+    }
+
+    // On the Settings layer, made in the same step if the document has
+    // none: the id the table will give it is known before the group is
+    // applied, and nothing changes the table while the job runs (busy).
+    const core::LayerTable& layers = document_->document().layers();
+    const std::optional<core::LayerId> existing = layers.id_of(kSettingsLayer);
+    const core::LayerId layer = existing.value_or(layers.next_id());
+    const QString done =
+        ids.size() == 1 ? tr("Added 1 head") : tr("Added %1 heads").arg(ids.size());
+    run_edit_job(
+        tr("Heads"), {},
+        [stones = std::move(stones), layer, add_layer = !existing](
+            std::span<const JobInput> /*inputs*/,
+            const geometry::Interrupt& interrupt) -> std::expected<Edit, geometry::GeometryError> {
+            std::vector<Edit> parts;
+            if (add_layer) {
+                parts.push_back(Edit::add_layer(std::string{kSettingsLayer}, kSettingsLayerColour));
+            }
+            // A stage per head, its union reporting into it (`make_head`).
+            for (std::size_t index = 0; index < stones.size(); ++index) {
+                const Stone& stone = stones[index];
+                interrupt.stage(index, stones.size());
+                const auto head =
+                    geometry::make_head(stone.gem, stone.spec, stone.gallery, interrupt);
+                if (!head) {
+                    if (head.error().kind == geometry::GeometryErrorKind::Cancelled) {
+                        return std::unexpected(head.error());
+                    }
+                    return std::unexpected(geometry::GeometryError{
+                        .kind = head.error().kind,
+                        .message = tr("No head for '%1': %2")
+                                       .arg(QString::fromStdString(stone.name),
+                                            QString::fromStdString(head.error().message))
+                                       .toStdString()});
+                }
+                auto added =
+                    Edit::add_object("Head — " + stone.name, layer, *head, kDisplayDeflection);
+                if (!added) {
+                    return std::unexpected(added.error());
+                }
+                parts.push_back(*std::move(added));
             }
             // One edit, one undo step, the layer with them.
             return Edit::group(std::move(parts));

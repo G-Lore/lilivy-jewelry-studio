@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <span>
 #include <utility>
 #include <variant>
@@ -30,6 +31,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 #include "wait_for_job.hpp"
@@ -290,6 +292,106 @@ private Q_SLOTS:
             QCOMPARE(bench.objects().size(), count);
         }
         QCOMPARE(bench.object(plate).revision, 0U);
+    }
+
+    // `head` on two gems makes two plain heads, one per gem, named after
+    // it, on a Settings layer made with them, in one job and one undo step;
+    // the gems stay as they were. A second `head` finds the layer made and
+    // makes no other.
+    void head_makes_a_head_per_gem_in_one_step() {
+        Bench bench;
+        const geometry::ObjectId first = bench.round_gem({.x = 0.0, .y = 0.0, .z = 0.0}, 1.5);
+        const geometry::ObjectId second = bench.round_gem({.x = 10.0, .y = 0.0, .z = 0.0}, 1.5);
+        const std::size_t layers = bench.document.document().layers().layers().size();
+
+        bench.select(std::array{first, second});
+        bench.type(u"head"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(), u"Added 2 heads"_s);
+        QCOMPARE(bench.objects().size(), 4U);
+        const auto settings = bench.document.document().layers().id_of(kSettingsLayer);
+        QVERIFY(settings.has_value());
+        QCOMPARE(bench.document.document().layers().layers().size(), layers + 1);
+        for (const geometry::Object& head : bench.objects().subspan(2)) {
+            QCOMPARE(head.name, "Head — Round Diamond");
+            QVERIFY(head.layer == *settings);
+            QVERIFY(head.role == core::ObjectRole{core::Plain{}});
+            QVERIFY(geometry::is_solids(head.shape));
+            QVERIFY(!head.mesh.triangles.empty());
+        }
+        QCOMPARE(bench.object(first).revision, 0U);
+
+        bench.type(u"undo"_s);
+        QCOMPARE(bench.objects().size(), 2U);
+        QVERIFY(!bench.document.document().layers().id_of(kSettingsLayer).has_value());
+        bench.type(u"redo"_s);
+
+        bench.select(std::array{first});
+        bench.type(u"head 3 0.5"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(), u"Added 1 head"_s);
+        QCOMPARE(bench.objects().size(), 5U);
+        QCOMPARE(bench.document.document().layers().layers().size(), layers + 1);
+        QVERIFY(bench.objects().back().layer == *settings);
+
+        // A typed wire carries the tips with it: a wire's diameter above the
+        // stone, 1.5 mm rather than the standard wire's 0.6.
+        bench.select(std::array{first});
+        bench.type(u"head 4 1.5"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const auto stone = core::bounds(bench.object(first).mesh);
+        const auto thick = core::bounds(bench.objects().back().mesh);
+        QVERIFY(stone.has_value() && thick.has_value());
+        const double above = thick->max.z - stone->max.z;
+        QVERIFY2(std::abs(above - 1.5) < 0.05, qPrintable(QString::number(above)));
+    }
+
+    // `head` takes gems only, and a count and a wire it can make: anything
+    // else is refused, naming what, and nothing starts.
+    void head_refuses_what_it_cannot_set() {
+        Bench bench;
+        const geometry::ObjectId gem = bench.round_gem({.x = 0.0, .y = 0.0, .z = 0.0}, 1.5);
+        bench.type(u"sphere 15,15 1"_s);
+        const geometry::ObjectId sphere = bench.last_added();
+        const auto princess =
+            core::Gem::make(core::Cut::Princess,
+                            core::GemSize::diameter(core::Millimetres{4.0}).value(),
+                            core::GemMaterial::Diamond, core::Frame::world())
+                .value();
+        auto added = geometry::Edit::add_gem("Princess Diamond",
+                                             bench.document.document().layers().current(), princess,
+                                             core::Millimetres{0.05});
+        QVERIFY(added && bench.document.push(*std::move(added)));
+        const geometry::ObjectId square = bench.last_added();
+        const std::size_t count = bench.objects().size();
+
+        struct Attempt {
+            std::vector<geometry::ObjectId> picks;
+            QString line;
+            QString refused;
+        };
+        const std::array attempts{
+            Attempt{.picks = {gem, sphere},
+                    .line = u"head"_s,
+                    .refused = u"'Sphere' is not a gem: select only gems to make their heads"_s},
+            Attempt{.picks = {}, .line = u"head"_s, .refused = u"Nothing is selected"_s},
+            Attempt{.picks = {gem},
+                    .line = u"head 13"_s,
+                    .refused = u"A head takes 3 to 12 prongs of 0.5 to 2 mm wire"_s},
+            Attempt{.picks = {gem},
+                    .line = u"head 4 0.3"_s,
+                    .refused = u"A head takes 3 to 12 prongs of 0.5 to 2 mm wire"_s},
+            Attempt{
+                .picks = {gem, square},
+                .line = u"head 3"_s,
+                .refused = u"'Princess Diamond' takes 4 prongs at least, one on each corner"_s}};
+        for (const Attempt& attempt : attempts) {
+            bench.select(attempt.picks);
+            bench.type(attempt.line);
+            QVERIFY(!bench.document.busy());
+            QCOMPARE(bench.last_logged(), attempt.refused);
+            QCOMPARE(bench.objects().size(), count);
+        }
     }
 };
 
