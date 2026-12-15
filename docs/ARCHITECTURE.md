@@ -100,7 +100,8 @@ from a `.lilivy` file.
   made into before another thread may touch it, ADR024), the solid primitives (a box, and the curved
   sphere, cylinder, cone and torus of `primitives.hpp`), the curves of
   `curves.hpp` (wires with no face: a line, a polyline, a circle, an arc, an
-  interpolated curve, a rectangle), the sweeps of `sweep.hpp` (extrude,
+  interpolated curve, a rectangle; `sample_curve`, a curve as points evenly
+  spaced by length, and whether it closes), the sweeps of `sweep.hpp` (extrude,
   revolve, a sweep along one rail or two, and loft: curves into surfaces, or
   capped into solids), the booleans of `boolean.hpp` (union, difference and
   intersection of solids; they run single-threaded, on the calling thread,

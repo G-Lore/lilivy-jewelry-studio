@@ -16,6 +16,7 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/wireframe.hpp"
+#include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/display.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -248,6 +249,67 @@ TEST(MakeRectangle, RejectsAFlatSideOrCornersAtTwoHeights) {
     expect_rejected(make_rectangle(kOrigin, Point3{2.0, 2.0, 1.0}));
     expect_rejected(make_rectangle(kOrigin, Point3{2.0, kNaN, 0.0}));
     EXPECT_TRUE(make_rectangle(kOrigin, Point3{2.0, 2.0, kTooClose}).has_value());
+}
+
+double distance(const Point3& from, const Point3& to) {
+    return std::hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+}
+
+// A circle sampled every 0.1 mm or less: 315 points evenly round it (2π ·
+// 5 / 0.1 is 314.2 spans), each on it, the first not repeated, closed.
+TEST(SampleCurve, PutsPointsEvenlyRoundACircle) {
+    constexpr Point3 kCentre{1.0, 2.0, 3.0};
+    constexpr double kRadius = 5.0;
+    const auto circle = make_circle(kCentre, kUp, Millimetres{kRadius});
+    ASSERT_TRUE(circle.has_value());
+    ASSERT_TRUE(is_curve(*circle));
+    const auto sampled = sample_curve(*circle, Millimetres{0.1});
+    ASSERT_TRUE(sampled.has_value()) << sampled.error().message;
+    EXPECT_TRUE(sampled->closed);
+    const std::vector<Point3>& points = sampled->points;
+    ASSERT_EQ(points.size(), 315U);
+    const double chord = distance(points[0], points[1]);
+    EXPECT_LE(chord, 0.1);
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        const Point3& point = points[index];
+        EXPECT_NEAR(std::hypot(point.x - kCentre.x, point.y - kCentre.y), kRadius, 1e-7);
+        EXPECT_NEAR(point.z, kCentre.z, 1e-7);
+        // The last back to the first too: evenly round the whole circle.
+        EXPECT_NEAR(distance(point, points[(index + 1) % points.size()]), chord, 1e-6) << index;
+    }
+}
+
+// An open curve keeps both its ends: 10 mm at most 3 mm apart is four
+// spans of 2.5 mm.
+TEST(SampleCurve, KeepsBothEndsOfAnOpenCurve) {
+    const auto line = make_line(kOrigin, Point3{10.0, 0.0, 0.0});
+    ASSERT_TRUE(line.has_value());
+    const auto sampled = sample_curve(*line, Millimetres{3.0});
+    ASSERT_TRUE(sampled.has_value()) << sampled.error().message;
+    EXPECT_FALSE(sampled->closed);
+    ASSERT_EQ(sampled->points.size(), 5U);
+    for (std::size_t index = 0; index < sampled->points.size(); ++index) {
+        EXPECT_NEAR(sampled->points[index].x, 2.5 * static_cast<double>(index), 1e-7);
+    }
+}
+
+// Only a curve is sampled, at a step the project can measure, into no
+// more than the cap's points.
+TEST(SampleCurve, RefusesWhatIsNotACurveOrAStep) {
+    const auto box = make_box(Millimetres{2.0}, Millimetres{2.0}, Millimetres{2.0});
+    ASSERT_TRUE(box.has_value());
+    EXPECT_FALSE(is_curve(*box));
+    const auto solid = sample_curve(*box, Millimetres{0.1});
+    ASSERT_FALSE(solid.has_value());
+    EXPECT_EQ(solid.error().kind, GeometryErrorKind::InvalidArgument);
+
+    const auto line = make_line(Point3{-500.0, 0.0, 0.0}, Point3{500.0, 0.0, 0.0});
+    ASSERT_TRUE(line.has_value());
+    for (const double step : {0.0, kTooClose, kNaN, kInfinity, 1001.0, 0.001}) {
+        const auto refused = sample_curve(*line, Millimetres{step});
+        ASSERT_FALSE(refused.has_value()) << step;
+        EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument) << step;
+    }
 }
 
 }  // namespace
