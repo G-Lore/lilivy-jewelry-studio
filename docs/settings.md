@@ -197,3 +197,43 @@ volume with any; that took 15 minutes in the debug build, so the tests
 keep only the 1.5 mm round with its eight stones, which Valgrind can
 afford, and keep the stones' places, the gaps and the line for every
 cut in `core`.
+
+## Pavé (`pave`)
+
+A pavé is a field of small stones packed close over a region of a
+surface, each sunk in a seat of its own, and held by beads of metal
+raised between them. The stones' places and the beads' are laid out
+flat, in the plane of the region's outline (`core/pave.hpp`); the command
+casts each one onto the surface.
+
+### The numbers
+
+| Value | Default | Range | Source |
+|---|---|---|---|
+| Stone | the cut and size typed, spaced as the circle its girdle fits in about its centre | 0.5 to 5 mm long, the size typed (a 5 mm round's circle is a hair over 5 mm) | The project's choice, as a halo's: 0.5 mm is the smallest gem the library makes |
+| Gap between neighbours' girdles | typed | 0 to 2 mm | The project's choice, as a halo's range |
+| Margin, the outermost girdles from the region's edge | the gap | 0 to 5 mm | The project's choice |
+| Depth, each girdle below the surface | the stone's top above its girdle's centre, so its table is level with the surface | 0 to 5 mm | The project's choice: pavé stones are set flush |
+| Bead | across, `2 × (pitch / √3 − reach + 0.05 × stone)`, where `pitch` is a stone and a gap and `reach` half a stone | 0.2 to 2 mm | The project's choice: a bead at the middle of three stones reaches a twentieth of a stone over each girdle |
+
+A 1 mm round at a 0.15 mm gap takes 0.43 mm beads.
+
+### Where the stones go
+
+The centres are packed hexagonally, the densest packing of equal
+circles: each a pitch (a stone and a gap) from its neighbours, in rows a
+pitch × √3/2 apart, every other row moved along by half a pitch. Every
+centre lies inside the region, at least the margin and half a stone from
+its edge. Of the lattice's positions in the plane, the one that takes
+the most stones wins, and of those that take as many, the one whose
+stones' middle is nearest the middle of the region; 16 by 16 positions
+across a pitch and two rows are tried. The region may be any closed
+outline, not only a convex one: a stone never sits over a notch.
+
+### Where the beads go
+
+Every three stones that are each other's neighbours take a bead at their
+centroid, a pitch over √3 from each. At the edge of the stones, a pair of
+neighbours with no third stone on one side takes a bead there all the
+same, where a third stone's centroid would be: as far from the two as an
+inner bead is from its three, so every bead holds its stones alike.
