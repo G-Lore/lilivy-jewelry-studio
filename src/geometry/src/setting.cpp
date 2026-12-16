@@ -8,6 +8,7 @@
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_Interpolate.hxx>
 #include <NCollection_HArray1.hxx>
@@ -246,6 +247,32 @@ std::expected<Shape, GeometryError> make_prong(const core::ProngPlacement& place
                                               detail::to_gp(placement.foot), axis),
                                      "prong");
             });
+    });
+}
+
+std::expected<Shape, GeometryError> make_bead(const core::Point3& point,
+                                              const core::Vector3& normal,
+                                              core::Millimetres diameter) noexcept {
+    return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
+        const double radius = diameter.value() / 2.0;
+        if (auto checked = detail::first_failure(
+                {detail::check_point("the bead's centre", point),
+                 detail::check_length("the bead's radius", core::Millimetres{radius})});
+            !checked) {
+            return std::unexpected{std::move(checked).error()};
+        }
+        return detail::to_direction("the bead's normal", normal).and_then([&](const gp_Dir& up) {
+            // The ball's poles 45° off the normal: on it, the curve the
+            // ball meets the surface on runs along its own equator, and
+            // square to it, past its poles a hair's breadth off a curved
+            // surface; the kernel's intersection loses either, and a union
+            // of such beads comes out invalid or in pieces.
+            const gp_Ax2 square{detail::to_gp(point), up};
+            const gp_Dir tilted{gp_Vec{up} + gp_Vec{square.XDirection()}};
+            return detail::valid(
+                BRepPrimAPI_MakeSphere{gp_Ax2{detail::to_gp(point), tilted}, radius}.Solid(),
+                "bead");
+        });
     });
 }
 

@@ -2,11 +2,15 @@
 #include "lilivy/geometry/setting.hpp"
 
 #include <gtest/gtest.h>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
+#include <gp_Pnt.hxx>
 
 #include <cmath>
 #include <expected>
+#include <limits>
 #include <numbers>
 #include <stop_token>
 #include <string>
@@ -22,6 +26,7 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/gem.hpp"
 #include "lilivy/geometry/interrupt.hpp"
+#include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "shape_access.hpp"
 
@@ -149,6 +154,71 @@ TEST(MakeProng, RefusesATipNoHigherThanTheWiresRadius) {
     const auto prong = make_prong(placement, Millimetres{0.8}, core::ProngTip::Round);
     ASSERT_FALSE(prong.has_value());
     EXPECT_EQ(prong.error().kind, GeometryErrorKind::InvalidArgument);
+}
+
+// A bead is one ball, centred on the point given, its axis the normal: a
+// valid solid of the ball's volume, reaching its radius from the point
+// every way. A normal with no length, a point not finite and a diameter of
+// nothing are refused.
+TEST(MakeBead, IsABallCentredOnThePoint) {
+    constexpr double kRadius = 0.2;
+    const core::Point3 at{.x = 1.0, .y = -2.0, .z = 3.0};
+    const auto bead = make_bead(at, {.x = 0.0, .y = 1.0, .z = 1.0}, Millimetres{2.0 * kRadius});
+    ASSERT_TRUE(bead.has_value()) << bead.error().message;
+    EXPECT_EQ(solids_in(*bead), 1);
+    EXPECT_NEAR(volume(*bead).value(), 4.0 * std::numbers::pi * kRadius * kRadius * kRadius / 3.0,
+                1e-9);
+    GProp_GProps properties;
+    BRepGProp::VolumeProperties(detail::ShapeAccess::occt(*bead), properties);
+    const gp_Pnt centre = properties.CentreOfMass();
+    EXPECT_NEAR(centre.X(), at.x, 1e-9);
+    EXPECT_NEAR(centre.Y(), at.y, 1e-9);
+    EXPECT_NEAR(centre.Z(), at.z, 1e-9);
+
+    for (const auto& refused :
+         {make_bead(at, {.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{0.4}),
+          make_bead({.x = std::numeric_limits<double>::quiet_NaN(), .y = 0.0, .z = 0.0},
+                    {.x = 0.0, .y = 0.0, .z = 1.0}, Millimetres{0.4}),
+          make_bead(at, {.x = 0.0, .y = 0.0, .z = 1.0}, Millimetres{0.0})}) {
+        ASSERT_FALSE(refused.has_value());
+        EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument);
+    }
+}
+
+// Twelve beads round a hexagon of stones on the side of a 10 mm cylinder,
+// as a pavé raises them, each centred on the surface: united with the
+// cylinder, they make one valid solid. With each ball's poles on its
+// normal, the curve it meets the surface on lay along its own equator, and
+// the union of all twelve came out invalid.
+TEST(MakeBead, BeadsOnACylinderUniteIntoOneSolid) {
+    constexpr double kCylinderRadius = 10.0;
+    constexpr double kPitch = 1.1673;
+    constexpr double kDiameter = 0.4482;
+    constexpr int kAround = 6;
+    const auto cylinder =
+        make_cylinder({.x = 0.0, .y = 0.0, .z = 0.0}, {.x = 0.0, .y = 0.0, .z = 1.0},
+                      Millimetres{kCylinderRadius}, Millimetres{4.0});
+    ASSERT_TRUE(cylinder.has_value()) << cylinder.error().message;
+    std::vector<Shape> parts{*cylinder};
+    // Between the middle stone and each two of the six about it, and
+    // beyond each pair of the six, about (10, 0, 2).
+    for (const double reach : {kPitch / std::numbers::sqrt3, 2.0 * kPitch / std::numbers::sqrt3}) {
+        for (int index = 0; index < kAround; ++index) {
+            const double turn = (std::numbers::pi / 6.0) + (index * std::numbers::pi / 3.0);
+            const double across = reach * std::cos(turn);
+            const double up = 2.0 + (reach * std::sin(turn));
+            const double out = std::sqrt((kCylinderRadius * kCylinderRadius) - (across * across));
+            const auto bead =
+                make_bead({.x = out, .y = across, .z = up},
+                          {.x = out / kCylinderRadius, .y = across / kCylinderRadius, .z = 0.0},
+                          Millimetres{kDiameter});
+            ASSERT_TRUE(bead.has_value()) << bead.error().message;
+            parts.push_back(*bead);
+        }
+    }
+    const auto united = boolean_union(parts);
+    ASSERT_TRUE(united.has_value()) << united.error().message;
+    EXPECT_EQ(solids_in(*united), 1);
 }
 
 TEST(MakeRail, ARoundOutlineMakesATorus) {

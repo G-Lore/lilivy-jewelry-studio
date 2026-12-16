@@ -29,6 +29,18 @@ namespace lilivy::geometry {
                                                              core::Millimetres wire,
                                                              core::ProngTip tip) noexcept;
 
+/// A pavé bead of `diameter` at `point` on a surface whose outward normal
+/// there is `normal`: a ball centred on the point, sunk into the surface
+/// by half, its poles 45° off the normal (in general position to the
+/// surface, which the kernel's union needs). United with the metal, its
+/// upper half stands above the surface between the stones it holds.
+/// `InvalidArgument` for a point that is not finite or is beyond
+/// `kModelingExtent`, a normal with no length, or a diameter whose radius
+/// is not a length (`kModelingTolerance` to `kModelingExtent`).
+[[nodiscard]] std::expected<Shape, GeometryError> make_bead(const core::Point3& point,
+                                                            const core::Vector3& normal,
+                                                            core::Millimetres diameter) noexcept;
+
 /// A rail of `wire` diameter round `outline`, a closed outline in the
 /// plane of `frame`'s x and y and placed by it: a tube about a smooth
 /// closed curve (a periodic B-spline) through points spaced evenly along
