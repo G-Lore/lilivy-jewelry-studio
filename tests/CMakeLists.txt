@@ -164,6 +164,7 @@ endif()
 # table fails its test.
 set(lilivy_ui_suites
     command_panel
+    settings_end_to_end
     main_window
     ribbon
     gumball
