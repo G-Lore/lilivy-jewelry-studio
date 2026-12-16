@@ -4,8 +4,14 @@
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 
 #include <cmath>
+#include <cstddef>
 #include <expected>
 #include <memory>
 #include <utility>
@@ -52,6 +58,15 @@ bool is_solids(const Shape& shape) noexcept {
                return detail::is_solids(detail::ShapeAccess::occt(shape));
            })
         .value_or(false);
+}
+
+std::size_t solid_count(const Shape& shape) noexcept {
+    return detail::guarded([&]() -> std::expected<std::size_t, GeometryError> {
+               NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> solids;
+               TopExp::MapShapes(detail::ShapeAccess::occt(shape), TopAbs_SOLID, solids);
+               return static_cast<std::size_t>(solids.Extent());
+           })
+        .value_or(0);
 }
 
 }  // namespace lilivy::geometry

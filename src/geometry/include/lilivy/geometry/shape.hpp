@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <expected>
 #include <memory>
 
@@ -59,6 +60,11 @@ private:
 /// face, edge or vertex outside them. What the booleans, fillets and
 /// chamfers take; false if the kernel cannot tell.
 [[nodiscard]] bool is_solids(const Shape& shape) noexcept;
+
+/// How many solids `shape` holds, each counted once however often the
+/// shape refers to it: 1 for a body in one piece, more for pieces that do
+/// not touch, 0 for a curve or a surface, or if the kernel cannot tell.
+[[nodiscard]] std::size_t solid_count(const Shape& shape) noexcept;
 
 /// The volume enclosed by `shape`, in cubic millimetres: never negative,
 /// whichever way the shape is oriented.

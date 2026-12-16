@@ -5,13 +5,17 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <expected>
 #include <limits>
 #include <utility>
 
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/boolean.hpp"
+#include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
@@ -92,6 +96,25 @@ TEST(Shape, StaysValidAfterBeingMovedFrom) {
     const Shape target = std::move(source);
     expect_volume(target, 1000.0);
     expect_volume(source, 1000.0);
+}
+
+// One piece is one solid, pieces apart are as many, and a curve is none.
+TEST(SolidCount, CountsThePieces) {
+    const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
+    ASSERT_TRUE(box.has_value()) << box.error().message;
+    EXPECT_EQ(solid_count(*box), 1U);
+
+    const auto first = make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{1.0});
+    const auto second = make_sphere({.x = 5.0, .y = 0.0, .z = 0.0}, Millimetres{1.0});
+    ASSERT_TRUE(first.has_value() && second.has_value());
+    const std::array apart{*first, *second};
+    const auto both = boolean_union(apart);
+    ASSERT_TRUE(both.has_value()) << both.error().message;
+    EXPECT_EQ(solid_count(*both), 2U);
+
+    const auto line = make_line({.x = 0.0, .y = 0.0, .z = 0.0}, {.x = 1.0, .y = 0.0, .z = 0.0});
+    ASSERT_TRUE(line.has_value()) << line.error().message;
+    EXPECT_EQ(solid_count(*line), 0U);
 }
 
 }  // namespace
