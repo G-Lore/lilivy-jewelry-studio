@@ -9,6 +9,7 @@
 #include <expected>
 #include <numbers>
 #include <stop_token>
+#include <string>
 #include <vector>
 
 #include "lilivy/core/facets.hpp"
@@ -170,6 +171,66 @@ TEST(MakeRail, RefusesTooFewPoints) {
     const auto rail = make_rail(two, Frame::world(), Millimetres{0.5});
     ASSERT_FALSE(rail.has_value());
     EXPECT_EQ(rail.error().kind, GeometryErrorKind::InvalidArgument);
+}
+
+TEST(MakeHaloFrame, EightStonesAboutA15CentreGiveOneSolidClearOfEveryStone) {
+    const Gem centre = stone(Cut::RoundBrilliant, 1.5);
+    const core::HaloSpec halo = core::HaloSpec::standard(Millimetres{0.8}).value();
+    const ProngSpec spec = ProngSpec::standard(stone(Cut::RoundBrilliant, 0.8));
+    const auto layout = core::halo_stations(centre, halo, spec);
+    ASSERT_TRUE(layout.has_value());
+    ASSERT_EQ(layout->stones.size(), 8U);
+    const auto frame = make_halo_frame(centre, halo, spec, Interrupt::never());
+    ASSERT_TRUE(frame.has_value()) << frame.error().message;
+    EXPECT_TRUE(is_solids(*frame));
+    EXPECT_EQ(solids_in(*frame), 1);
+    EXPECT_GT(volume(*frame).value_or(0.0), 0.0);
+    EXPECT_LT(shared(centre, *frame), kShared);
+    for (const Gem& halo_stone : layout->stones) {
+        EXPECT_LT(shared(halo_stone, *frame), kShared);
+    }
+}
+
+TEST(MakeHaloFrame, RefusesARingOfFewerThanThreeStones) {
+    const Gem centre = stone(Cut::RoundBrilliant, 0.5);
+    const core::HaloSpec halo = core::HaloSpec::make({.stone = Millimetres{5.0},
+                                                      .centre_gap = Millimetres{0.0},
+                                                      .stone_gap = Millimetres{0.0},
+                                                      .depth = Millimetres{0.0}})
+                                    .value();
+    const ProngSpec spec = ProngSpec::standard(stone(Cut::RoundBrilliant, 5.0));
+    const auto frame = make_halo_frame(centre, halo, spec, Interrupt::never());
+    ASSERT_FALSE(frame.has_value());
+    EXPECT_EQ(frame.error().kind, GeometryErrorKind::InvalidArgument);
+}
+
+TEST(MakeHaloFrame, SaysWhenStonesComeFurtherApartThanAProngSpans) {
+    // 1 mm stones 0.8 mm apart about a 1.5 mm centre, on 0.6 mm prongs:
+    // the layout is refused as too far apart, not as a place not finite.
+    const Gem centre = stone(Cut::RoundBrilliant, 1.5);
+    const core::HaloSpec halo = core::HaloSpec::make({.stone = Millimetres{1.0},
+                                                      .centre_gap = Millimetres{0.8},
+                                                      .stone_gap = Millimetres{0.8},
+                                                      .depth = Millimetres{0.0}})
+                                    .value();
+    const auto frame = make_halo_frame(
+        centre, halo, ProngSpec::standard(stone(Cut::RoundBrilliant, 1.0)), Interrupt::never());
+    ASSERT_FALSE(frame.has_value());
+    EXPECT_EQ(frame.error().kind, GeometryErrorKind::InvalidArgument);
+    EXPECT_NE(frame.error().message.find("further apart"), std::string::npos)
+        << frame.error().message;
+}
+
+TEST(MakeHaloFrame, StopsWhenInterrupted) {
+    std::stop_source source;
+    source.request_stop();
+    const Interrupt interrupt{source.get_token()};
+    const Gem centre = stone(Cut::RoundBrilliant, 1.5);
+    const auto frame =
+        make_halo_frame(centre, core::HaloSpec::standard(Millimetres{0.8}).value(),
+                        ProngSpec::standard(stone(Cut::RoundBrilliant, 0.8)), interrupt);
+    ASSERT_FALSE(frame.has_value());
+    EXPECT_EQ(frame.error().kind, GeometryErrorKind::Cancelled);
 }
 
 }  // namespace

@@ -59,4 +59,17 @@ namespace lilivy::geometry {
                                                             const core::GalleryValues& gallery,
                                                             const Interrupt& interrupt) noexcept;
 
+/// The frame of a halo about `centre`: its shared prongs and the rail
+/// below the halo stones through them (`core::halo_stations`: `make_prong`
+/// with `prongs`' wire and tip, `make_rail`), fused into one solid (the
+/// union of `boolean.hpp`). The halo stones themselves are not part of it.
+/// Plain: no role and no link to a gem. `InvalidArgument` if no ring of 3
+/// stones fits, if neighbours come further apart than a prong spans
+/// (`core::SettingError::GapTooWide`), or if a place is not finite; `Cancelled` once `interrupt`
+/// stops, between parts or inside the union; else as the parts and the
+/// union fail. As `make_head`, it sets no stage of `interrupt`.
+[[nodiscard]] std::expected<Shape, GeometryError> make_halo_frame(
+    const core::Gem& centre, const core::HaloSpec& halo, const core::ProngSpec& prongs,
+    const Interrupt& interrupt) noexcept;
+
 }  // namespace lilivy::geometry
