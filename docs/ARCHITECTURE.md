@@ -235,10 +235,14 @@ from a `.lilivy` file.
   ribbon, a File menu with New, Open, Save and Save As (`.lilivy` files,
   through `geometry::save_document` and `load_document`), Import, Export
   Selected, Export All and Export for Printing, and an Edit menu with Undo,
-  Redo, Select All, Select None and Delete; `import_file`, `export_file`
-  and `export_for_printing` (`interchange.hpp`), what the File menu runs
-  once its dialog has a file, the last leaving gems out and weighing the
-  metal objects cast, and `print_summary`, its report in words;
+  Redo, Select All, Select None and Delete; `import_file`, `export_file`,
+  `print_order` and `print_shapes` (`interchange.hpp`), what the File menu
+  runs once its dialog has a file: Export for Printing reads its order
+  (gems left out, the metal objects weighed cast) on the UI thread and
+  writes the file in a job on the document's worker, which Esc cancels:
+  into a folder of its own beside the file, which the landing moves into
+  place, so that a cancel, however late, leaves the file that was there;
+  and `print_summary`, its report in words;
   `DocumentController`, which holds the `geometry::Document`, takes every
   edit, undo and redo, and signals each change, and holds the `Selection`;
   `replace_document` puts another document in its place and signals
@@ -384,7 +388,8 @@ from a `.lilivy` file.
 - **Long geometry on the worker (ADR024):** `GeometryJobs`
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
   time on a `std::jthread`; `union`, `difference`, `intersection`,
-  `cutter`, `cut gems`, `head`, `gems along` and `halo` are jobs. A command checks its selection on the UI thread, then
+  `cutter`, `cut gems`, `head`, `gems along` and `halo` are jobs, and so
+  is File > Export for Printing. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result

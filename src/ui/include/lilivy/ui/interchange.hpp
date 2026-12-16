@@ -2,15 +2,20 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 #include <cstddef>
 #include <expected>
 #include <span>
+#include <vector>
 
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/print.hpp"
+#include "lilivy/geometry/shape.hpp"
 
 namespace lilivy::ui {
 
@@ -69,20 +74,41 @@ struct PrintExport {
 /// which only the solids are printed.
 enum class PrintScope : std::uint8_t { Chosen, Everything };
 
-/// Writes the objects `ids` name, gems left out, to the STL file at `path`
-/// for a printer or a casting house (`geometry::export_print_stl`, with
-/// `options`), or refuses with the reason, in words for the user, and
-/// writes nothing. An object that is not a solid, such as a ring's rail or
-/// profile curve, is refused by name when `scope` is `Chosen`, and left
-/// out and counted when it is `Everything`. Also refused: `ids` empty, or
-/// leaving nothing to print, solids that overlap, and every reason the
-/// geometry layer gives. That layer counts its inputs ("inputs 1 and 2
-/// overlap"), so with more than one object printed, its reason ends with
-/// the objects by number. A name with another extension than `.stl` (in
-/// any case) is refused.
-[[nodiscard]] std::expected<PrintExport, QString> export_for_printing(
+/// What Export for Printing writes, read from the document on the UI
+/// thread before the job starts: the objects whose solids go into the
+/// file, in order; their names, numbered as the geometry layer numbers its
+/// inputs ("1: Shank"); and what is counted before anything is written:
+/// the gems and the other objects left out, and the metal and its weight.
+struct PrintOrder {
+    std::vector<geometry::ObjectId> ids;
+    QStringList names;
+    /// Its `report` and `shrinkage` are set once the file is written.
+    PrintExport tally;
+};
+
+/// What Export for Printing of the objects `ids` to the STL file at `path`
+/// will write, gems left out; or why nothing can be, in words for the
+/// user. An object that is not a solid, such as a ring's rail or profile
+/// curve, is refused by name when `scope` is `Chosen`, and left out and
+/// counted when it is `Everything`. Also refused: `ids` empty, an id that
+/// names no object, leaving nothing to print, and a name with another
+/// extension than `.stl` (in any case).
+[[nodiscard]] std::expected<PrintOrder, QString> print_order(
     const geometry::Document& document, std::span<const geometry::ObjectId> ids, PrintScope scope,
-    const QString& path, const geometry::PrintOptions& options);
+    const QString& path);
+
+/// Writes `shapes`, the shapes of `order`'s objects in its order, to the
+/// STL file at `path` for a printer or a casting house
+/// (`geometry::export_print_stl`, with `options`, polling `interrupt`):
+/// what Export for Printing's job runs on the worker. The export is the
+/// order's tally with the file's report and the shrinkage; or the
+/// geometry's error, nothing written, its message in words for the user:
+/// that layer counts its inputs ("inputs 1 and 2 overlap"), so with more
+/// than one object printed, the message ends with the objects by number.
+/// A stop is `Cancelled`.
+[[nodiscard]] std::expected<PrintExport, geometry::GeometryError> print_shapes(
+    std::span<const geometry::Shape> shapes, const PrintOrder& order, const QString& path,
+    const geometry::PrintOptions& options, const geometry::Interrupt& interrupt);
 
 /// What `print` wrote, in lines for a person: solids and triangles, volume,
 /// size, the metal's weight cast (or that no object is metal), the scale

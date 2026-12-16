@@ -5,6 +5,7 @@
 
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -52,8 +53,9 @@ class Gumball;
 /// Export All (`export_selected`, `export_all`), which write objects to one;
 /// and Export for Printing… (`export_for_printing`), which asks for the
 /// print deflection and a shrinkage allowance (`print_options`, a dialog)
-/// before the file, and shows what it wrote in a message box
-/// (`print_report`). Each asks for the file with a dialog, then calls
+/// before the file, writes it as a job on the document's worker, and shows
+/// what it wrote in a message box (`print_report`, window-modal, opened
+/// without waiting for it) when the job lands. Each asks for the file with a dialog, then calls
 /// `open_from`, `save_to`, `import_from`, `export_to` or `print_to`. Save
 /// asks only for a design never saved. They are menu actions, not commands.
 ///
@@ -139,13 +141,26 @@ public:
     /// do once their dialog has a file; returns whether it was written.
     bool export_to(const QString& path, bool selected_only);
 
-    /// Writes the selected objects, or every solid of the document when
-    /// none is selected (`PrintScope`), gems left out, to the STL file at `path` for a
-    /// printer or a casting house (`ui::export_for_printing`, with
-    /// `options`), and says in the status bar what was written or why not.
-    /// What File > Export for Printing does once its dialogs have the
-    /// options and a file; returns what was written, if it was.
-    std::optional<PrintExport> print_to(const QString& path, const geometry::PrintOptions& options);
+    /// What Export for Printing hands what it wrote to, when its job lands.
+    using PrintLanded = std::move_only_function<void(const PrintExport&)>;
+
+    /// Starts writing the selected objects, or every solid of the document
+    /// when none is selected (`PrintScope`), gems left out, to the STL file
+    /// at `path` for a printer or a casting house, as a job on the
+    /// document's worker (ADR024): what it prints is read here
+    /// (`ui::print_order`), its shapes isolated, and the file written on the
+    /// worker (`ui::print_shapes`, with `options`). When the job lands, the
+    /// status bar says what was written, and `landed` is handed it; or the
+    /// status bar says why not, and nothing was written. The worker writes
+    /// the file in a folder of its own beside `path`, and the landing moves
+    /// it into place: a cancel (`GeometryJobs::cancel`, Esc), however late,
+    /// leaves the file that was at `path` as it was, and the runner says
+    /// so. What File > Export for Printing does once its dialogs have the
+    /// options and a file. Returns whether the job started: refused at
+    /// once, with the reason in the status bar, while another job runs or
+    /// for what `print_order` refuses.
+    bool print_to(const QString& path, const geometry::PrintOptions& options,
+                  PrintLanded landed = {});
 
     /// Reads the `.lilivy` file at `path` (`geometry::load_document`) into a
     /// document that takes the place of the open one
