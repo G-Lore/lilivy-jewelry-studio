@@ -23,6 +23,7 @@
 #include "lilivy/core/ring_profile.hpp"
 #include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/role.hpp"
+#include "lilivy/core/setting.hpp"
 #include "lilivy/core/snap.hpp"
 #include "lilivy/core/spacing.hpp"
 #include "lilivy/core/transform.hpp"
@@ -177,6 +178,24 @@ namespace lilivy::ui {
 /// curve too short for one stone, a place where no gem can sit, or a gap
 /// the row cannot keep.
 ///
+/// `halo <size> [<gap>]` sets a halo about the one selected gem: round
+/// brilliants `size` mm across, of the centre's material, round its
+/// girdle (`core::halo_stations`), their girdles `gap` mm from the
+/// centre's and from each other's (`core::HaloSpec::kStandardGap` if none
+/// is typed), in the centre's girdle plane, the gaps evened out; and the
+/// halo's frame (`geometry::make_halo_frame`): a prong shared by each two
+/// neighbours, the halo stones' standard prong wire and tip
+/// (`core::ProngSpec::standard`), and a rail below the stones through
+/// them. One job makes them all: the stones on the Gems layer, named as
+/// `gem` names them, and the frame a plain solid named
+/// "Halo — <the centre's name>" on the Settings layer, each layer made in
+/// the same step if the document has none, all of it one undo step. The
+/// centre keeps no link to either (ADR025). Refused before the job starts:
+/// a selection of anything but one gem, a size or a gap outside
+/// `core::HaloSpec`'s ranges (logged under the word), a centre round which
+/// no ring of 3 such stones fits, and stones that come further apart than
+/// their prongs can hold (`core::SettingError::GapTooWide`).
+///
 /// The ring commands make rings as a jeweller draws them, the finger along
 /// world Y through the origin (`geometry/ring.hpp`). A size is a scale and
 /// a value, two words (`us 7`, `uk N1/2`, `iso 54`, `jp 14`;
@@ -200,7 +219,8 @@ namespace lilivy::ui {
 /// refuse a selection that holds a gem, naming it, before they compute
 /// anything: a gem keeps the shape of its cut and is never metal (ADR022).
 ///
-/// `union`, `difference`, `intersection`, `cutter`, `cut gems` and `head`
+/// `union`, `difference`, `intersection`, `cutter`, `cut gems`, `head`,
+/// `gems along` and `halo`
 /// run as jobs, on the
 /// document's worker (`DocumentController::jobs`, ADR024): their checks
 /// run first, here, then the job starts on isolated copies of the inputs
@@ -381,6 +401,29 @@ private:
         std::string curve_name;
     };
 
+    /// What `halo` was asked for, all of it read and laid out on the UI
+    /// thread: the centre, the halo's and its prongs' numbers, the stones,
+    /// their name and the frame's, and the two layers (and whether to make
+    /// each).
+    struct HaloOrder {
+        core::Gem centre;
+        core::HaloSpec halo;
+        core::ProngSpec prongs;
+        std::vector<core::Gem> stones;
+        std::string stone_name;
+        std::string frame_name;
+        core::LayerId gems_layer;
+        core::LayerId settings_layer;
+        bool add_gems;
+        bool add_settings;
+    };
+
+    /// The edit a `halo` job makes on the worker from `order`: the layers
+    /// it lacks, the frame (`geometry::make_halo_frame`, the first half of
+    /// the progress) and the stones, meshed (the second), one group.
+    [[nodiscard]] static std::expected<geometry::Edit, geometry::GeometryError> halo_edit(
+        const HaloOrder& order, const geometry::Interrupt& interrupt);
+
     /// What a `gems along` job lands: the edit adding the row, and the
     /// line the log gives.
     struct AlongRow {
@@ -452,6 +495,11 @@ private:
     void run_cut_gems(const core::ParsedCommand& command);
     void run_head(const core::ParsedCommand& command);
     void run_gems_along(const core::ParsedCommand& command);
+    void run_halo(const core::ParsedCommand& command);
+    /// The halo `command` asks for: its stone and gap (the standard gap if
+    /// none is typed), at the centre's girdle plane; or nothing, the word
+    /// out of `core::HaloSpec`'s range logged under it.
+    [[nodiscard]] std::optional<core::HaloSpec> halo_spec(const core::ParsedCommand& command);
     /// The row `order` asks for, made on the worker from `inputs`, the
     /// object and the curve, isolated: the curve sampled, the gems spaced
     /// and set (`spaced_row`), then each meshed and added, the nearest

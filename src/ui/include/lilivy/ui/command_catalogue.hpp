@@ -435,6 +435,18 @@ inline constexpr std::array kCommands{
         .quick = false,
         .changes = Changes::Document,
         .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "halo",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Halo"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "A ring of round stones of the size typed about the selected gem, with prongs "
+            "shared between them and a rail below (halo 0.8 0.15)"),
+        .tab = RibbonTab::Settings,
+        .group = 1,
+        .quick = false,
+        .changes = Changes::Document,
+        .needs = Needs::Selection},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

@@ -372,7 +372,7 @@ from a `.lilivy` file.
 - **Long geometry on the worker (ADR024):** `GeometryJobs`
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
   time on a `std::jthread`; `union`, `difference`, `intersection`,
-  `cutter`, `cut gems`, `head` and `gems along` are jobs. A command checks its selection on the UI thread, then
+  `cutter`, `cut gems`, `head`, `gems along` and `halo` are jobs. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result
@@ -410,7 +410,7 @@ from a `.lilivy` file.
   settings on the worker, plain solids on the Settings layer
   (`kSettingsLayer`, `layer_colours.hpp`), made in the same undo step
   when missing, as the Gems and Cutters layers are. Its buttons are on
-  the Settings tab of the ribbon, after Rings. `head` is the first.
+  the Settings tab of the ribbon, after Rings: `head`, then `halo`.
 - **Gems along a curve:** `gems along` takes the object first, then the
   curve (`geometry::is_curve`), and checks both and every word on the UI
   thread. Its job samples the curve every 0.05 mm at most
@@ -428,6 +428,15 @@ from a `.lilivy` file.
   meshed, through `Edit::add_gem` on the Gems layer, one group, one undo
   step. `gems` is a word of no other command, so `gem` still resolves to
   `gem`.
+- **Halos:** `halo` takes exactly one gem and lays the halo out on the
+  UI thread (`core::halo_stations`, arithmetic, no kernel), so that a
+  ring that does not fit is refused before any job starts. The job
+  makes the frame (`geometry::make_halo_frame`, half the progress bar)
+  and meshes the stones (`Edit::add_gem` on the Gems layer), then
+  groups them with the frame on the Settings layer in one undo step.
+  When neither layer exists, the group adds both first, Gems then
+  Settings, so their ids are `next_id()` and `next_id() + 1`, known
+  before the group is applied.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
