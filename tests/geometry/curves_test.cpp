@@ -9,10 +9,12 @@
 #include <cstddef>
 #include <expected>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/facets.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/wireframe.hpp"
@@ -309,6 +311,95 @@ TEST(SampleCurve, RefusesWhatIsNotACurveOrAStep) {
         const auto refused = sample_curve(*line, Millimetres{step});
         ASSERT_FALSE(refused.has_value()) << step;
         EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument) << step;
+    }
+}
+
+/// Twice the signed area of `outline`, positive counter-clockwise.
+double twice_area(const core::Outline& outline) {
+    double sum = 0.0;
+    const std::size_t count = outline.points.size();
+    for (std::size_t index = 0; index < count; ++index) {
+        const core::Point2& a = outline.points[index];
+        const core::Point2& b = outline.points[(index + 1) % count];
+        sum += (a.x * b.y) - (b.x * a.y);
+    }
+    return sum;
+}
+
+/// Where `local`, a point of `flat`'s outline, is in model space.
+Point3 placed(const PlaneOutline& flat, const core::Point2& local) {
+    return flat.plane.place({.x = local.x, .y = local.y, .z = 0.0});
+}
+
+// A rectangle 4 by 2 mm standing in the YZ plane at x = 3 is its four
+// corners, in their order, about the mean of them; its plane's z is the
+// side it runs counter-clockwise round, and its x world Y, as z is along
+// X. Drawn the other way round, z turns over and the outline still runs
+// counter-clockwise about it.
+TEST(PlaneOutline, ARectangleIsItsCorners) {
+    const std::array<Point3, 4> corners{Point3{3.0, -2.0, -1.0}, Point3{3.0, 2.0, -1.0},
+                                        Point3{3.0, 2.0, 1.0}, Point3{3.0, -2.0, 1.0}};
+    const auto rectangle = make_polyline(corners, true);
+    ASSERT_TRUE(rectangle.has_value());
+    const auto flat = plane_outline(*rectangle);
+    ASSERT_TRUE(flat.has_value()) << flat.error().message;
+    ASSERT_EQ(flat->outline.points.size(), 4U);
+    EXPECT_NEAR(flat->plane.origin().x, 3.0, kExact);
+    EXPECT_NEAR(flat->plane.origin().y, 0.0, kExact);
+    EXPECT_NEAR(flat->plane.origin().z, 0.0, kExact);
+    EXPECT_NEAR(flat->plane.z().x, 1.0, kExact);
+    EXPECT_NEAR(flat->plane.x().y, 1.0, kExact);
+    EXPECT_NEAR(twice_area(flat->outline), 16.0, 1e-9);
+    for (std::size_t index = 0; index < corners.size(); ++index) {
+        const Point3 back = placed(*flat, flat->outline.points[index]);
+        EXPECT_NEAR(back.x, corners.at(index).x, kExact);
+        EXPECT_NEAR(back.y, corners.at(index).y, kExact);
+        EXPECT_NEAR(back.z, corners.at(index).z, kExact);
+    }
+
+    std::array<Point3, 4> reversed = corners;
+    std::ranges::reverse(reversed);
+    const auto clockwise = plane_outline(*make_polyline(reversed, true));
+    ASSERT_TRUE(clockwise.has_value()) << clockwise.error().message;
+    EXPECT_NEAR(clockwise->plane.z().x, -1.0, kExact);
+    EXPECT_NEAR(twice_area(clockwise->outline), 16.0, 1e-9);
+}
+
+// A circle is followed to the outline's deflection: every point on it, in
+// its plane, the outline running round it counter-clockwise and enclosing
+// its area to within what its chords cut off.
+TEST(PlaneOutline, ACircleIsFollowedClosely) {
+    constexpr double kRadius = 2.0;
+    const auto circle = make_circle(Point3{1.0, 1.0, 5.0}, kUp, Millimetres{kRadius});
+    ASSERT_TRUE(circle.has_value());
+    const auto flat = plane_outline(*circle);
+    ASSERT_TRUE(flat.has_value()) << flat.error().message;
+    EXPECT_GE(flat->outline.points.size(), 72U);  // 5° of turn apart at most.
+    EXPECT_NEAR(flat->plane.z().z, 1.0, kExact);
+    for (const core::Point2& point : flat->outline.points) {
+        const Point3 back = placed(*flat, point);
+        EXPECT_NEAR(std::hypot(back.x - 1.0, back.y - 1.0), kRadius, 1e-9);
+        EXPECT_NEAR(back.z, 5.0, 1e-9);
+    }
+    const double area = twice_area(flat->outline) / 2.0;
+    EXPECT_LT(area, std::numbers::pi * kRadius * kRadius);
+    EXPECT_GT(area, std::numbers::pi * kRadius * kRadius * 0.999);
+}
+
+// A curve that is open, one that does not lie in a plane, and a shape that
+// is no curve are no region.
+TEST(PlaneOutline, RefusesWhatIsNoFlatClosedCurve) {
+    const std::array<Point3, 3> open{Point3{0.0, 0.0, 0.0}, Point3{1.0, 0.0, 0.0},
+                                     Point3{1.0, 1.0, 0.0}};
+    const std::array<Point3, 4> bent{Point3{0.0, 0.0, 0.0}, Point3{1.0, 0.0, 0.0},
+                                     Point3{1.0, 1.0, 0.5}, Point3{0.0, 1.0, 0.0}};
+    const auto cube = make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0});
+    ASSERT_TRUE(cube.has_value());
+    for (const auto& refused : {plane_outline(*make_polyline(open, false)),
+                                plane_outline(*make_polyline(bent, true)), plane_outline(*cube)}) {
+        ASSERT_FALSE(refused.has_value());
+        EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument)
+            << refused.error().message;
     }
 }
 

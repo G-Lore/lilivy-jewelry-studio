@@ -6,6 +6,8 @@
 #include <span>
 #include <vector>
 
+#include "lilivy/core/facets.hpp"
+#include "lilivy/core/frame.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -74,6 +76,31 @@ struct SampledCurve {
 /// Whether `shape` is a curve: a wire, or an edge on its own (a wire of
 /// one edge). What `sample_curve` takes; false if the kernel cannot tell.
 [[nodiscard]] bool is_curve(const Shape& shape) noexcept;
+
+/// A closed flat curve as an outline in its own plane: the plane, as a
+/// frame whose origin is the mean of the outline's points, and the
+/// outline in that frame's x and y, counter-clockwise about its z.
+struct PlaneOutline {
+    core::Frame plane = core::Frame::world();
+    core::Outline outline;
+};
+
+/// The deflection `plane_outline` follows a curve to: a micrometre, far
+/// below a stone's or a gap's size.
+inline constexpr core::Millimetres kOutlineDeflection{0.001};
+
+/// `curve`, a closed curve that lies in a plane, as an outline in that
+/// plane (a pavé's region): each of its edges, in order, as points no
+/// further than `kOutlineDeflection` from it and no more than 5° of its
+/// turn apart, a straight edge as its two ends. The plane's z is the side
+/// about which the outline runs counter-clockwise; its x is world X's
+/// part across it, or world Y's where z is within about 26° of X.
+/// `InvalidArgument` for a shape that is not a curve (`is_curve`), one
+/// that is not closed, one that is not in a plane (to
+/// `kModelingTolerance`), and one that encloses no area (fewer than 3
+/// points, or loops that cancel out); `KernelFailure` if the kernel cannot
+/// follow an edge.
+[[nodiscard]] std::expected<PlaneOutline, GeometryError> plane_outline(const Shape& curve) noexcept;
 
 /// Points along `curve` evenly spaced by length, no further apart than
 /// `step` along it: from its start to its end, both included, or round a

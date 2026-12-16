@@ -2,15 +2,19 @@
 #include "lilivy/geometry/curves.hpp"
 
 #include <BRepAdaptor_CompCurve.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
+#include <GCPnts_TangentialDeflection.hxx>
 #include <GCPnts_UniformAbscissa.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_Interpolate.hxx>
 #include <NCollection_HArray1.hxx>
+#include <TopAbs_Orientation.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
@@ -21,10 +25,12 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <expected>
 #include <format>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -32,6 +38,8 @@
 
 #include "errors.hpp"
 #include "guarded.hpp"
+#include "lilivy/core/facets.hpp"
+#include "lilivy/core/frame.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -56,6 +64,71 @@ std::optional<TopoDS_Wire> as_wire(const TopoDS_Shape& shape) {
         default:
             return std::nullopt;
     }
+}
+
+/// How far apart in its turn, at most, `plane_outline` puts two points
+/// of a curved edge: 5 degrees.
+constexpr double kOutlineAngle = 5.0 * std::numbers::pi / 180.0;
+
+/// The fewest points an outline that encloses an area has.
+constexpr std::size_t kLeastOutline = 3;
+
+/// The cosine of the angle within which a plane's normal is so near X
+/// that its x is taken from Y: about 26 degrees.
+constexpr double kNearlyAlongX = 0.9;
+
+/// The points of `wire`'s edges in order, each edge followed to
+/// `kOutlineDeflection` and `kOutlineAngle`, each joint once.
+std::expected<std::vector<core::Point3>, GeometryError> outline_points(const TopoDS_Wire& wire) {
+    std::vector<core::Point3> points;
+    for (BRepTools_WireExplorer edges{wire}; edges.More(); edges.Next()) {
+        const BRepAdaptor_Curve adaptor{edges.Current()};
+        const GCPnts_TangentialDeflection along{adaptor, kOutlineAngle, kOutlineDeflection.value()};
+        if (along.NbPoints() < 2) {
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                "an edge of the region could not be followed");
+        }
+        std::vector<core::Point3> edge;
+        edge.reserve(static_cast<std::size_t>(along.NbPoints()));
+        for (int index = 1; index <= along.NbPoints(); ++index) {
+            const gp_Pnt point = along.Value(index);
+            edge.push_back({.x = point.X(), .y = point.Y(), .z = point.Z()});
+        }
+        // The adaptor runs the curve's own way; a reversed edge runs back.
+        if (edges.Current().Orientation() == TopAbs_REVERSED) {
+            std::ranges::reverse(edge);
+        }
+        // Each edge after the first starts where the one before ended.
+        const auto skip = static_cast<std::ptrdiff_t>(points.empty() ? 0 : 1);
+        points.insert(points.end(), edge.begin() + skip, edge.end());
+    }
+    return points;
+}
+
+/// The normal of the closed polygon `points` by Newell's method: about
+/// the side it runs counter-clockwise round, twice its area long.
+core::Vector3 newell_normal(const std::vector<core::Point3>& points) noexcept {
+    core::Vector3 normal{.x = 0.0, .y = 0.0, .z = 0.0};
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        const core::Point3& a = points[index];
+        const core::Point3& b = points[(index + 1) % points.size()];
+        normal.x += (a.y - b.y) * (a.z + b.z);
+        normal.y += (a.z - b.z) * (a.x + b.x);
+        normal.z += (a.x - b.x) * (a.y + b.y);
+    }
+    return normal;
+}
+
+/// The mean of `points`, which are not none.
+core::Point3 mean_of(const std::vector<core::Point3>& points) noexcept {
+    core::Point3 sum{.x = 0.0, .y = 0.0, .z = 0.0};
+    for (const core::Point3& point : points) {
+        sum.x += point.x;
+        sum.y += point.y;
+        sum.z += point.z;
+    }
+    const auto count = static_cast<double>(points.size());
+    return {.x = sum.x / count, .y = sum.y / count, .z = sum.z / count};
 }
 
 /// `edge` as a wire of its own: every curve is a wire.
@@ -108,6 +181,24 @@ double circumradius(const core::Point3& a, const core::Point3& b, const core::Po
     const gp_Vec ac{detail::to_gp(a), detail::to_gp(c)};
     const gp_Vec bc{detail::to_gp(b), detail::to_gp(c)};
     return ab.Magnitude() * ac.Magnitude() * bc.Magnitude() / ab.Crossed(ac).Magnitude() / 2;
+}
+
+/// The points of `shape`, a closed curve, as `outline_points` follows
+/// them. The wire is held here, with one return, and only points leave:
+/// an early return while the wire is alive sends the analyzer's count of
+/// the kernel's reference-counted objects astray (a false
+/// clang-analyzer-cplusplus.NewDelete report, as in surface.cpp).
+std::expected<std::vector<core::Point3>, GeometryError> region_points(const TopoDS_Shape& shape) {
+    std::expected<std::vector<core::Point3>, GeometryError> points =
+        detail::fail(GeometryErrorKind::InvalidArgument, "the region must be a curve");
+    const std::optional<TopoDS_Wire> wire = as_wire(shape);
+    if (wire && BRep_Tool::IsClosed(*wire)) {
+        points = outline_points(*wire);
+    } else if (wire) {
+        points =
+            detail::fail(GeometryErrorKind::InvalidArgument, "the region must be a closed curve");
+    }
+    return points;
 }
 
 }  // namespace
@@ -287,6 +378,57 @@ std::expected<SampledCurve, GeometryError> sample_curve(const Shape& curve,
             sampled.points.push_back({.x = point.X(), .y = point.Y(), .z = point.Z()});
         }
         return sampled;
+    });
+}
+
+std::expected<PlaneOutline, GeometryError> plane_outline(const Shape& curve) noexcept {
+    return detail::guarded([&]() -> std::expected<PlaneOutline, GeometryError> {
+        auto points = region_points(detail::ShapeAccess::occt(curve));
+        if (!points) {
+            return std::unexpected{std::move(points).error()};
+        }
+        const double tolerance = kModelingTolerance.value();
+        // Closed, the last edge ends where the first began: that point once.
+        if (points->size() > 1 && detail::distance(points->front(), points->back()) <= tolerance) {
+            points->pop_back();
+        }
+        const core::Vector3 normal = newell_normal(*points);
+        const double twice_area = std::hypot(normal.x, normal.y, normal.z);
+        if (points->size() < kLeastOutline || !(twice_area > tolerance * tolerance)) {
+            return detail::fail(GeometryErrorKind::InvalidArgument, "the region encloses no area");
+        }
+        const core::Vector3 unit{
+            .x = normal.x / twice_area, .y = normal.y / twice_area, .z = normal.z / twice_area};
+        const core::Point3 middle = mean_of(*points);
+        const bool flat = std::ranges::all_of(*points, [&](const core::Point3& point) {
+            const double off = ((point.x - middle.x) * unit.x) + ((point.y - middle.y) * unit.y) +
+                               ((point.z - middle.z) * unit.z);
+            return std::abs(off) <= tolerance;
+        });
+        if (!flat) {
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                "the region must lie in a plane");
+        }
+        constexpr core::Vector3 kAlongX{.x = 1.0, .y = 0.0, .z = 0.0};
+        constexpr core::Vector3 kAlongY{.x = 0.0, .y = 1.0, .z = 0.0};
+        const auto plane =
+            core::Frame::make(middle, unit, std::abs(unit.x) > kNearlyAlongX ? kAlongY : kAlongX);
+        if (!plane) {
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                "the region's plane has no frame");
+        }
+        PlaneOutline flat_outline{.plane = *plane, .outline = {}};
+        flat_outline.outline.points.reserve(points->size());
+        for (const core::Point3& point : *points) {
+            const core::Vector3 offset{
+                .x = point.x - middle.x, .y = point.y - middle.y, .z = point.z - middle.z};
+            flat_outline.outline.points.push_back(
+                {.x = (offset.x * plane->x().x) + (offset.y * plane->x().y) +
+                      (offset.z * plane->x().z),
+                 .y = (offset.x * plane->y().x) + (offset.y * plane->y().y) +
+                      (offset.z * plane->y().z)});
+        }
+        return flat_outline;
     });
 }
 

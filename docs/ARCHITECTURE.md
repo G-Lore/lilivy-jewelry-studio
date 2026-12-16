@@ -112,7 +112,8 @@ from a `.lilivy` file.
   sphere, cylinder, cone and torus of `primitives.hpp`), the curves of
   `curves.hpp` (wires with no face: a line, a polyline, a circle, an arc, an
   interpolated curve, a rectangle; `sample_curve`, a curve as points evenly
-  spaced by length, and whether it closes), the sweeps of `sweep.hpp` (extrude,
+  spaced by length, and whether it closes; `plane_outline`, a flat closed
+  curve as an outline in its own plane, a pavé's region), the sweeps of `sweep.hpp` (extrude,
   revolve, a sweep along one rail or two, and loft: curves into surfaces, or
   capped into solids), the booleans of `boolean.hpp` (union, difference and
   intersection of solids; they run single-threaded, on the calling thread,
@@ -177,7 +178,9 @@ from a `.lilivy` file.
   surface stay affordable;
   `make_head`, the prongs and the rail fused, stoppable; a plain solid
   with no link to its gem, ADR025; `make_halo_frame`, a halo's shared
-  prongs and its rail fused likewise, the halo stones not part of it),
+  prongs and its rail fused likewise, the halo stones not part of it;
+  `make_bead`, a pavé's bead, a ball centred on the surface, its poles
+  turned off the normal so that the kernel's union takes it),
   and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
