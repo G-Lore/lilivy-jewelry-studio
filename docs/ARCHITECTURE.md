@@ -170,7 +170,9 @@ from a `.lilivy` file.
   than the line has where that is enough, so that booleans on its one
   surface stay affordable;
   `make_head`, the prongs and the rail fused, stoppable; a plain solid
-  with no link to its gem, ADR025), and
+  with no link to its gem, ADR025; `make_halo_frame`, a halo's shared
+  prongs and its rail fused likewise, the halo stones not part of it),
+  and
   `display`, which meshes a shape's faces as `tessellate` does and adds its
   B-rep edges as a `core::Wireframe`, one polyline per edge, indexed as the
   kernel's edge map numbers them, and the shape's snap candidates (its

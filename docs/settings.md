@@ -186,5 +186,10 @@ the head are made apart, and nothing checks the one against the other
 yet (#137).
 
 A 1.5 mm round centre with 0.8 mm stones takes 8; a 6.5 mm round with
-1.3 mm stones takes 17. The tests keep the stones' places, the gaps and
-the line for every cut.
+1.3 mm stones takes 17. When the frame was written, a halo of 1 mm
+stones about a 6 mm centre of every cut (15 to 24 stones) was made as
+one solid and checked against the centre and every stone, and shared no
+volume with any; that took 15 minutes in the debug build, so the tests
+keep only the 1.5 mm round with its eight stones, which Valgrind can
+afford, and keep the stones' places, the gaps and the line for every
+cut in `core`.
