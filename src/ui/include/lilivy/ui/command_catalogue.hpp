@@ -447,6 +447,19 @@ inline constexpr std::array kCommands{
         .quick = false,
         .changes = Changes::Document,
         .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "pave",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Pavé"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "Stones of the cut and size typed packed over the region a flat closed curve "
+            "outlines on the selected object, their seats cut and beads raised between them "
+            "(pave round 1.0 0.15)"),
+        .tab = RibbonTab::Settings,
+        .group = 1,
+        .quick = false,
+        .changes = Changes::Document,
+        .needs = Needs::Selection},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

@@ -230,8 +230,20 @@ Headings within a section, in this order, omitting any that are empty:
   gaps. Any of the library's cuts can be the centre: the ring follows
   its outline, round a pear's point and over a heart's cleft. The
   numbers and their sources are in [docs/settings.md](docs/settings.md).
+- **Pavé.** Draw a closed flat curve beside a piece, over the part to
+  cover: seen square to the curve, what it encloses is the region. Select
+  the piece, then the curve, and type `pave round 1.0 0.15` (or press Pavé on
+  the Settings tab): 1 mm round diamonds are packed over the region,
+  their girdles 0.15 mm apart and from the curve, each sunk flush in a
+  seat cut for it, with beads of metal raised between them to hold them.
+  The piece keeps its name, layer and metal, the stones go on the Gems
+  layer, and Ctrl+Z takes it all back in one step. On a curved surface
+  the stones are spread a little wider so that they keep the gap. The log
+  says how many stones were set, how many of those laid out were
+  dropped, and how near the nearest two come. The numbers and their
+  sources are in [docs/settings.md](docs/settings.md).
 - **Long operations run in the background.** `union`, `difference`,
-  `intersection`, `cutter`, `cut gems`, `head`, `gems along` and `halo` now compute while the window
+  `intersection`, `cutter`, `cut gems`, `head`, `gems along`, `halo` and `pave` now compute while the window
   stays live: the status bar shows what runs, a progress bar and a Cancel
   button, and Esc cancels it too, adding nothing. Meanwhile the views, the camera,
   the selection and Properties still work, but nothing that would change

@@ -196,6 +196,39 @@ namespace lilivy::ui {
 /// no ring of 3 such stones fits, and stones that come further apart than
 /// their prongs can hold (`core::SettingError::GapTooWide`).
 ///
+/// `pave <cut> <size> <gap> [<material>]` packs stones over a region of a
+/// solid, picked in that order: the solid first, then a flat closed curve
+/// that outlines the region. The cut, size and material are taken as `gem`
+/// takes them; the gap, 0 to 2 mm, is between neighbouring girdles, and
+/// the margin the outermost keep from the curve is the gap too
+/// (`core::PaveSpec::standard`: the stone's width across, its crown's
+/// height as the depth its girdle is sunk, so the table is flush, and the
+/// beads between them). One job lays the stones out on a hexagonal lattice
+/// in the curve's plane (`geometry::plane_outline`, `core::pave_points`)
+/// and casts each place along the plane's normal, from beyond the solid
+/// on the curve's side, onto the solid's display mesh
+/// (`core::pick_mesh_hit`), the kernel giving the exact point and normal
+/// (`geometry::surface_frame`); a place that misses the solid is dropped.
+/// Set on a curved surface and sunk, stones come nearer than they were
+/// laid out: the lattice is then laid out wider by what the nearest fell
+/// short, up to 8 times, the first layout in which every girdle keeps the
+/// gap (within 5 µm) taken, else the one that keeps the most stones once
+/// those too near a stone kept before them are dropped
+/// (`core::drop_crowded`). A bead (`geometry::make_bead`) is raised at the
+/// middle of each three neighbouring stones and on the open side of each
+/// pair at the edge (`core::bead_points`), cast as the stones are; the
+/// stones' seats are cut (`geometry::make_cutter`, the standard spec) and
+/// the beads united with what is left. The result replaces the solid, its
+/// name, layer and role kept, and the stones go on the Gems layer, named
+/// as `gem` names them, the layer made in the same step if the document
+/// has none, all of it one undo step; the log gives how many stones were
+/// set, how many laid out were dropped, and how near the nearest two
+/// girdles come. Refused before the job starts: a first object that is a
+/// gem or no solid, a second that is no flat closed curve, a gap or a
+/// stone outside `core::PaveSpec`'s ranges; refused by the job, changing
+/// nothing: a region where no stone fits or that lies over no part of the
+/// solid, and a bead that would stand apart from it.
+///
 /// The ring commands make rings as a jeweller draws them, the finger along
 /// world Y through the origin (`geometry/ring.hpp`). A size is a scale and
 /// a value, two words (`us 7`, `uk N1/2`, `iso 54`, `jp 14`;
@@ -220,8 +253,7 @@ namespace lilivy::ui {
 /// anything: a gem keeps the shape of its cut and is never metal (ADR022).
 ///
 /// `union`, `difference`, `intersection`, `cutter`, `cut gems`, `head`,
-/// `gems along` and `halo`
-/// run as jobs, on the
+/// `gems along`, `halo` and `pave` run as jobs, on the
 /// document's worker (`DocumentController::jobs`, ADR024): their checks
 /// run first, here, then the job starts on isolated copies of the inputs
 /// and the log says so; the edit is pushed, as one undo step, when the
@@ -496,6 +528,8 @@ private:
     void run_head(const core::ParsedCommand& command);
     void run_gems_along(const core::ParsedCommand& command);
     void run_halo(const core::ParsedCommand& command);
+    /// `pave`, in `command_pave.cpp`: its checks here, its job there.
+    void run_pave(const core::ParsedCommand& command);
     /// The halo `command` asks for: its stone and gap (the standard gap if
     /// none is typed), at the centre's girdle plane; or nothing, the word
     /// out of `core::HaloSpec`'s range logged under it.

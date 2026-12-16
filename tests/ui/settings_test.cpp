@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QTest>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -24,6 +25,7 @@
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/pave.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/spacing.hpp"
 #include "lilivy/core/units.hpp"
@@ -712,6 +714,186 @@ private Q_SLOTS:
         bench.type(u"gem round 1.5"_s);
         QCOMPARE(bench.last_logged(), u"Point on surface; Enter or Esc to finish:"_s);
         bench.type(u""_s);
+    }
+
+    // #139: 1 mm stones 0.15 mm apart over a round region on the side of a
+    // 10 mm sterling cylinder, in one job and one undo step. The region,
+    // 3.8 mm across, holds the hexagon of seven and no more; set on the
+    // curve and sunk, the stones come nearer than laid out, and are laid
+    // out wider until every girdle keeps the gap. Each sits on the surface,
+    // its girdle the stone's crown below it, its table facing out from the
+    // axis; the beads between them are united with the metal, which stays
+    // one solid, its name, layer and metal kept.
+    void pave_sets_seven_stones_on_a_cylinder() {
+        Bench bench;
+        bench.on_layer(u"Shank"_s);
+        bench.type(u"cylinder 0,0,0 0,0,1 10 4"_s);
+        const geometry::ObjectId cylinder = bench.last_added();
+        bench.select(std::array{cylinder});
+        bench.type(u"metal sterling-925"_s);
+        const core::LayerId shank_layer = bench.object(cylinder).layer;
+        const double whole = bench.volume(cylinder);
+        const geometry::ObjectId region = round_region(bench, 12.0, 0.0, 1.9);
+
+        bench.select(std::array{cylinder, region});
+        bench.type(u"pave round 1.0 0.15"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const QString logged = bench.last_logged();
+        QVERIFY2(
+            logged.startsWith(u"Set 7 stones in 'Cylinder', 0 dropped, neighbouring girdles "_s),
+            qPrintable(logged));
+        QCOMPARE(bench.objects().size(), 9U);  // The region, the result, the stones.
+        const geometry::Object& paved = bench.objects()[1];
+        QCOMPARE(paved.name, "Cylinder");
+        QVERIFY(paved.layer == shank_layer);
+        QVERIFY(paved.role == kSilver);
+        QCOMPARE(geometry::solid_count(paved.shape), 1U);
+        QVERIFY(geometry::volume(paved.shape).value_or(whole) != whole);
+        // The beads stand above the surface, which nothing else does.
+        double outermost = 0.0;
+        for (const core::Point3& point : paved.mesh.positions) {
+            outermost = std::max(outermost, std::hypot(point.x, point.y));
+        }
+        QVERIFY2(outermost > 10.1, qPrintable(QString::number(outermost)));
+
+        const auto gems_layer = bench.document.document().layers().id_of(kGemsLayer);
+        QVERIFY(gems_layer.has_value());
+        const double depth = pave_depth(1.0, 0.15);
+        std::vector<core::Gem> gems;
+        for (const geometry::Object& stone : bench.objects().subspan(2)) {
+            QCOMPARE(stone.name, "Round 1.00 mm Diamond");
+            QVERIFY(stone.layer == *gems_layer);
+            const auto* gem = std::get_if<core::Gem>(&stone.role);
+            QVERIFY(gem != nullptr);
+            const core::Frame& frame = gem->frame();
+            const double radius = std::hypot(frame.origin().x, frame.origin().y);
+            QVERIFY2(std::abs((10.0 - radius) - depth) < 1e-6,
+                     qPrintable(u"%1 below, not %2"_s.arg(10.0 - radius).arg(depth)));
+            QVERIFY(std::abs(frame.z().x - (frame.origin().x / radius)) < 1e-6);
+            QVERIFY(std::abs(frame.z().y - (frame.origin().y / radius)) < 1e-6);
+            QVERIFY(std::abs(frame.z().z) < 1e-6);
+            gems.push_back(*gem);
+        }
+        for (std::size_t first = 0; first < gems.size(); ++first) {
+            for (std::size_t second = first + 1; second < gems.size(); ++second) {
+                const double gap = core::girdle_gap(gems[first], gems[second]).value();
+                QVERIFY2(gap >= 0.15 - 0.005, qPrintable(QString::number(gap)));
+            }
+        }
+
+        bench.type(u"undo"_s);
+        QCOMPARE(bench.objects().size(), 2U);
+        QCOMPARE(bench.volume(cylinder), whole);
+        QVERIFY(!bench.document.document().layers().id_of(kGemsLayer).has_value());
+    }
+
+    // A seat may cut the metal apart, as `cut gems` may: one 1 mm stone on
+    // a bar 0.6 mm wide and 0.2 mm thick, its seat wider than the bar and
+    // deeper. The pieces are counted after the seats, so a pavé with no
+    // bead is not refused as one whose bead stands apart.
+    void pave_counts_pieces_after_its_seats() {
+        Bench bench;
+        bench.type(u"box 6 0.6 0.2"_s);
+        const geometry::ObjectId bar = bench.last_added();
+        bench.type(u"circle 3,0.3,1 0.9"_s);
+        const geometry::ObjectId region = bench.last_added();
+
+        bench.select(std::array{bar, region});
+        bench.type(u"pave round 1.0 0.15"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const QString logged = bench.last_logged();
+        QVERIFY2(logged.startsWith(u"Set 1 stone in 'Box'"_s), qPrintable(logged));
+        QCOMPARE(bench.objects().size(), 3U);  // The region, the result, the stone.
+        QCOMPARE(geometry::solid_count(bench.objects()[1].shape), 2U);
+    }
+
+    // `pave` takes a solid first and a flat closed curve second, a gap of
+    // 0 to 2 mm and a stone of 0.5 to 5 mm: anything else is refused,
+    // naming what, and changes nothing. A region no stone fits in, and one
+    // over no part of the solid, are refused by the job.
+    void pave_refuses_what_it_cannot_set() {
+        Bench bench;
+        bench.type(u"cylinder 0,0,0 0,0,1 10 4"_s);
+        const geometry::ObjectId cylinder = bench.last_added();
+        const geometry::ObjectId region = round_region(bench, 12.0, 0.0, 1.9);
+        bench.type(u"line 12,0,0 12,0,4"_s);
+        const geometry::ObjectId line = bench.last_added();
+        const geometry::ObjectId gem = bench.round_gem({.x = 0.0, .y = 0.0, .z = 4.0});
+        const std::size_t count = bench.objects().size();
+
+        struct Attempt {
+            std::vector<geometry::ObjectId> picks;
+            QString line;
+            QString refused;
+        };
+        const QString order =
+            u"select the object to set the stones in first, then a flat closed curve that "
+            "outlines the region"_s;
+        const std::array attempts{
+            Attempt{.picks = {cylinder, line},
+                    .line = u"pave round 1.0 0.15"_s,
+                    .refused = u"'Line' is not a flat closed curve: "_s + order},
+            Attempt{.picks = {region, cylinder},
+                    .line = u"pave round 1.0 0.15"_s,
+                    .refused = u"'Circle' is not a solid: "_s + order},
+            Attempt{.picks = {gem, region},
+                    .line = u"pave round 1.0 0.15"_s,
+                    .refused = u"'Round Diamond' is a gem: "_s + order},
+            Attempt{.picks = {cylinder},
+                    .line = u"pave round 1.0 0.15"_s,
+                    .refused = u"Select the object to set the stones in, then the region: 1 "
+                               "object is selected"_s},
+            Attempt{.picks = {cylinder, region},
+                    .line = u"pave round 1.0 2.5"_s,
+                    .refused = u"The gap between the girdles is 0 to 2 mm"_s},
+            Attempt{.picks = {cylinder, region},
+                    .line = u"pave round 6 0.15"_s,
+                    .refused = u"A pavé stone is 0.5 to 5 mm across"_s}};
+        for (const Attempt& attempt : attempts) {
+            bench.select(attempt.picks);
+            bench.type(attempt.line);
+            QVERIFY(!bench.document.busy());
+            QCOMPARE(bench.last_logged(), attempt.refused);
+            QCOMPARE(bench.objects().size(), count);
+        }
+
+        // Refused by the job: a region too small for a stone, and one beside
+        // the cylinder rather than over it.
+        const geometry::ObjectId small = round_region(bench, 12.0, 0.0, 0.6);
+        bench.select(std::array{cylinder, small});
+        bench.type(u"pave round 1.0 0.15"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(),
+                 u"No Round 1.00 mm Diamond fits in 'Circle' with a 0.15 mm gap and margin"_s);
+        const geometry::ObjectId beside = round_region(bench, 12.0, 20.0, 1.9);
+        bench.select(std::array{cylinder, beside});
+        bench.type(u"pave round 1.0 0.15"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(), u"'Circle' lies over no part of 'Cylinder'"_s);
+        QCOMPARE(bench.objects().size(), count + 2);
+    }
+
+private:
+    /// A circle of `radius` about (`x`, `y`, 2) standing in the plane square
+    /// to X there: the outline of a region on the side of a cylinder about
+    /// Z, as one would draw it from the Right view.
+    static geometry::ObjectId round_region(Bench& bench, double x, double y, double radius) {
+        bench.type(u"circle %1,%2,2 %3"_s.arg(x).arg(y).arg(radius));
+        const geometry::ObjectId made = bench.last_added();
+        bench.select(std::array{made});
+        bench.type(u"rotate 90 %1,%2,2 0,1,0"_s.arg(x).arg(y));
+        bench.select({});
+        return made;
+    }
+
+    /// How far below the surface a pavé of round `stone` mm stones `gap` mm
+    /// apart sinks each girdle: its crown's height.
+    static double pave_depth(double stone, double gap) {
+        const auto gem = core::Gem::make(core::Cut::RoundBrilliant,
+                                         core::GemSize::diameter(core::Millimetres{stone}).value(),
+                                         core::GemMaterial::Diamond, core::Frame::world())
+                             .value();
+        return core::PaveSpec::standard(gem, core::Millimetres{gap}).value().values().depth.value();
     }
 };
 

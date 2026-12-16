@@ -92,11 +92,11 @@ using core::Millimetres;
 using core::ParsedCommand;
 using detail::argument_at;
 using detail::command_placeholder;
-using detail::kPrompt;
-using detail::length_at;
 using detail::kGapDecimals;
 using detail::kGapSlack;
+using detail::kPrompt;
 using detail::kSpacingTries;
+using detail::length_at;
 using detail::Made;
 using geometry::Edit;
 using namespace Qt::StringLiterals;
@@ -466,6 +466,8 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                  optional_length("depth")},
                 &CommandPanel::run_gems_along);
     add_command("halo", {length("size"), optional_length("gap")}, &CommandPanel::run_halo);
+    add_command("pave", {text("cut"), text("size"), length("gap"), optional_text("material")},
+                &CommandPanel::run_pave);
     add_command("ring rail", {text("scale"), text("size")}, &CommandPanel::run_ring_rail);
     add_command("ring profile", {text("kind"), length("width"), length("thickness")},
                 &CommandPanel::run_ring_profile);
