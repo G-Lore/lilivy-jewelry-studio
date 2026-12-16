@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "lilivy/core/facets.hpp"
+#include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
@@ -21,6 +22,7 @@ namespace lilivy::core {
 enum class SettingError : std::uint8_t {
     NotFinite,   ///< A value given is infinite or NaN.
     OutOfRange,  ///< A value is outside the range its spec gives for it.
+    GapTooWide,  ///< Neighbouring halo stones are further apart than a shared prong spans.
 };
 
 /// How a prong ends above the stone: a round bead, or cut flat.
@@ -158,5 +160,105 @@ inline constexpr double kGalleryWireMinimum = 0.3;
 /// corner's points no further apart than 15° of its turn.
 /// Counter-clockwise, as the outline.
 [[nodiscard]] Outline gallery_outline(const Gem& gem, const ProngSpec& spec);
+
+/// The numbers a halo is made from, in millimetres: a ring of round
+/// brilliants about a centre stone, their girdles `centre_gap` from the
+/// centre's and `stone_gap` from each other's.
+struct HaloValues {
+    /// The halo stones' diameter.
+    Millimetres stone;
+    /// Between the centre's girdle and each halo stone's, in its plane.
+    Millimetres centre_gap;
+    /// Between neighbouring halo stones' girdles.
+    Millimetres stone_gap;
+    /// How far below the centre's girdle plane the halo stones' girdles lie.
+    Millimetres depth;
+};
+
+/// A halo's numbers, each within its range.
+///
+/// Valid by construction: `make` refuses values outside the ranges.
+class HaloSpec final {
+public:
+    /// Halo stones from the smallest gem the library makes, 0.5 mm, to
+    /// 5 mm (the project's choice; docs/settings.md).
+    static constexpr double kStoneMinimum = 0.5;
+    static constexpr double kStoneMaximum = 5.0;
+    /// Either gap from 0 (girdles touching) to 2 mm.
+    static constexpr double kGapMaximum = 2.0;
+    /// The halo's girdles from the centre's plane (0) to 5 mm below it.
+    static constexpr double kDepthMaximum = 5.0;
+    /// The gap a halo takes unless another is given: 0.15 mm, the middle
+    /// of the owner's 0.1 to 0.2 mm (docs/settings.md).
+    static constexpr double kStandardGap = 0.15;
+
+    /// `values`, if each is finite and within its range (bounds included).
+    [[nodiscard]] static std::expected<HaloSpec, SettingError> make(
+        const HaloValues& values) noexcept;
+
+    /// A halo of `stone` stones with the standard gap to the centre and
+    /// between them, at the centre's girdle plane; refused as `make`
+    /// refuses the stone.
+    [[nodiscard]] static std::expected<HaloSpec, SettingError> standard(Millimetres stone) noexcept;
+
+    [[nodiscard]] const HaloValues& values() const noexcept { return values_; }
+
+private:
+    explicit constexpr HaloSpec(const HaloValues& values) noexcept : values_{values} {}
+
+    HaloValues values_;
+};
+
+/// The line the halo stones' centres lie on, in the centre stone's girdle
+/// plane and own frame (as `girdle_outline`): every point of it as far
+/// from the centre's girdle outline as a halo stone's girdle reaches from
+/// its centre (its outline's furthest point) and the centre gap together,
+/// a cabochon's by its chords' sagitta more (as its prongs stand out).
+/// Round a convex corner it is an arc about the corner, drawn as chords
+/// no shorter than that distance; where the outline turns in (a heart's
+/// cleft) the two sides' lines meet, and what of them would come nearer
+/// is left out, so that the line never crosses itself. It starts where it
+/// crosses the frame's +x axis and runs counter-clockwise.
+[[nodiscard]] Outline halo_line(const Gem& centre, const HaloSpec& halo);
+
+/// Where a halo's parts go, in model space.
+struct HaloLayout {
+    /// The halo stones, round brilliants of the centre's material, each
+    /// table parallel to the centre's and its x along the halo line.
+    std::vector<Gem> stones;
+    /// One prong between each two neighbouring stones, on the line's
+    /// outer side, all but touching both girdles; from below the stones to above
+    /// them.
+    std::vector<ProngPlacement> prongs;
+    /// The rail under the stones, through every prong's axis: points in
+    /// the plane of `rail_frame`'s x and y.
+    Outline rail;
+    /// The plane the rail's centre lies in: the centre's frame lowered.
+    Frame rail_frame;
+    /// The rail wire's diameter.
+    Millimetres rail_wire;
+};
+
+/// The halo of `halo`'s stones about `centre`, held by prongs of `prongs`'
+/// wire, height and tip. The stones are spaced round `halo_line` as
+/// `space_along` spaces a loop, by their girdles' widest reach, so that
+/// neighbouring girdles keep `stone_gap` at least, every gap evened out;
+/// each stone's girdle is `depth` below the centre's girdle plane. Each
+/// prong's seat is between two neighbours, out from the middle of the
+/// chord joining their centres (away from the centre stone) until its
+/// wire stands 5 µm off both girdles: no exact touch, which the kernel's
+/// booleans misread. The rail's wire is the gallery wire
+/// the prongs take (`standard_gallery`); it runs wholly below the stones'
+/// lowest point, and the prongs' feet a rail's radius below its bottom, so
+/// that none ends flush with it: they reach `prongs`' sink below the
+/// halo's girdles, or that much further where the sink leaves no room. A
+/// ring of fewer than 3 stones is none: empty stones, prongs and rail.
+/// `GapTooWide` if neighbours, their gaps evened out, are so far apart
+/// that no prong between them reaches both: a shared prong holds stones
+/// only as far apart as its wire is thick. `NotFinite` if a place is not
+/// finite.
+[[nodiscard]] std::expected<HaloLayout, SettingError> halo_stations(const Gem& centre,
+                                                                    const HaloSpec& halo,
+                                                                    const ProngSpec& prongs);
 
 }  // namespace lilivy::core

@@ -76,7 +76,12 @@ from a `.lilivy` file.
   centres a stone and a gap apart as chords on a polyline, as many as fit
   from an open one's start, or the most that fit round a closed one with
   the gaps evened out; `girdle_gap`, how near two placed gems' girdles
-  come), halos and pavé to land with their rules. The camera is
+  come), and halos (`setting.hpp`: `HaloSpec`, valid by construction;
+  `halo_line`, the girdle outline moved out by a halo stone's reach and
+  the gap, an arc round each convex corner, a cleft's crossing cut back;
+  `halo_stations`, the stones spaced round it as a closed row, a prong
+  between each two neighbours all but touching both, and a rail below the
+  stones through the prongs), pavé to land with its rules. The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
   a GPU. The undo stack is a template
   over its records: the records of a document hold shapes, so they live in

@@ -108,3 +108,83 @@ solid and checked against its stone when the head was written, and
 none shared volume with it (the 1.5 mm cushion has no solid to check,
 #127); the tests keep a 1.5 mm round, a 6 mm pear and a 6 mm baguette,
 which Valgrind can afford.
+
+## Halos
+
+A halo is a ring of small round stones about a centre stone, set close
+to its girdle and to each other, and held by prongs each pair of
+neighbours shares. The stones are gems; the metal that holds them, the
+*halo frame*, is its prongs and a rail below the stones through them.
+
+### The stones and the gaps
+
+| Value | Default | Range | Source |
+|---|---|---|---|
+| Halo stone | round brilliant, the centre's material, its size typed | 0.5 to 5 mm | The project's choice: 0.5 mm is the smallest gem the library makes |
+| Gap to the centre's girdle | 0.15 mm | 0 to 2 mm | Owner decision Q4 (2026-12-14): "halo gap 0.1–0.2 mm"; the default its middle |
+| Gap between neighbours' girdles | the same as to the centre | 0 to 2 mm, no wider than the prongs can hold (below) | Owner decision Q4, as above |
+| Halo girdles below the centre's girdle plane | 0 (level with it) | 0 to 5 mm | The project's choice |
+
+### Where the stones go
+
+The stones' centres lie on a line round the centre stone's girdle
+outline, every point of it as far from that outline as a halo stone's
+girdle reaches from its centre and the gap together, so that no halo
+girdle comes nearer the centre's than the gap. A round brilliant's
+girdle is a polygon tangent to its circle, so it reaches a little past
+the radius at its corners (0.12 % more); a cabochon centre's outline
+only passes through its curved base, so the line stands out by its
+chords' bulge more, as its prongs do. Round a convex corner (a pear's
+point, a marquise's) the line is an arc about the corner. Where the
+outline turns in (a heart's cleft) the two sides' lines, moved out,
+cross each other: what of them would come nearer than the distance is
+cut away, so the line meets itself in a point over the cleft and never
+crosses itself.
+
+The stones are spaced round that line as a closed row is spaced (`gems
+along`): their centres a stone's widest reach and the gap apart as
+chords, the most that fit, the gaps evened out, the first where the line
+crosses the centre stone's length (+x). A ring of fewer than 3 stones is
+none.
+
+### The frame
+
+| Value | Default | Source |
+|---|---|---|
+| Prongs | one between each two neighbours, on the outer side | The project's choice |
+| Prong wire, height and tip | a halo stone's standard prongs (above): 0.6 mm wire for stones up to 3 mm, the tip a wire above the stone, round | As for heads |
+| Rail wire | the gallery wire those prongs take: 0.7 of theirs, at least 0.3 mm | As for heads |
+| Rail height | wholly below the halo stones' lowest point, the prongs' feet a rail's radius below it | The project's choice |
+
+Each prong stands between two neighbours, out from the middle of the
+chord joining their centres until its wire stands 5 µm off both
+girdles: it all but touches both and cuts into neither. The 5 µm is
+the project's choice, far below what a setter sees, because an exact
+touch is one the kernel's booleans misread: with the prongs touching,
+two of a 6 mm round's 19 stones came out wholly inside the frame, their
+mirror images clear. A prong holds two stones only as far apart as its
+wire is thick, so where the gaps, evened out round the ring, are wider,
+the halo is refused. The gaps are evened out wider, never narrower, than
+the gap asked: with the standard prongs, 0.6 mm wire for stones up to
+3 mm and 0.83 mm at 5 mm, a gap wider than the wire is always refused,
+and a narrower one where too few stones fit for their gaps to stay
+under it; another stone size may then fit. Its feet
+reach the halo stones' standard depth below their girdles, or lower,
+where the rail would not otherwise pass below the stones with the feet a
+rail's radius below it: no prong ends flush with the rail. There are no
+prongs on the inner side: between the halo and the centre there is only
+the gap, 0.15 mm by default, far narrower than the thinnest wire,
+0.5 mm.
+
+The rail's centre runs through every prong's axis, so the frame is one
+solid. Made from the prongs' seats, round a round centre it is a
+torus.
+
+A head on the same centre puts its prongs a wire's radius off the
+centre's girdle, into a halo set at the default gap: the halo frame and
+the head are made apart, and nothing checks the one against the other
+yet (#137).
+
+A 1.5 mm round centre with 0.8 mm stones takes 8; a 6.5 mm round with
+1.3 mm stones takes 17. The tests keep the stones' places, the gaps and
+the line for every cut.

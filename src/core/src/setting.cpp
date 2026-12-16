@@ -9,13 +9,18 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 #include "lilivy/core/facets.hpp"
+#include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/spacing.hpp"
 #include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
@@ -430,6 +435,252 @@ ProngValues standard_values(const Gem& gem, double wire) {
             .tip = ProngTip::Round};
 }
 
+// A halo's numbers (docs/settings.md).
+
+/// A halo line's arcs are drawn as chords of no more than this much of
+/// their turn, in radians (5°).
+constexpr double kHaloArcStep = std::numbers::pi / 36.0;
+
+/// Before what would come too near is cut away, the halo line's pieces are
+/// no longer than this share of its distance from the outline: short
+/// enough that no piece passes through a cleft's crossing whole.
+constexpr double kHaloPiece = 0.125;
+
+/// How much nearer the outline than its distance a point of the halo line
+/// may be, as a share of that distance, and still be on it: a side moved
+/// out is that distance from it only to rounding.
+constexpr double kHaloSlack = 1e-9;
+
+/// A ring of fewer halo stones is none.
+constexpr std::size_t kFewestHaloStones = 3;
+
+/// How many sides ahead a side of the halo line is checked for a crossing:
+/// a cleft's loop spans two or three.
+constexpr std::size_t kLoopReach = 16;
+
+/// How far, in rail wires, the halo's prongs reach below the stones'
+/// lowest point at least: a wire for the rail under the stones, and half
+/// a wire more for the prongs' feet below the rail.
+constexpr double kRailBelow = 1.5;
+
+/// How far a halo's prongs stand off the stones' girdles, in millimetres:
+/// 5 µm, nothing a setter would see, but no exact touch, which the
+/// kernel's booleans misread (a stone it then finds wholly inside the
+/// frame).
+constexpr double kProngClearance = 0.005;
+
+/// A halo stone: a round brilliant `stone` across of `material` at `frame`.
+std::expected<Gem, GemError> halo_stone(Millimetres stone, GemMaterial material,
+                                        const Frame& frame) noexcept {
+    return GemSize::diameter(stone).and_then(
+        [&](const GemSize& size) { return Gem::make(Cut::RoundBrilliant, size, material, frame); });
+}
+
+/// How far `outline`'s furthest point is from its centre: a round
+/// brilliant's girdle polygon, tangent to its circle, reaches a little
+/// past the radius at its corners.
+double reach_of(const Outline& outline) noexcept {
+    return std::accumulate(outline.points.begin(), outline.points.end(), 0.0,
+                           [](double reach, const Point2& point) {
+                               return std::max(reach, std::hypot(point.x, point.y));
+                           });
+}
+
+/// How far a halo stone of `halo`'s girdle reaches from its centre.
+double stone_reach(const HaloSpec& halo) {
+    const auto probe = halo_stone(halo.values().stone, GemMaterial::Diamond, Frame::world());
+    // `HaloSpec` holds a size every gem takes; half of it is the least the
+    // polygon reaches.
+    return probe ? reach_of(girdle_outline(*probe)) : halo.values().stone.value() * kHalf;
+}
+
+/// Each side of `walk`'s outline moved out by `reach`, and round each
+/// convex corner an arc of `reach` about it, drawn as chords that touch
+/// the arc so that none comes nearer the corner; where the outline turns
+/// in, the two moved sides' ends, to be cut back where they cross.
+std::vector<Point2> moved_out(const Walk& walk, double reach) {
+    const std::size_t count = walk.size();
+    std::vector<Point2> raw;
+    for (std::size_t index = 0; index < count; ++index) {
+        const Vector2 before = outward(walk.side((index + count - 1) % count));
+        const Vector2 after = outward(walk.side(index));
+        const Point2& corner = walk.at(index);
+        raw.push_back(moved(corner, before, reach));
+        const double turn = std::atan2(cross(before, after), dot(before, after));
+        if (turn > kStraight) {
+            const auto steps = static_cast<int>(std::ceil(turn / kHaloArcStep));
+            const double step = turn / steps;
+            const double from = std::atan2(before.y, before.x);
+            const double out = reach / std::cos(step / 2.0);
+            for (int at = 0; at < steps; ++at) {
+                const double angle = from + (step * (static_cast<double>(at) + kHalf));
+                raw.push_back({.x = corner.x + (out * std::cos(angle)),
+                               .y = corner.y + (out * std::sin(angle))});
+            }
+        }
+        raw.push_back(moved(corner, after, reach));
+    }
+    return raw;
+}
+
+/// The closed polygon `raw` with every side cut into pieces no longer than
+/// `piece`.
+std::vector<Point2> in_pieces(const std::vector<Point2>& raw, double piece) {
+    std::vector<Point2> dense;
+    for (std::size_t index = 0; index < raw.size(); ++index) {
+        const Point2& from = raw[index];
+        const Vector2 along = between(from, raw[(index + 1) % raw.size()]);
+        const auto parts =
+            static_cast<std::size_t>(std::max(1.0, std::ceil(length(along) / piece)));
+        for (std::size_t part = 0; part < parts; ++part) {
+            dense.push_back(
+                moved(from, along, static_cast<double>(part) / static_cast<double>(parts)));
+        }
+    }
+    return dense;
+}
+
+/// The last point from `kept` toward `dropped` that is `least` or further
+/// from `walk`'s outline.
+Point2 crossing(const Walk& walk, const Point2& kept, const Point2& dropped,
+                double least) noexcept {
+    const Vector2 along = between(kept, dropped);
+    double low = 0.0;
+    double high = 1.0;
+    for (int halving = 0; halving < kHalvings; ++halving) {
+        const double middle = (low + high) / 2.0;
+        if (walk.distance(moved(kept, along, middle)) >= least) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return moved(kept, along, low);
+}
+
+/// The closed polygon `dense` with what comes nearer `walk`'s outline than
+/// `least` cut away, each cut ending where the polygon crosses that
+/// distance: what a cleft's moved sides make of themselves where they
+/// cross. Empty if no point is that far.
+Outline cut_back(const Walk& walk, const std::vector<Point2>& dense, double least) {
+    const std::size_t count = dense.size();
+    std::vector<std::uint8_t> keep(count, 0);
+    std::ranges::transform(dense, keep.begin(), [&](const Point2& point) {
+        return static_cast<std::uint8_t>(walk.distance(point) >= least);
+    });
+    const auto first = std::ranges::find(keep, std::uint8_t{1});
+    Outline line;
+    if (first == keep.end()) {
+        return line;
+    }
+    const auto push = [&line](const Point2& point) {
+        if (line.points.empty() || length(between(line.points.back(), point)) > kCoincidence) {
+            line.points.push_back(point);
+        }
+    };
+    const auto start = static_cast<std::size_t>(std::distance(keep.begin(), first));
+    for (std::size_t step = 0; step < count; ++step) {
+        const std::size_t index = (start + step) % count;
+        const std::size_t next = (index + 1) % count;
+        if (keep[index] != 0) {
+            push(dense[index]);
+            if (keep[next] == 0) {
+                push(crossing(walk, dense[index], dense[next], least));
+            }
+        } else if (keep[next] != 0) {
+            push(crossing(walk, dense[next], dense[index], least));
+        }
+    }
+    while (line.points.size() > 1 &&
+           length(between(line.points.back(), line.points.front())) <= kCoincidence) {
+        line.points.pop_back();
+    }
+    return line;
+}
+
+/// Where the segment from `a` to `b` crosses the one from `c` to `d`, each
+/// inside the other's ends; none if they do not, or are parallel.
+std::optional<Point2> crossing_of(const Point2& a, const Point2& b, const Point2& c,
+                                  const Point2& d) noexcept {
+    const Vector2 first = between(a, b);
+    const Vector2 second = between(c, d);
+    const double across = cross(first, second);
+    if (std::abs(across) <= 0.0) {
+        return std::nullopt;
+    }
+    const Vector2 to = between(a, c);
+    const double along_first = cross(to, second) / across;
+    const double along_second = cross(to, first) / across;
+    if (along_first > 0.0 && along_first < 1.0 && along_second > 0.0 && along_second < 1.0) {
+        return moved(a, first, along_first);
+    }
+    return std::nullopt;
+}
+
+/// `line` with every small loop it makes cut out: where a side crosses one
+/// of the `kLoopReach` sides after it, the points between give way to the
+/// crossing. The cut back leaves such a loop where a cleft's two arms meet:
+/// each arm's kept points reach a little past the cusp, the arcs being
+/// drawn outside their circles.
+Outline without_loops(Outline line) {
+    bool cut = true;
+    while (cut && line.points.size() > 3) {
+        cut = false;
+        const std::size_t count = line.points.size();
+        const std::size_t reach = std::min(kLoopReach, count - 2);
+        for (std::size_t index = 0; index < count && !cut; ++index) {
+            for (std::size_t ahead = 2; ahead <= reach && !cut; ++ahead) {
+                const std::size_t other = (index + ahead) % count;
+                const auto met = crossing_of(line.points[index], line.points[(index + 1) % count],
+                                             line.points[other], line.points[(other + 1) % count]);
+                if (!met) {
+                    continue;
+                }
+                // Keep from the side after `other` round to `index`, then
+                // the crossing.
+                Outline kept;
+                kept.points.reserve(count - ahead + 1);
+                for (std::size_t step = 1; step <= count - ahead; ++step) {
+                    kept.points.push_back(line.points[(other + step) % count]);
+                }
+                kept.points.push_back(*met);
+                line = std::move(kept);
+                cut = true;
+            }
+        }
+    }
+    return line;
+}
+
+/// `line` begun where it crosses the +x axis, in the same order.
+Outline from_x_axis(const Outline& line) {
+    if (line.points.size() < 3) {
+        return line;
+    }
+    const Walk walk{line};
+    const double along = walk.where_ray_leaves({.x = 1.0, .y = 0.0});
+    std::size_t side = 0;
+    while (side + 1 < walk.size() && walk.start(side + 1) <= along) {
+        ++side;
+    }
+    Outline turned;
+    turned.points.reserve(walk.size() + 1);
+    const auto push = [&turned](const Point2& point) {
+        if (turned.points.empty() || length(between(turned.points.back(), point)) > kCoincidence) {
+            turned.points.push_back(point);
+        }
+    };
+    push(walk.place(along).point);
+    for (std::size_t step = 1; step <= walk.size(); ++step) {
+        push(walk.at((side + step) % walk.size()));
+    }
+    while (turned.points.size() > 1 &&
+           length(between(turned.points.back(), turned.points.front())) <= kCoincidence) {
+        turned.points.pop_back();
+    }
+    return turned;
+}
+
 }  // namespace
 
 std::expected<ProngSpec, SettingError> ProngSpec::make(const ProngValues& values) noexcept {
@@ -626,6 +877,129 @@ Outline gallery_outline(const Gem& gem, const ProngSpec& spec) {
         cleared.points.pop_back();
     }
     return cleared;
+}
+
+std::expected<HaloSpec, SettingError> HaloSpec::make(const HaloValues& values) noexcept {
+    const double stone = values.stone.value();
+    const double centre_gap = values.centre_gap.value();
+    const double stone_gap = values.stone_gap.value();
+    const double depth = values.depth.value();
+    if (!std::isfinite(stone) || !std::isfinite(centre_gap) || !std::isfinite(stone_gap) ||
+        !std::isfinite(depth)) {
+        return std::unexpected(SettingError::NotFinite);
+    }
+    const bool fits = within(stone, kStoneMinimum, kStoneMaximum) &&
+                      within(centre_gap, 0.0, kGapMaximum) && within(stone_gap, 0.0, kGapMaximum) &&
+                      within(depth, 0.0, kDepthMaximum);
+    if (!fits) {
+        return std::unexpected(SettingError::OutOfRange);
+    }
+    return HaloSpec{values};
+}
+
+std::expected<HaloSpec, SettingError> HaloSpec::standard(Millimetres stone) noexcept {
+    return make({.stone = stone,
+                 .centre_gap = Millimetres{kStandardGap},
+                 .stone_gap = Millimetres{kStandardGap},
+                 .depth = Millimetres{0.0}});
+}
+
+Outline halo_line(const Gem& centre, const HaloSpec& halo) {
+    const Walk walk{girdle_outline(centre)};
+    const double reach =
+        halo.values().centre_gap.value() + stone_reach(halo) + chord_gap(centre, walk.size());
+    return from_x_axis(without_loops(cut_back(
+        walk, in_pieces(moved_out(walk, reach), reach * kHaloPiece), reach * (1.0 - kHaloSlack))));
+}
+
+std::expected<HaloLayout, SettingError> halo_stations(const Gem& centre, const HaloSpec& halo,
+                                                      const ProngSpec& prongs) {
+    const HaloValues& values = halo.values();
+    const ProngValues& prong = prongs.values();
+    const Frame& frame = centre.frame();
+    const auto probe = halo_stone(values.stone, centre.material(), Frame::world());
+    if (!probe) {
+        return std::unexpected(SettingError::NotFinite);
+    }
+    const double reach = reach_of(girdle_outline(*probe));
+    const Heights heights = heights_of(*probe);
+    const double half_girdle = probe->girdle_thickness().value() / 2.0;
+
+    // Heights in the centre's frame: the halo's girdle plane, the prongs'
+    // feet (a rail's width below the stones at least) and tips, and the
+    // rail's centre: the feet a rail's radius below its bottom, so that
+    // no prong ends flush with the rail.
+    const double plane = -values.depth.value();
+    const double rail_wire = standard_gallery(prongs).wire.value();
+    const double sink =
+        std::max(prong.sink.value(), -heights.bottom - half_girdle + (rail_wire * kRailBelow));
+    const double foot = plane - half_girdle - sink;
+    const double tip = plane + heights.top + prong.height.value();
+    const auto rail_frame =
+        Frame::make(frame.place({.x = 0.0, .y = 0.0, .z = foot + rail_wire}), frame.z(), frame.x());
+    if (!rail_frame) {
+        return std::unexpected(SettingError::NotFinite);
+    }
+    HaloLayout layout{.stones = {},
+                      .prongs = {},
+                      .rail = {},
+                      .rail_frame = *rail_frame,
+                      .rail_wire = Millimetres{rail_wire}};
+
+    const Outline line = halo_line(centre, halo);
+    std::vector<Point3> points;
+    points.reserve(line.points.size());
+    std::ranges::transform(line.points, std::back_inserter(points), [](const Point2& point) {
+        return Point3{.x = point.x, .y = point.y, .z = 0.0};
+    });
+    const std::vector<Station> stations =
+        space_along(points, true, Millimetres{2.0 * reach}, values.stone_gap);
+    if (stations.size() < kFewestHaloStones) {
+        return layout;
+    }
+
+    layout.stones.reserve(stations.size());
+    for (const Station& station : stations) {
+        const Point3 at = frame.place({.x = station.at.x, .y = station.at.y, .z = plane});
+        const Point3 ahead = frame.place({.x = station.at.x + station.tangent.x,
+                                          .y = station.at.y + station.tangent.y,
+                                          .z = plane});
+        const auto placed = Frame::make(
+            at, frame.z(), {.x = ahead.x - at.x, .y = ahead.y - at.y, .z = ahead.z - at.z});
+        if (!placed) {
+            return std::unexpected(SettingError::NotFinite);
+        }
+        const auto stone = halo_stone(values.stone, centre.material(), *placed);
+        if (!stone) {
+            return std::unexpected(SettingError::NotFinite);
+        }
+        layout.stones.push_back(*stone);
+    }
+
+    // Each prong between two neighbours, out from the middle of the chord
+    // joining their centres until its wire stands `kProngClearance` off
+    // both girdles' widest reach; none can where the gap is wider.
+    const double clear = reach + (prong.wire.value() / 2.0) + kProngClearance;
+    layout.prongs.reserve(stations.size());
+    layout.rail.points.reserve(stations.size());
+    for (std::size_t index = 0; index < stations.size(); ++index) {
+        const Point3& from = stations[index].at;
+        const Point3& to = stations[(index + 1) % stations.size()].at;
+        const Vector2 chord{.x = to.x - from.x, .y = to.y - from.y};
+        const double half = length(chord) / 2.0;
+        if (half >= clear) {
+            return std::unexpected(SettingError::GapTooWide);
+        }
+        const Point2 middle{.x = (from.x + to.x) / 2.0, .y = (from.y + to.y) / 2.0};
+        const Point2 seat = moved(middle, outward(unit(chord)),
+                                  std::sqrt(std::max(0.0, (clear * clear) - (half * half))));
+        layout.prongs.push_back({.foot = frame.place({.x = seat.x, .y = seat.y, .z = foot}),
+                                 .seat = frame.place({.x = seat.x, .y = seat.y, .z = plane}),
+                                 .tip = frame.place({.x = seat.x, .y = seat.y, .z = tip}),
+                                 .axis = frame.z()});
+        layout.rail.points.push_back(seat);
+    }
+    return layout;
 }
 
 }  // namespace lilivy::core
