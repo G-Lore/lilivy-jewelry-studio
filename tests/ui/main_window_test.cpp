@@ -85,6 +85,7 @@
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 #include "wait_for_job.hpp"
+#include "window_steps.hpp"
 
 namespace lilivy::ui::test {
 namespace {
@@ -115,18 +116,6 @@ QAction* menu_action(const MainWindow& window, const QString& menu_name, const Q
         }
     }
     return nullptr;
-}
-
-// A move or click in the Top view straight down onto its plane at (`x`,
-// `y`); with no objects in the document, nothing reads the projection.
-PickRequest top_click(float x, float y) {
-    return {.view = core::StandardView::Top,
-            .ray = {.origin = {.x = x, .y = y, .z = 10.0F}, .direction = {.x = 0, .y = 0, .z = -1}},
-            .view_projection = core::Mat4::identity(),
-            .width = 100.0F,
-            .height = 100.0F,
-            .x = 50.0F,
-            .y = 50.0F};
 }
 
 // Answers the unsaved-changes question (`unsaved_changes`) with `button`
@@ -169,17 +158,6 @@ void add_cube(DocumentController& document, double side) {
     }
 }
 
-// The Properties panel's label named `name`.
-QString properties_text(const MainWindow& window, const QString& name) {
-    const auto* panel = window.findChild<PropertiesPanel*>();
-    const auto* label = panel == nullptr ? nullptr : panel->findChild<QLabel*>(name);
-    if (label == nullptr) {
-        qFatal("Properties has no %s", qUtf8Printable(name));
-        std::unreachable();  // qFatal does not return, which MSVC cannot see.
-    }
-    return label->text();
-}
-
 // The window's title as Qt shows it: its `[*]` placeholder a `*` while the
 // window is modified, and nothing while not.
 QString shown_title(const MainWindow& window) {
@@ -213,54 +191,6 @@ geometry::Shape us7_shank() {
         std::unreachable();
     }
     return *std::move(made);
-}
-
-// What `shape` weighs cast in `alloy`, as Properties and the print report
-// show it.
-QString weight_of(const geometry::Shape& shape, core::Alloy alloy) {
-    const double grams = core::casting_weight(geometry::volume(shape).value_or(0.0), alloy).value();
-    return QLocale().toString(grams, 'f', 2);
-}
-
-// What a user does: types `line` into the Command panel's line and presses
-// Enter.
-void type_line(const CommandPanel& panel, const QString& line) {
-    auto* input = panel.findChild<QLineEdit*>(u"command_input"_s);
-    if (input == nullptr) {
-        qFatal("The command panel has no command_input");
-        std::unreachable();
-    }
-    QTest::keyClicks(input, line);
-    QTest::keyClick(input, Qt::Key_Return);
-}
-
-// The last line of the Command panel's log.
-QString last_logged(const CommandPanel& panel) {
-    const auto* log = panel.findChild<QPlainTextEdit*>(u"command_log"_s);
-    if (log == nullptr) {
-        qFatal("The command panel has no command_log");
-        std::unreachable();
-    }
-    return log->toPlainText().split(u'\n').last();
-}
-
-// A click in the Top view at (`x`, `y`), its ray coming down from well
-// above a ring on the finger's axis.
-PickRequest click_from_above(float x, float y) {
-    PickRequest request = top_click(x, y);
-    request.ray.origin.z = 50.0F;
-    return request;
-}
-
-// What the undo history and a file must give back: each object's name and
-// role, in order.
-std::vector<std::pair<std::string, core::ObjectRole>> named_roles(
-    const DocumentController& document) {
-    std::vector<std::pair<std::string, core::ObjectRole>> all;
-    for (const geometry::Object& object : document.document().model().objects()) {
-        all.emplace_back(object.name, object.role);
-    }
-    return all;
 }
 
 // What Export for Printing writes to `path` with `options`, once its job
