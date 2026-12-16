@@ -94,6 +94,9 @@ using detail::argument_at;
 using detail::command_placeholder;
 using detail::kPrompt;
 using detail::length_at;
+using detail::kGapDecimals;
+using detail::kGapSlack;
+using detail::kSpacingTries;
 using detail::Made;
 using geometry::Edit;
 using namespace Qt::StringLiterals;
@@ -216,9 +219,6 @@ constexpr int kRatioDigits = 3;
 /// radius by 0.06 µm.
 constexpr Millimetres kAlongStep{0.05};
 
-/// The places after the point a gap is told to in the log.
-constexpr int kGapDecimals = 3;
-
 double dot(const core::Vector3& lhs, const core::Vector3& rhs) noexcept {
     return (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
 }
@@ -275,19 +275,6 @@ std::vector<core::Vector3> facing_the_curve(std::span<const geometry::SurfacePoi
     }
     return normals;
 }
-
-/// How near neighbouring girdles of a row may come under the gap asked
-/// for and the row still keep it: what a retry would gain is lost in the
-/// kernel's tolerance. The gap measured is the solids' own, between their
-/// girdle polygons, whose corners stand 0.12 % of the radius beyond the
-/// round's circle: two straight 1.5 mm neighbours spaced on the circles
-/// measure 1.8 µm under the gap, and 6 mm ones 7 µm, which a retry makes
-/// up.
-constexpr double kGapSlack = 0.005;
-
-/// How many times `gems along` spaces its row again, wider, when the
-/// stones set on the surface come nearer than the gap.
-constexpr int kSpacingTries = 8;
 
 /// How far past a loop's even chord, as a share of it, a retry spaces its
 /// row: beyond the share `core::space_along` lets a chord fall short of

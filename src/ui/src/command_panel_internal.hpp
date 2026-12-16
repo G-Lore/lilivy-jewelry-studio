@@ -33,6 +33,23 @@ inline QString command_placeholder() {
 
 using Made = std::expected<geometry::Shape, geometry::GeometryError>;
 
+/// How near neighbouring girdles of stones set by a command may come under
+/// the gap asked for and still keep it: what a retry would gain is lost in
+/// the kernel's tolerance. The gap measured is the solids' own, between
+/// their girdle polygons, whose corners stand 0.12 % of the radius beyond
+/// the round's circle: two straight 1.5 mm neighbours spaced on the circles
+/// measure 1.8 µm under the gap, and 6 mm ones 7 µm, which a retry makes
+/// up.
+inline constexpr double kGapSlack = 0.005;
+
+/// How many times a command that sets stones (`gems along`) lays them out
+/// again, wider, when the stones set on the surface come nearer than the
+/// gap.
+inline constexpr int kSpacingTries = 8;
+
+/// The places after the point a gap is told to in the log.
+inline constexpr int kGapDecimals = 3;
+
 /// The argument at `index`, which the command's spec says is a `T`; one
 /// that is not is a handler registered with the wrong spec, and aborts.
 template <typename T>
