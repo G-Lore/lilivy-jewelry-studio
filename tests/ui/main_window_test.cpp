@@ -6,6 +6,9 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
@@ -19,6 +22,7 @@
 #include <QSettings>
 #include <QStatusBar>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -28,12 +32,16 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <stop_token>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -45,6 +53,7 @@
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/ring_profile.hpp"
 #include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/role.hpp"
@@ -53,7 +62,9 @@
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/native.hpp"
 #include "lilivy/geometry/primitives.hpp"
@@ -250,6 +261,40 @@ std::vector<std::pair<std::string, core::ObjectRole>> named_roles(
         all.emplace_back(object.name, object.role);
     }
     return all;
+}
+
+// What Export for Printing writes to `path` with `options`, once its job
+// has landed: nothing if it was refused, failed or was cancelled.
+std::optional<PrintExport> printed_to(MainWindow& window, DocumentController& document,
+                                      const QString& path, const geometry::PrintOptions& options) {
+    std::optional<PrintExport> printed;
+    if (!window.print_to(path, options,
+                         [&printed](const PrintExport& written) { printed = written; })) {
+        return std::nullopt;
+    }
+    if (!wait_for_job(document)) {
+        qFatal("The print export never ended");
+    }
+    return printed;
+}
+
+// `count` balls 1 mm across in a row along X, 2 mm apart: separate
+// solids, the shape a pavé's loose beads have before they are united.
+void add_beads(DocumentController& document, int count) {
+    constexpr double kPitch = 2.0;
+    for (int index = 0; index < count; ++index) {
+        auto ball = geometry::make_sphere(
+            core::Point3{.x = kPitch * static_cast<double>(index), .y = 0.0, .z = 0.0},
+            core::Millimetres{0.5});
+        if (!ball) {
+            qFatal("Cannot make a bead");
+        }
+        auto add = geometry::Edit::add_object("Bead", core::LayerTable::kDefaultLayer,
+                                              *std::move(ball), core::Millimetres{0.1});
+        if (!add || !document.push(*std::move(add))) {
+            qFatal("Cannot add a bead");
+        }
+    }
 }
 
 class MainWindowTest final : public QObject {
@@ -605,7 +650,7 @@ private Q_SLOTS:
         QVERIFY(document.push(*std::move(add)));
         const QString weight = weight_of(shank, core::Alloy::Gold18kYellow);
 
-        const auto printed = window.print_to(path, geometry::PrintOptions{});
+        const auto printed = printed_to(window, document, path, geometry::PrintOptions{});
         QVERIFY(printed.has_value());
         QCOMPARE(window.statusBar()->currentMessage(), u"Exported for printing to ring.stl"_s);
         QCOMPARE(printed->metal_objects, 1U);
@@ -618,7 +663,7 @@ private Q_SLOTS:
 
         geometry::PrintOptions shrunk;
         shrunk.shrinkage = 0.02;
-        const auto scaled = window.print_to(path, shrunk);
+        const auto scaled = printed_to(window, document, path, shrunk);
         QVERIFY(scaled.has_value());
         const QString scaled_summary = print_summary(*scaled);
         QVERIFY2(scaled_summary.contains(u"for 2 % shrinkage"_s), qPrintable(scaled_summary));
@@ -639,13 +684,141 @@ private Q_SLOTS:
         QCOMPARE(window.statusBar()->currentMessage(),
                  u"'Rail' is not a solid: only closed solids can be printed"_s);
         document.select_none();
-        const auto whole = window.print_to(path, geometry::PrintOptions{});
+        const auto whole = printed_to(window, document, path, geometry::PrintOptions{});
         QVERIFY(whole.has_value());
         QCOMPARE(whole->others_left_out, 1U);
         QVERIFY2(print_summary(*whole).endsWith(u"1 object that is not a solid left out"_s),
                  qPrintable(print_summary(*whole)));
         QVERIFY(!window.print_to(directory.filePath(u"ring.step"_s), geometry::PrintOptions{}));
         QCOMPARE(window.statusBar()->currentMessage(), u"ring.step: choose a .stl file to print"_s);
+    }
+
+    // Export for Printing is a job (#116): the window stays free while it
+    // runs, another job is refused meanwhile, and ten separate beads, the
+    // worst case of its overlap check, print as ten solids.
+    void print_runs_as_a_job() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_beads(document, 10);
+        const QString path = directory.filePath(u"beads.stl"_s);
+
+        std::optional<PrintExport> printed;
+        QVERIFY(window.print_to(path, geometry::PrintOptions{},
+                                [&printed](const PrintExport& written) { printed = written; }));
+        QVERIFY(document.busy());
+        QCOMPARE(window.statusBar()->currentMessage(),
+                 u"Exporting for printing to beads.stl… (Esc cancels)"_s);
+        QVERIFY(!window.print_to(path, geometry::PrintOptions{}));  // One job at a time.
+        QVERIFY(wait_for_job(document));
+        QVERIFY2(printed.has_value(), qPrintable(window.statusBar()->currentMessage()));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exported for printing to beads.stl"_s);
+        QCOMPARE(printed->report.solids, 10U);
+        QVERIFY(QFileInfo::exists(path));
+    }
+
+    // A cancelled print lands nothing and the runner says so; a print
+    // stopped before it writes leaves no file.
+    void a_cancelled_print_writes_nothing() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_beads(document, 10);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+
+        bool landed = false;
+        QVERIFY(window.print_to(directory.filePath(u"beads.stl"_s), geometry::PrintOptions{},
+                                [&landed](const PrintExport& /*written*/) { landed = true; }));
+        document.jobs().cancel();  // Wins over a landing not yet run.
+        QVERIFY(wait_for_job(document));
+        QVERIFY(!landed);
+        QCOMPARE(last_logged(*panel), u"Cancelled"_s);
+
+        // What the job runs, stopped: whenever a cancel comes before the
+        // file is written, there is none.
+        const QString stopped_path = directory.filePath(u"stopped.stl"_s);
+        const std::vector<geometry::ObjectId> ids{document.document().model().objects().front().id};
+        const auto order = print_order(document.document(), ids, PrintScope::Chosen, stopped_path);
+        QVERIFY(order.has_value());
+        const std::array shapes{document.document().model().objects().front().shape};
+        std::stop_source source;
+        source.request_stop();
+        const geometry::Interrupt interrupt{source.get_token()};
+        const auto stopped =
+            print_shapes(shapes, *order, stopped_path, geometry::PrintOptions{}, interrupt);
+        QVERIFY(!stopped.has_value());
+        QVERIFY(stopped.error().kind == geometry::GeometryErrorKind::Cancelled);
+        QVERIFY(!QFileInfo::exists(stopped_path));
+    }
+
+    // A cancel that comes after the worker has written the file, but before
+    // its landing runs, still leaves the file that was there: the landing,
+    // which the cancel drops, is what puts the new one in place. The UI
+    // thread is held here, its events unread, until the file is written.
+    void a_late_cancel_keeps_the_old_file() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_beads(document, 2);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        const QString path = directory.filePath(u"beads.stl"_s);
+        const QByteArray old{"an older print"};
+        {
+            QFile file{path};
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(old), old.size());
+        }
+        const auto contents = [&path] {
+            QFile file{path};
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        // Written: over the old file, or whole in a folder beside it (the
+        // worker's own `.tmp` aside). Failed: a folder was there and is
+        // gone with nothing written, as when the job ends without a file.
+        enum class Print : std::uint8_t { Waiting, Written, Failed };
+        bool seen_folder = false;
+        const auto state = [&] {
+            if (contents() != old) {
+                return Print::Written;
+            }
+            std::error_code error;
+            bool folder = false;
+            for (std::filesystem::directory_iterator at{to_path(directory.path()), error}, end;
+                 !error && at != end; at.increment(error)) {
+                if (at->is_directory(error)) {
+                    folder = true;
+                    if (std::filesystem::is_regular_file(at->path() / "beads.stl", error)) {
+                        return Print::Written;
+                    }
+                }
+            }
+            seen_folder = seen_folder || folder;
+            return seen_folder && !folder ? Print::Failed : Print::Waiting;
+        };
+
+        bool landed = false;
+        QVERIFY(window.print_to(path, geometry::PrintOptions{},
+                                [&landed](const PrintExport& /*written*/) { landed = true; }));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours{1};
+        Print seen = state();
+        while (seen == Print::Waiting && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            seen = state();
+        }
+        QVERIFY2(seen == Print::Written, "the job ended, or ran out of time, without writing");
+        document.jobs().cancel();
+        QVERIFY(wait_for_job(document));
+        QVERIFY(!landed);
+        QCOMPARE(last_logged(*panel), u"Cancelled"_s);
+        QCOMPARE(contents(), old);
+        QCOMPARE(QDir(directory.path())
+                     .entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{u"beads.stl"_s});
     }
 
     // The track's end-to-end check (m3a, plan §Verification), headless:
@@ -775,8 +948,8 @@ private Q_SLOTS:
         QVERIFY(document.document().layers().id_of(kGemsLayer).has_value());
 
         document.select_none();
-        const auto printed =
-            window.print_to(directory.filePath(u"ring.stl"_s), geometry::PrintOptions{});
+        const auto printed = printed_to(window, document, directory.filePath(u"ring.stl"_s),
+                                        geometry::PrintOptions{});
         QVERIFY2(printed.has_value(), qPrintable(window.statusBar()->currentMessage()));
         QCOMPARE(printed->report.solids, 1U);
         QCOMPARE(printed->gems_left_out, 3U);

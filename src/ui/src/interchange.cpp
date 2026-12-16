@@ -195,10 +195,9 @@ std::expected<void, QString> export_file(const geometry::Document& document,
     return {};
 }
 
-std::expected<PrintExport, QString> export_for_printing(const geometry::Document& document,
-                                                        std::span<const geometry::ObjectId> ids,
-                                                        PrintScope scope, const QString& path,
-                                                        const geometry::PrintOptions& options) {
+std::expected<PrintOrder, QString> print_order(const geometry::Document& document,
+                                               std::span<const geometry::ObjectId> ids,
+                                               PrintScope scope, const QString& path) {
     if (QFileInfo(path).suffix().toLower() != u"stl") {
         return std::unexpected{
             tr("%1: choose a .stl file to print").arg(QFileInfo(path).fileName())};
@@ -206,9 +205,8 @@ std::expected<PrintExport, QString> export_for_printing(const geometry::Document
     if (ids.empty()) {
         return std::unexpected{tr("Nothing to print")};
     }
-    PrintExport print;
-    std::vector<geometry::Shape> shapes;
-    QStringList names;
+    PrintOrder order;
+    PrintExport& print = order.tally;
     for (const geometry::ObjectId id : ids) {
         const auto object = document.model().object(id);
         if (!object) {
@@ -236,21 +234,28 @@ std::expected<PrintExport, QString> export_for_printing(const geometry::Document
             ++print.metal_objects;
             print.metal_grams += core::casting_weight(*designed, metal->alloy).value();
         }
-        shapes.push_back(found.shape);
-        names.append(tr("%1: %2").arg(shapes.size()).arg(name));
+        order.ids.push_back(id);
+        order.names.append(tr("%1: %2").arg(order.ids.size()).arg(name));
     }
-    if (shapes.empty()) {
+    if (order.ids.empty()) {
         return std::unexpected{
             tr("Nothing to print: no object is a solid, gems aside (they are set, not printed)")};
     }
-    auto report = geometry::export_print_stl(to_path(path), shapes, options);
+    return order;
+}
+
+std::expected<PrintExport, geometry::GeometryError> print_shapes(
+    std::span<const geometry::Shape> shapes, const PrintOrder& order, const QString& path,
+    const geometry::PrintOptions& options, const geometry::Interrupt& interrupt) {
+    auto report = geometry::export_print_stl(to_path(path), shapes, options, interrupt);
     if (!report) {
-        QString why = reason(report.error());
-        if (shapes.size() > 1) {
-            why += tr(" (%1)").arg(names.join(QStringLiteral(", ")));
+        geometry::GeometryError error = report.error();
+        if (error.kind != geometry::GeometryErrorKind::Cancelled && shapes.size() > 1) {
+            error.message += tr(" (%1)").arg(order.names.join(QStringLiteral(", "))).toStdString();
         }
-        return std::unexpected{why};
+        return std::unexpected{std::move(error)};
     }
+    PrintExport print = order.tally;
     print.report = *report;
     print.shrinkage = options.shrinkage;
     return print;

@@ -259,6 +259,8 @@ Headings within a section, in this order, omitting any that are empty:
   every object selected is a closed solid and no solid overlaps another
   (union them, or leave one out); otherwise the status bar says why. A
   message then gives the triangles, the volume, the size and what the metal weighs cast.
+  The file is written in the background while Lilivy stays free; Esc
+  cancels it.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
   to move them by that vector, `scale <factor>` to scale them about their
   centre, or `rotate <angle>` to turn them about their centre, in degrees

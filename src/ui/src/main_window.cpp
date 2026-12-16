@@ -20,6 +20,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
@@ -27,24 +28,32 @@
 #include <QStatusBar>
 #include <QString>
 #include <QStringView>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
+#include <expected>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/native.hpp"
 #include "lilivy/geometry/print.hpp"
+#include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/ui/command_actions.hpp"
 #include "lilivy/ui/command_catalogue.hpp"
@@ -123,6 +132,23 @@ QList<QKeySequence> redo_keys() {
         }
     }
     return keys;
+}
+
+/// Why a print job's file did not reach `path`, if it did not: the job's
+/// own refusal, or the move of the file it wrote at `staged` over `path`
+/// failing. What Export for Printing's landing runs, on the UI thread.
+std::optional<QString> place_print(
+    const std::expected<PrintExport, geometry::GeometryError>& printed, const QString& staged,
+    const QString& path) {
+    if (!printed) {
+        return QString::fromStdString(printed.error().message);
+    }
+    std::error_code error;
+    std::filesystem::rename(to_path(staged), to_path(path), error);
+    if (error) {
+        return MainWindow::tr("%1: the file cannot be replaced").arg(QFileInfo(path).fileName());
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -604,8 +630,11 @@ bool MainWindow::export_to(const QString& path, bool selected_only) {
     return true;
 }
 
-std::optional<PrintExport> MainWindow::print_to(const QString& path,
-                                                const geometry::PrintOptions& options) {
+bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& options,
+                          PrintLanded landed) {
+    if (refuses_while_busy()) {
+        return false;
+    }
     const geometry::Document& document = document_->document();
     std::vector<geometry::ObjectId> ids;
     PrintScope scope = PrintScope::Chosen;
@@ -620,15 +649,86 @@ std::optional<PrintExport> MainWindow::print_to(const QString& path,
     }
     if (ids.empty()) {
         report(tr("The document is empty"));
-        return std::nullopt;
+        return false;
     }
-    auto printed = export_for_printing(document, ids, scope, path, options);
-    if (!printed) {
-        report(printed.error());
-        return std::nullopt;
+    auto order = print_order(document, ids, scope, path);
+    if (!order) {
+        report(order.error());
+        return false;
     }
-    report(tr("Exported for printing to %1").arg(QFileInfo(path).fileName()));
-    return *std::move(printed);
+    // Copied here, on the UI thread, so that the job shares no kernel
+    // object with the document (ADR024).
+    std::vector<JobInput> inputs;
+    inputs.reserve(order->ids.size());
+    std::optional<QString> refusal;
+    for (const geometry::ObjectId id : order->ids) {
+        const auto object = document.model().object(id);
+        if (!object) {
+            refusal = tr("That object no longer exists.");  // `print_order` found it.
+            break;
+        }
+        auto shape = geometry::isolated(object->get().shape);
+        if (!shape) {
+            refusal = QString::fromStdString(shape.error().message);
+            break;
+        }
+        inputs.push_back({.id = id, .shape = *std::move(shape), .mesh = {}});
+    }
+    if (refusal) {
+        report(*refusal);
+        return false;
+    }
+    const QPointer<MainWindow> window{this};
+    const QString file = QFileInfo(path).fileName();
+    // The job writes the file under its own name in a folder of its own
+    // beside it, and only the landing moves it over `path`: a cancel, which
+    // drops the landing however late it comes, then leaves the file that
+    // was there, and the folder goes with whatever holds it last. Its name
+    // is short and of one length, so that the file's path grows by 15
+    // characters only, whatever the file is called.
+    auto staging =
+        std::make_unique<QTemporaryDir>(QFileInfo(path).absolutePath() + u"/.lilivy-XXXXXX"_s);
+    if (!staging->isValid()) {
+        report(tr("%1: the file cannot be written").arg(file));
+        return false;
+    }
+    const QString staged = staging->filePath(file);
+    const bool started = document_->jobs().start(
+        tr("Export for Printing"), std::move(inputs),
+        [order = *std::move(order), path, staged, staging = std::move(staging), options, window,
+         file, landed = std::move(landed)](std::span<const JobInput> given,
+                                           const geometry::Interrupt& interrupt) mutable
+            -> std::expected<Landing, geometry::GeometryError> {
+            std::vector<geometry::Shape> shapes;
+            shapes.reserve(given.size());
+            std::ranges::transform(given, std::back_inserter(shapes), &JobInput::shape);
+            auto printed = print_shapes(shapes, order, staged, options, interrupt);
+            // A cancel is the runner's to say; a refusal, the status bar's,
+            // as before the export was a job.
+            if (!printed && printed.error().kind == geometry::GeometryErrorKind::Cancelled) {
+                return std::unexpected{printed.error()};
+            }
+            return Landing{[window, file, path, staged, staging = std::move(staging),
+                            printed = std::move(printed), landed = std::move(landed)]() mutable {
+                const std::optional<QString> failure = place_print(printed, staged, path);
+                staging.reset();
+                if (!window) {
+                    return;
+                }
+                if (failure) {
+                    window->report(*failure);
+                    return;
+                }
+                window->report(tr("Exported for printing to %1").arg(file));
+                if (landed) {
+                    landed(*printed);
+                }
+            }};
+        });
+    if (started) {
+        report(tr("Exporting for printing to %1… (Esc cancels)").arg(file));
+    }
+    return started;
 }
 
 void MainWindow::choose_import() {
@@ -705,14 +805,18 @@ void MainWindow::choose_print() {
     if (files.exec() != QDialog::Accepted || files.selectedFiles().isEmpty()) {
         return;
     }
-    const auto printed = print_to(files.selectedFiles().constFirst(), options);
-    if (!printed) {
-        return;  // The status bar says why.
-    }
-    QMessageBox shown(QMessageBox::Information, tr("Export for Printing"), print_summary(*printed),
-                      QMessageBox::Ok, this);
-    shown.setObjectName(u"print_report"_s);
-    shown.exec();
+    // The status bar says why, if it does not start or is refused. Shown
+    // when the job lands, opened rather than run (window-modal, but not
+    // waited for): the landing returns at once.
+    print_to(files.selectedFiles().constFirst(), options, [this](const PrintExport& printed) {
+        const QString title = tr("Export for Printing");
+        const QString summary = print_summary(printed);
+        auto& shown = make_child<QMessageBox>(*this, QMessageBox::Information, title, summary,
+                                              QMessageBox::Ok);
+        shown.setObjectName(u"print_report"_s);
+        shown.setAttribute(Qt::WA_DeleteOnClose);
+        shown.open();
+    });
 }
 
 void MainWindow::command_triggered() {
