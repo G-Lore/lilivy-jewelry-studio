@@ -296,6 +296,36 @@ TEST_F(Print, OverlappingSolidsAreRefused) {
     }
 }
 
+// The cheap test before the boolean (#116): two balls whose boxes meet but
+// that stand 1.3 mm apart are told apart by their distance, and no boolean
+// measures them; two cubes face to face come within the tolerance, and the
+// boolean finds they only touch.
+TEST_F(Print, SolidsApartNeedNoBoolean) {
+    const auto path = file("apart.stl");
+    const std::array balls{made(make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{5.0})),
+                           made(make_sphere({.x = 8.0, .y = 8.0, .z = 0.0}, Millimetres{5.0}))};
+    const auto apart = export_print_stl(path, balls, PrintOptions{});
+    ASSERT_TRUE(apart.has_value()) << apart.error().message;
+    EXPECT_EQ(apart->solids, 2U);
+    EXPECT_EQ(apart->overlap_booleans, 0U);
+
+    const std::array touching{cube(10.0), cube(10.0, 10.0)};
+    const auto faces = export_print_stl(path, touching, PrintOptions{});
+    ASSERT_TRUE(faces.has_value()) << faces.error().message;
+    EXPECT_EQ(faces->overlap_booleans, 1U);
+}
+
+// A ball wholly inside another has its whole surface well clear of the
+// other's: the distance test sees that one lies inside the other, and
+// the boolean refuses them.
+TEST_F(Print, ASolidInsideAnotherIsStillRefused) {
+    const auto path = file("nested.stl");
+    const std::array nested{made(make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{5.0})),
+                            made(make_sphere({.x = 0.5, .y = 0.0, .z = 0.0}, Millimetres{1.0}))};
+    expect_refused(export_print_stl(path, nested, PrintOptions{}),
+                   GeometryErrorKind::InvalidArgument, "inputs 1 and 2 overlap", path);
+}
+
 // A shrinkage of 2 % makes the file 1/0.98 of the design about the centre
 // of its box: what is read back from the file, as the header says.
 TEST_F(Print, ShrinkageScalesAboutTheCentre) {

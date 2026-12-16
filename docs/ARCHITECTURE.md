@@ -131,7 +131,10 @@ from a `.lilivy` file.
   export of `print.hpp` (`export_print_stl`: an STL file a printer or a
   casting house can use, or a refusal with the reason and nothing
   written. Every input must be solids; solids whose boxes meet and that
-  share a volume are refused, "union them, or leave one out"; each solid,
+  share a volume are refused, "union them, or leave one out", a pair
+  whose least distance is past the modelling tolerance, neither inside
+  the other, needing no boolean to tell (`PrintReport::overlap_booleans`
+  counts the pairs that did); each solid,
   turned outward if it is inside out, is meshed on
   a copy at the print deflection (5 µm by default), welded
   (`core::weld`) and checked closed and manifold (`core::mesh_closure`)

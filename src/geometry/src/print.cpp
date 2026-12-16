@@ -4,8 +4,11 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepGProp.hxx>
 #include <Bnd_Box.hxx>
+#include <Extrema_ExtAlgo.hxx>
+#include <Extrema_ExtFlag.hxx>
 #include <GProp_GProps.hxx>
 #include <NCollection_List.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -170,6 +173,25 @@ std::expected<double, GeometryError> common_volume(const Solid& first, const Sol
     return std::abs(properties.Mass());
 }
 
+/// Whether `first` and `second` stand further apart than the modeling
+/// tolerance, by the least distance between them: the cheap test that
+/// spares most pairs the boolean. The kernel finds a solid that lies
+/// wholly inside the other by its vertices, and gives them no distance;
+/// a pair it cannot measure is not apart, so that the boolean decides.
+/// The kernel polls `interrupt` and reports to it.
+std::expected<bool, GeometryError> stand_apart(const Solid& first, const Solid& second,
+                                               const Interrupt& interrupt) {
+    detail::Progress progress{interrupt};
+    // One thread of ours, not the kernel's (ADR024): the default.
+    const BRepExtrema_DistShapeShape distance{first.shape, second.shape, Extrema_ExtFlag_MIN,
+                                              Extrema_ExtAlgo_Grad, progress.start()};
+    if (interrupt.stopped()) {
+        return cancelled();
+    }
+    return distance.IsDone() && !distance.InnerSolution() &&
+           distance.Value() > kModelingTolerance.value();
+}
+
 /// Two of the solids, by their places in the list.
 struct Pair {
     std::size_t first;
@@ -190,13 +212,17 @@ std::vector<Pair> meeting(const std::vector<Solid>& solids) {
     return pairs;
 }
 
-/// Refuses solids that overlap among `pairs`, by their common volume. Each
-/// pair is one of `steps` stages of `interrupt`, from the first.
-std::expected<void, GeometryError> check_apart(const std::vector<Solid>& solids,
-                                               const std::vector<Pair>& pairs, std::size_t steps,
-                                               const Interrupt& interrupt) {
+/// Refuses solids that overlap among `pairs`: of those that do not stand
+/// apart (`stand_apart`), by their common volume. Each pair is one of
+/// `steps` stages of `interrupt`, from the first. How many pairs the
+/// boolean measured.
+std::expected<std::size_t, GeometryError> check_apart(const std::vector<Solid>& solids,
+                                                      const std::vector<Pair>& pairs,
+                                                      std::size_t steps,
+                                                      const Interrupt& interrupt) {
     const double tolerance = kModelingTolerance.value();
     const double least = tolerance * tolerance * tolerance;
+    std::size_t measured = 0;
     for (std::size_t step = 0; step < pairs.size(); ++step) {
         if (interrupt.stopped()) {
             return cancelled();
@@ -204,6 +230,14 @@ std::expected<void, GeometryError> check_apart(const std::vector<Solid>& solids,
         interrupt.stage(step, steps);
         const Solid& a = solids.at(pairs.at(step).first);
         const Solid& b = solids.at(pairs.at(step).second);
+        const auto apart = stand_apart(a, b, interrupt);
+        if (!apart) {
+            return std::unexpected{apart.error()};
+        }
+        if (*apart) {
+            continue;
+        }
+        ++measured;
         const auto shared = common_volume(a, b, interrupt);
         if (!shared) {
             return std::unexpected{shared.error()};
@@ -219,7 +253,7 @@ std::expected<void, GeometryError> check_apart(const std::vector<Solid>& solids,
                 : std::format("inputs {} and {} overlap: union them, or leave one out", a.input,
                               b.input));
     }
-    return {};
+    return measured;
 }
 
 /// Meshes every solid for the file, welded, and refuses one whose mesh is
@@ -444,8 +478,9 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
         // progress: one kernel run each.
         const std::vector<Pair> pairs = meeting(*solids);
         const std::size_t steps = pairs.size() + solids->size();
-        if (auto apart = check_apart(*solids, pairs, steps, interrupt); !apart) {
-            return std::unexpected{std::move(apart).error()};
+        const auto measured = check_apart(*solids, pairs, steps, interrupt);
+        if (!measured) {
+            return std::unexpected{measured.error()};
         }
         auto shells = shells_of(*solids, options, steps, interrupt);
         if (!shells) {
@@ -458,6 +493,7 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
 
         PrintReport report;
         report.solids = shells->size();
+        report.overlap_booleans = *measured;
         report.scale = 1.0 / (1.0 - options.shrinkage);
         report.bounds = scale_about_centre(*shells, report.scale);
         for (const Shell& shell : *shells) {

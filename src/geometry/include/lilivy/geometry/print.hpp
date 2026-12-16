@@ -63,6 +63,10 @@ struct PrintReport {
     /// The uniform scale applied about the centre of the solids' bounding
     /// box: `1 / (1 − shrinkage)`.
     double scale = 1.0;
+    /// The pairs of solids whose overlap a boolean measured: those whose
+    /// bounding boxes meet and that come within `kModelingTolerance` of
+    /// each other. The rest were told apart by their distance alone.
+    std::size_t overlap_booleans = 0;
 };
 
 /// Writes `shapes` to `path` as an STL file for a printer or a casting
@@ -78,7 +82,10 @@ struct PrintReport {
 /// Solids that overlap are refused, "union them, or leave one out": a slicer
 /// reads two overlapping shells as one part or as none. Two solids overlap
 /// when their bounding boxes meet and they share a volume larger than the
-/// cube of `kModelingTolerance`; solids that only touch do not. More than
+/// cube of `kModelingTolerance`; solids that only touch do not. The volume
+/// is measured by a boolean, the costly part of the check, only for solids
+/// that come within the tolerance of each other or lie one inside the
+/// other: their least distance is found first (`overlap_booleans`). More than
 /// `kPrintTriangleCap` triangles are refused.
 ///
 /// Everything is then scaled by `1 / (1 − shrinkage)` about the centre of
@@ -92,7 +99,8 @@ struct PrintReport {
 
 /// `export_print_stl`, polling `interrupt` for a stop between two solids
 /// checked for overlap and two solids meshed, and from inside each overlap
-/// check, and reporting its progress to it: every pair checked and every
+/// check (its distance and its boolean), and reporting its progress to it:
+/// every pair checked and every
 /// solid meshed is one stage. Stopped, it is `Cancelled`, and writes
 /// nothing: no stop is seen once the file is being written.
 [[nodiscard]] std::expected<PrintReport, GeometryError> export_print_stl(
