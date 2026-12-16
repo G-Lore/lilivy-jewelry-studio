@@ -109,12 +109,14 @@ none shared volume with it (the 1.5 mm cushion has no solid to check,
 #127); the tests keep a 1.5 mm round, a 6 mm pear and a 6 mm baguette,
 which Valgrind can afford.
 
-## Halos
+## Halos (`halo`)
 
 A halo is a ring of small round stones about a centre stone, set close
 to its girdle and to each other, and held by prongs each pair of
-neighbours shares. The stones are gems; the metal that holds them, the
-*halo frame*, is its prongs and a rail below the stones through them.
+neighbours shares. The command makes the stones as gems and the metal
+that holds them, the *halo frame*, as one plain solid: its prongs and a
+rail below the stones through them. The centre's own head, if it has
+one, is made apart, by `head`.
 
 ### The stones and the gaps
 
@@ -123,7 +125,9 @@ neighbours shares. The stones are gems; the metal that holds them, the
 | Halo stone | round brilliant, the centre's material, its size typed | 0.5 to 5 mm | The project's choice: 0.5 mm is the smallest gem the library makes |
 | Gap to the centre's girdle | 0.15 mm | 0 to 2 mm | Owner decision Q4 (2026-12-14): "halo gap 0.1–0.2 mm"; the default its middle |
 | Gap between neighbours' girdles | the same as to the centre | 0 to 2 mm, no wider than the prongs can hold (below) | Owner decision Q4, as above |
-| Halo girdles below the centre's girdle plane | 0 (level with it) | 0 to 5 mm | The project's choice |
+| Halo girdles below the centre's girdle plane | 0 (level with it) | 0 to 5 mm | The project's choice; the command does not take one yet |
+
+`halo <size> [gap]` types one gap, used for both.
 
 ### Where the stones go
 
@@ -145,7 +149,7 @@ The stones are spaced round that line as a closed row is spaced (`gems
 along`): their centres a stone's widest reach and the gap apart as
 chords, the most that fit, the gaps evened out, the first where the line
 crosses the centre stone's length (+x). A ring of fewer than 3 stones is
-none.
+none, and the command says no ring fits.
 
 ### The frame
 

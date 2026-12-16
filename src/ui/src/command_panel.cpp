@@ -377,6 +377,28 @@ std::expected<core::ProngSpec, QString> head_spec(const std::string& name, const
     return *spec;
 }
 
+/// Why the halo `layout` of `stone` mm stones on `prongs` about `centre`
+/// cannot be made, or nothing if it can.
+std::optional<QString> halo_refusal(
+    const std::expected<core::HaloLayout, core::SettingError>& layout, Millimetres stone,
+    const core::ProngSpec& prongs, const std::string& centre) {
+    const QString name = QString::fromStdString(centre);
+    const QString size = QLocale().toString(stone.value());
+    if (!layout && layout.error() == core::SettingError::GapTooWide) {
+        return CommandPanel::tr(
+                   "Stones of %1 mm about '%2' come further apart than their %3 mm prongs can "
+                   "hold: type a gap under %3 mm, or another stone size")
+            .arg(size, name, QLocale().toString(prongs.values().wire.value()));
+    }
+    if (!layout) {
+        return CommandPanel::tr("The halo about '%1' has a place that is not finite").arg(name);
+    }
+    if (layout->stones.empty()) {
+        return CommandPanel::tr("No ring of 3 stones of %1 mm fits about '%2'").arg(size, name);
+    }
+    return std::nullopt;
+}
+
 /// The shapes of a job's inputs, in their order: owned by the job.
 std::vector<geometry::Shape> shapes_of(std::span<const JobInput> inputs) {
     std::vector<geometry::Shape> shapes;
@@ -456,6 +478,7 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                 {text("cut"), text("size"), length("gap"), optional_text("material"),
                  optional_length("depth")},
                 &CommandPanel::run_gems_along);
+    add_command("halo", {length("size"), optional_length("gap")}, &CommandPanel::run_halo);
     add_command("ring rail", {text("scale"), text("size")}, &CommandPanel::run_ring_rail);
     add_command("ring profile", {text("kind"), length("width"), length("thickness")},
                 &CommandPanel::run_ring_profile);
@@ -1405,6 +1428,147 @@ void CommandPanel::run_head(const ParsedCommand& command) {
             return Edit::group(std::move(parts));
         },
         done);
+}
+
+std::optional<core::HaloSpec> CommandPanel::halo_spec(const ParsedCommand& command) {
+    const Millimetres stone = length_at(command, 0);
+    // Written so that a size that is not a number fits neither bound.
+    const bool fits = stone.value() >= core::HaloSpec::kStoneMinimum &&
+                      stone.value() <= core::HaloSpec::kStoneMaximum;
+    if (!fits) {
+        report_error(command.arguments.at(0).column,
+                     tr("A halo stone is %1 to %2 mm across")
+                         .arg(QLocale().toString(core::HaloSpec::kStoneMinimum),
+                              QLocale().toString(core::HaloSpec::kStoneMaximum)));
+        return std::nullopt;
+    }
+    const Millimetres gap = command.arguments.size() > 1
+                                ? length_at(command, 1)
+                                : Millimetres{core::HaloSpec::kStandardGap};
+    const auto halo = core::HaloSpec::make(
+        {.stone = stone, .centre_gap = gap, .stone_gap = gap, .depth = Millimetres{0.0}});
+    if (!halo) {
+        // The stone was taken above: the gap is what is refused.
+        report_error(
+            command.arguments.at(1).column,
+            tr("A halo's gap is 0 to %1 mm").arg(QLocale().toString(core::HaloSpec::kGapMaximum)));
+        return std::nullopt;
+    }
+    return *halo;
+}
+
+void CommandPanel::run_halo(const ParsedCommand& command) {
+    if (!selection_counts(1, 1, tr("Select the one gem to set a halo about"))) {
+        return;
+    }
+    const geometry::Object& centre_object = selected_object(document_->selection().ids().front());
+    const auto* centre = std::get_if<core::Gem>(&centre_object.role);
+    if (centre == nullptr) {
+        report(tr("'%1' is not a gem: select the gem to set a halo about")
+                   .arg(QString::fromStdString(centre_object.name)));
+        return;
+    }
+    const std::optional<core::HaloSpec> halo = halo_spec(command);
+    if (!halo) {
+        return;
+    }
+    const Millimetres stone = halo->values().stone;
+    // Where the stones go is arithmetic, here; the frame's union is the
+    // job's. Every stone takes the same standard prongs.
+    const auto probe = core::GemSize::diameter(stone).and_then([centre](const core::GemSize& size) {
+        return core::Gem::make(core::Cut::RoundBrilliant, size, centre->material(),
+                               core::Frame::world());
+    });
+    if (!probe) {
+        report(tr("No gem of that size can be made"));  // `HaloSpec` holds a size every gem takes.
+        return;
+    }
+    const core::ProngSpec prongs = core::ProngSpec::standard(*probe);
+    const auto layout = core::halo_stations(*centre, *halo, prongs);
+    if (const std::optional<QString> refused =
+            halo_refusal(layout, stone, prongs, centre_object.name)) {
+        report(*refused);
+        return;
+    }
+
+    // On the Gems and Settings layers, each made in the same step if the
+    // document has none: the ids the table will give them, in the order
+    // the group adds them, are known before it is applied, and nothing
+    // changes the table while the job runs (busy).
+    const core::LayerTable& layers = document_->document().layers();
+    const std::optional<core::LayerId> gems_existing = layers.id_of(kGemsLayer);
+    const std::optional<core::LayerId> settings_existing = layers.id_of(kSettingsLayer);
+    const core::LayerId gems_layer = gems_existing.value_or(layers.next_id());
+    const core::LayerId settings_layer = settings_existing.value_or(
+        core::LayerId{layers.next_id().value() + (gems_existing ? 0U : 1U)});
+    const QString done = tr("Added a halo of %1 stones about '%2'")
+                             .arg(QString::number(layout->stones.size()),
+                                  QString::fromStdString(centre_object.name));
+    run_edit_job(
+        tr("Halo"), {},
+        [order = HaloOrder{.centre = *centre,
+                           .halo = *halo,
+                           .prongs = prongs,
+                           .stones = layout->stones,
+                           .stone_name = gem_object_name(*probe),
+                           .frame_name = "Halo — " + centre_object.name,
+                           .gems_layer = gems_layer,
+                           .settings_layer = settings_layer,
+                           .add_gems = !gems_existing,
+                           .add_settings = !settings_existing}](
+            std::span<const JobInput> /*inputs*/, const geometry::Interrupt& interrupt) {
+            return halo_edit(order, interrupt);
+        },
+        done);
+}
+
+std::expected<Edit, geometry::GeometryError> CommandPanel::halo_edit(
+    const HaloOrder& order, const geometry::Interrupt& interrupt) {
+    std::vector<Edit> parts;
+    parts.reserve(order.stones.size() + 3);
+    if (order.add_gems) {
+        parts.push_back(Edit::add_layer(std::string{kGemsLayer}, kGemsLayerColour));
+    }
+    if (order.add_settings) {
+        parts.push_back(Edit::add_layer(std::string{kSettingsLayer}, kSettingsLayerColour));
+    }
+    // The frame's union is most of the job: half of it, the stones'
+    // meshes the other half.
+    interrupt.stage(0, 2);
+    const auto frame = geometry::make_halo_frame(order.centre, order.halo, order.prongs, interrupt);
+    if (!frame) {
+        if (frame.error().kind == geometry::GeometryErrorKind::Cancelled) {
+            return std::unexpected(frame.error());
+        }
+        return std::unexpected(geometry::GeometryError{
+            .kind = frame.error().kind,
+            .message = tr("No halo frame: %1")
+                           .arg(QString::fromStdString(frame.error().message))
+                           .toStdString()});
+    }
+    interrupt.stage(1, 2);
+    for (std::size_t index = 0; index < order.stones.size(); ++index) {
+        if (interrupt.stopped()) {
+            return std::unexpected(
+                geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                        .message = "the halo was cancelled"});
+        }
+        auto added = Edit::add_gem(order.stone_name, order.gems_layer, order.stones[index],
+                                   kDisplayDeflection);
+        if (!added) {
+            return std::unexpected(added.error());
+        }
+        parts.push_back(*std::move(added));
+        interrupt.report(static_cast<double>(index + 1) / static_cast<double>(order.stones.size()));
+    }
+    auto added =
+        Edit::add_object(order.frame_name, order.settings_layer, *frame, kDisplayDeflection);
+    if (!added) {
+        return std::unexpected(added.error());
+    }
+    parts.push_back(*std::move(added));
+    // One edit, one undo step, the layers with them.
+    return Edit::group(std::move(parts));
 }
 
 void CommandPanel::run_gems_along(const ParsedCommand& command) {

@@ -220,8 +220,18 @@ Headings within a section, in this order, omitting any that are empty:
   than the gap, the row is spaced wider (round a closed curve, a stone
   fewer) so that neighbours keep it. Stones that are not neighbours, on
   a curve that doubles back on itself, are not checked.
+- **Halos.** Select one gem and type `halo 0.8` (or press Halo on the
+  Settings tab): a ring of 0.8 mm round stones of the gem's material is
+  set about it, their girdles 0.15 mm from the gem's and from each
+  other's, as many as fit with the gaps evened out, and the frame that
+  holds them, a prong between each two neighbours and a rail below the
+  stones, as one plain solid named `Halo — <the gem's name>` on the
+  Settings layer, all in one undo step. `halo 0.8 0.2` asks for 0.2 mm
+  gaps. Any of the library's cuts can be the centre: the ring follows
+  its outline, round a pear's point and over a heart's cleft. The
+  numbers and their sources are in [docs/settings.md](docs/settings.md).
 - **Long operations run in the background.** `union`, `difference`,
-  `intersection`, `cutter`, `cut gems`, `head` and `gems along` now compute while the window
+  `intersection`, `cutter`, `cut gems`, `head`, `gems along` and `halo` now compute while the window
   stays live: the status bar shows what runs, a progress bar and a Cancel
   button, and Esc cancels it too, adding nothing. Meanwhile the views, the camera,
   the selection and Properties still work, but nothing that would change

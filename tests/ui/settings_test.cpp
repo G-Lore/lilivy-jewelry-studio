@@ -395,6 +395,98 @@ private Q_SLOTS:
         }
     }
 
+    // `halo 0.8` about a 1.5 mm stone sets eight 0.8 mm stones round it and
+    // their frame, in one job and one undo step: the stones on a Gems layer
+    // and the frame on a Settings layer, both made with them, each once.
+    // The centre stays as it was.
+    void halo_sets_eight_stones_and_a_frame_in_one_step() {
+        Bench bench;
+        const std::size_t layers = bench.document.document().layers().layers().size();
+        const geometry::ObjectId centre = bench.round_gem({.x = 0.0, .y = 0.0, .z = 0.0}, 1.5);
+
+        bench.select(std::array{centre});
+        bench.type(u"halo 0.8"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(), u"Added a halo of 8 stones about 'Round Diamond'"_s);
+        QCOMPARE(bench.objects().size(), 10U);
+        const core::LayerTable& table = bench.document.document().layers();
+        const auto gems_layer = table.id_of(kGemsLayer);
+        const auto settings = table.id_of(kSettingsLayer);
+        QVERIFY(gems_layer.has_value() && settings.has_value());
+        QCOMPARE(table.layers().size(), layers + 2);
+        std::size_t stones = 0;
+        for (const geometry::Object& made : bench.objects().subspan(1)) {
+            if (const auto* gem = std::get_if<core::Gem>(&made.role)) {
+                ++stones;
+                QVERIFY(made.layer == *gems_layer);
+                QCOMPARE(gem->size().length().value(), 0.8);
+                QVERIFY(!made.mesh.triangles.empty());
+            } else {
+                QCOMPARE(made.name, "Halo — Round Diamond");
+                QVERIFY(made.layer == *settings);
+                QVERIFY(made.role == core::ObjectRole{core::Plain{}});
+                QVERIFY(geometry::is_solids(made.shape));
+                QVERIFY(!made.mesh.triangles.empty());
+            }
+        }
+        QCOMPARE(stones, 8U);
+        QCOMPARE(bench.object(centre).revision, 0U);
+
+        bench.type(u"undo"_s);
+        QCOMPARE(bench.objects().size(), 1U);
+        QVERIFY(!bench.document.document().layers().id_of(kGemsLayer).has_value());
+        QVERIFY(!bench.document.document().layers().id_of(kSettingsLayer).has_value());
+        bench.type(u"redo"_s);
+        QCOMPARE(bench.objects().size(), 10U);
+        QCOMPARE(bench.document.document().layers().layers().size(), layers + 2);
+    }
+
+    // `halo` takes one gem, and a size and a gap it can make a ring of:
+    // anything else is refused, naming what, and nothing starts.
+    void halo_refuses_what_it_cannot_set() {
+        Bench bench;
+        const geometry::ObjectId gem = bench.round_gem({.x = 0.0, .y = 0.0, .z = 0.0}, 1.5);
+        const geometry::ObjectId other = bench.round_gem({.x = 10.0, .y = 0.0, .z = 0.0}, 1.5);
+        const geometry::ObjectId tiny = bench.round_gem({.x = 20.0, .y = 0.0, .z = 0.0}, 0.5);
+        bench.type(u"sphere 15,15 1"_s);
+        const geometry::ObjectId sphere = bench.last_added();
+        const std::size_t count = bench.objects().size();
+
+        struct Attempt {
+            std::vector<geometry::ObjectId> picks;
+            QString line;
+            QString refused;
+        };
+        const std::array attempts{
+            Attempt{.picks = {gem, other},
+                    .line = u"halo 0.8"_s,
+                    .refused = u"Select the one gem to set a halo about: 2 objects are selected"_s},
+            Attempt{.picks = {sphere},
+                    .line = u"halo 0.8"_s,
+                    .refused = u"'Sphere' is not a gem: select the gem to set a halo about"_s},
+            Attempt{.picks = {gem},
+                    .line = u"halo 0.3"_s,
+                    .refused = u"A halo stone is 0.5 to 5 mm across"_s},
+            Attempt{.picks = {gem},
+                    .line = u"halo 0.8 2.5"_s,
+                    .refused = u"A halo's gap is 0 to 2 mm"_s},
+            Attempt{.picks = {gem},
+                    .line = u"halo 1 0.8"_s,
+                    .refused = u"Stones of 1 mm about 'Round Diamond' come further apart than "
+                               u"their 0.6 mm prongs can hold: type a gap under 0.6 mm, or another "
+                               u"stone size"_s},
+            Attempt{.picks = {tiny},
+                    .line = u"halo 5 0"_s,
+                    .refused = u"No ring of 3 stones of 5 mm fits about 'Round Diamond'"_s}};
+        for (const Attempt& attempt : attempts) {
+            bench.select(attempt.picks);
+            bench.type(attempt.line);
+            QVERIFY(!bench.document.busy());
+            QCOMPARE(bench.last_logged(), attempt.refused);
+            QCOMPARE(bench.objects().size(), count);
+        }
+    }
+
     // #97: three 1.5 mm stones along a 6.4 mm arc lying on a cylinder's
     // side, sunk 0.5 mm, in one job and one undo step: each on the Gems
     // layer, its table facing straight out from the axis, its girdle on the
