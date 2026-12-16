@@ -389,8 +389,8 @@ from a `.lilivy` file.
 - **Long geometry on the worker (ADR024):** `GeometryJobs`
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
   time on a `std::jthread`; `union`, `difference`, `intersection`,
-  `cutter`, `cut gems`, `head`, `gems along` and `halo` are jobs, and so
-  is File > Export for Printing. A command checks its selection on the UI thread, then
+  `cutter`, `cut gems`, `head`, `gems along`, `halo` and `pave` are jobs, and
+  so is File > Export for Printing. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result
@@ -428,7 +428,7 @@ from a `.lilivy` file.
   settings on the worker, plain solids on the Settings layer
   (`kSettingsLayer`, `layer_colours.hpp`), made in the same undo step
   when missing, as the Gems and Cutters layers are. Its buttons are on
-  the Settings tab of the ribbon, after Rings: `head`, then `halo`.
+  the Settings tab of the ribbon, after Rings: `head`, `halo`, then `pave`.
 - **Gems along a curve:** `gems along` takes the object first, then the
   curve (`geometry::is_curve`), and checks both and every word on the UI
   thread. Its job samples the curve every 0.05 mm at most
@@ -455,6 +455,29 @@ from a `.lilivy` file.
   When neither layer exists, the group adds both first, Gems then
   Settings, so their ids are `next_id()` and `next_id() + 1`, known
   before the group is applied.
+- **Pavé:** `pave` (`command_pave.cpp`) takes a solid, then a flat
+  closed curve (`geometry::is_flat_closed_curve`) that outlines the region
+  on it, and checks both and every word on the UI thread. The region rule:
+  the stones are laid out in the curve's own plane
+  (`geometry::plane_outline`, `core::pave_points`), and each place is cast
+  along the plane's normal, turned to the solid's middle, from beyond the
+  solid, onto its copied display mesh (`core::pick_mesh_hit`): the first
+  face met from the curve's side, whether the curve stands off the
+  surface, lies on it or dips into it; the kernel then gives the exact
+  point and outward normal (`geometry::surface_frame`). A place that
+  misses is dropped. The region is a curve, not a picked face, so one
+  pavé can run over several faces. Set on a curved surface and sunk
+  flush, the stones come nearer than laid out: the layout is laid out
+  wider by what the nearest girdles (`core::least_gap`) fell short, as a
+  row along a curve is, and if eight tries do not keep the gap, the one
+  that keeps the most once `core::drop_crowded` has dropped the crowded
+  stones is taken. The beads (`core::bead_points`) are cast as the stones
+  are; the seats are cut in one difference, then the beads united in
+  one union, and a union in more pieces than the seats left
+  (`geometry::solid_count`: a bead that missed the metal) is refused;
+  the seats may cut the metal apart, as `cut gems` may.
+  The result replaces the solid with its name, layer and role, the
+  stones go on the Gems layer, one group, one undo step.
 - **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without

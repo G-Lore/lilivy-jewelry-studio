@@ -237,3 +237,28 @@ centroid, a pitch over √3 from each. At the edge of the stones, a pair of
 neighbours with no third stone on one side takes a bead there all the
 same, where a third stone's centroid would be: as far from the two as an
 inner bead is from its three, so every bead holds its stones alike.
+
+### On the surface
+
+`pave <cut> <size> <gap> [material]` takes the solid first, then the
+region's curve, and casts each place along the curve's plane's normal,
+from beyond the solid on the curve's side, onto the first face it meets:
+each stone sits there on the surface's normal, its table flush; a place
+that misses the solid is dropped. Its girdle's length runs along the
+plane's x, as `plane_outline` gives it.
+
+Set on a convex surface and sunk, neighbouring stones draw nearer than
+they were laid out: on a 10 mm cylinder, 1 mm rounds laid out 0.15 mm
+apart come 0.134 mm apart. The layout is then laid out wider by what the
+nearest two fell short, up to eight times, until every girdle keeps the
+gap within 5 µm (the 1 mm rounds keep it laid out 0.167 mm apart). If no
+try keeps it, the try that keeps the most stones once those too near a
+stone kept before them are dropped is taken, and the log counts them as
+dropped.
+
+Each seat is the standard cutter of `cut gems`; the beads are united
+with the metal after the seats are cut, so that each bead reaches over
+the girdles it holds. A bead's poles are turned 45° off the surface's
+normal: with them on the normal, the curve a ball meets the surface on
+runs along its own equator, and twelve such beads on a 10 mm cylinder
+came out of the union invalid or in pieces.

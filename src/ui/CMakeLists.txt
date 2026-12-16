@@ -36,6 +36,7 @@ add_library(lilivy_ui STATIC
     src/command_catalogue.cpp
     src/command_panel.cpp
     src/command_panel_internal.hpp
+    src/command_pave.cpp
     src/command_prompts.cpp
     src/command_rings.cpp
     src/document_controller.cpp
@@ -110,6 +111,7 @@ qt_add_resources(lilivy_ui "icons"
         icons/line.svg
         icons/loft.svg
         icons/metal.svg
+        icons/pave.svg
         icons/move.svg
         icons/polyline.svg
         icons/rectangle.svg
