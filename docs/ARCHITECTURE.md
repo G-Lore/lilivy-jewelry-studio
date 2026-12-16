@@ -81,7 +81,13 @@ from a `.lilivy` file.
   the gap, an arc round each convex corner, a cleft's crossing cut back;
   `halo_stations`, the stones spaced round it as a closed row, a prong
   between each two neighbours all but touching both, and a rail below the
-  stones through the prongs), pavé to land with its rules. The camera is
+  stones through the prongs), and pavé (`pave.hpp`: `PaveSpec`, valid by
+  construction; `pave_points`, the stones packed hexagonally in a closed
+  outline in its own plane, the margin kept from its edge;
+  `bead_points`, a bead at the middle of each three neighbours and on the
+  open side of each pair at the edge; `least_gap` and `drop_crowded`,
+  the girdles of stones set on a surface measured, and the ones that come
+  too near dropped; ADR025, docs/settings.md). The camera is
   here rather than in `ui` because it is plain arithmetic, tested without
   a GPU. The undo stack is a template
   over its records: the records of a document hold shapes, so they live in
