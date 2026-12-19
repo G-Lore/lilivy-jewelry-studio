@@ -36,18 +36,21 @@ yet be modeled has nothing to render.
 
 ## Current position
 
-As of [PROGRESS's snapshot](PROGRESS.md), the only dated status: M0, M1
-and M2 have landed, and the first half of M3. M3 runs as two tracks of
-pull requests. The first, gems and rings, built a native `.lilivy` file
-and the File menu to keep a design in it, metal alloys with their casting
-weight, the twelve library cuts as gem solids set on clicked surfaces, a
-cutter for each, ring sizes in four scales with shank profiles and
-shanks, and STL ready for printing. A ring can now be sized, shaped, cast
-in an alloy, set with stones, seated and sent to a printer, all in one
-design. Next is the second track, settings: long geometry moved to a
-worker thread first, so that dozens of cutters can be subtracted without
-freezing the window (which must first settle the kernel's race on shared
-faces, #3), then heads and prongs, halos and pavé.
+As of [PROGRESS's snapshot](PROGRESS.md), the only dated status: M0, M1,
+M2 and M3 have landed. M3 ran as two tracks of pull requests. The first,
+gems and rings, built a native `.lilivy` file and the File menu to keep a
+design in it, metal alloys with their casting weight, the twelve library
+cuts as gem solids set on clicked surfaces, a cutter for each, ring sizes
+in four scales with shank profiles and shanks, and STL ready for
+printing. The second, settings, first moved long geometry to one worker
+thread, on shapes copied so that no two threads share one (ADR024,
+settling the kernel's race, #3), with progress and Cancel in the status
+bar; then it added `cut gems`, every seat cut in one step, prong heads,
+gems in a row along a curve, halos and pavé, each made from its gems
+when the command runs, with no link kept back to them (ADR025). A ring
+can now be sized, shaped, cast in an alloy, set with stones in heads,
+halos or pavé, seated and sent to a printer, all in one design, without
+freezing the window. Next is M4, interchange.
 
 M2's work came in nine pull requests: the scene kept per object,
 selection, curves and curved solids, sweeps, booleans, fillets, STEP and
@@ -63,6 +66,16 @@ grid with a status bar of modeling aids.
 
 ### Path history
 
+- **2026-12-15** — Made a setting (a prong head, a halo's frame) a plain
+  body made from its gem when the command runs, with no role or link back
+  to it and no file format change: a moved gem leaves its setting where
+  it was, and a different setting is made again rather than edited
+  (ADR025). Pavé follows the rule with its beads raised in the metal
+  itself.
+- **2026-12-14** — Moved long geometry (booleans, cutters, settings, the
+  print export) to one worker thread, one job at a time, on deep copies
+  of its inputs, stoppable through the kernel's progress indicator, with
+  the document busy meanwhile (ADR024).
 - **2026-12-12** — Made a gem a B-rep solid that carries its gem as its
   role and is only ever made from it: placing it remakes the solid, and
   the operations that would reshape it refuse it rather than leave a
