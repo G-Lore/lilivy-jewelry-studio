@@ -4,10 +4,11 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-16** — M2, the modeling core, has landed, and so
-> has the first half of M3, the jewelry tools: designs in files, metals,
-> the gem library set on surfaces, cutters, ring shanks and STL ready
-> for printing. Settings (heads, prongs, halos, pavé) are its second half.
+> Snapshot: **2026-12-19** — M3, the jewelry tools, has landed after M2,
+> the modeling core: designs in files, metals, the gem library set on
+> surfaces, cutters, ring shanks, STL ready for printing, and settings
+> (heads and prongs, gems along a curve, halos, pavé) made on one worker
+> thread without freezing the window.
 > OpenCASCADE, Qt 6 and KDDockWidgets come from vcpkg on Linux and Windows,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
 > runs over the three layers, the `ui` tests headless. `lilivy` opens a
@@ -85,7 +86,8 @@
 > construction grid, and the status bar switches Osnap, the gumball, Grid
 > Snap (0.1 to 1 mm) and Ortho, beside the cursor's coordinates and the
 > current layer.
-> Next: the close of M3's settings track.
+> Next: M4, interchange (Rhino `.3dm` through openNURBS, mesh repair with
+> Manifold).
 
 ## How to read this
 
@@ -440,6 +442,7 @@ and stable in real use).
 | M0 — Toolchain and workflow | 2026-12-05 | Contribution workflow, CMake build, CI gates under Valgrind and sanitizers on Linux and MSVC |
 | M1 — Application shell | 2026-12-06 | OpenCASCADE, Qt and KDDockWidgets through vcpkg; the main window with its docks, four OpenGL viewports, layers, undo and redo, and the command line |
 | M2 — Modeling core | 2026-12-08 | Selection; curves and curved solids; extrude, revolve, one- and two-rail sweeps and loft; booleans; fillets and chamfers; STEP and STL import and export; object snaps and clicked points; move, rotate and scale, with a gumball |
+| M3 — Jewelry tools | 2026-12-19 | The native `.lilivy` file; metal alloys and casting weight; the twelve library cuts as gems set on surfaces, with cutters and seats cut in one step; ring sizes, profiles and shanks; STL ready for printing; long geometry on one worker thread with Cancel; prong heads, gems along a curve, halos and pavé |
 
 ## Update discipline
 
