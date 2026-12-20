@@ -22,6 +22,7 @@ add_library(lilivy_geometry STATIC
     src/interrupt.cpp
     src/manifold_mesh.cpp
     src/mesh_import.cpp
+    src/names.cpp
     src/model.cpp
     src/native.cpp
     src/polyhedron_solid.cpp
