@@ -343,3 +343,8 @@ Headings within a section, in this order, omitting any that are empty:
   A closed part with a triangle turned the wrong way is now refused, and
   the message says which part. A file whose triangles do not close is
   sewn, as before. The limit of 50,000 triangles is unchanged.
+- **STEP import is safer with files from others.** A STEP file larger than
+  256 MiB is refused before it is read. The names a STEP file gives its
+  objects and layers are cleaned: what is not valid text shows as �,
+  control characters and right-to-left overrides are dropped, so that no
+  name in a list reads as another, and a name is cut at 1,024 bytes.

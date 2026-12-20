@@ -581,8 +581,16 @@ TopoDS_Shape standalone(const TopoDS_Shape& shape, ShapeSet& written) {
 std::expected<std::vector<ImportedObject>, GeometryError> import_step(
     const std::filesystem::path& path) noexcept {
     return detail::guarded([&]() -> std::expected<std::vector<ImportedObject>, GeometryError> {
-        if (auto size = readable_size(path); !size) {
-            return std::unexpected{std::move(size).error()};
+        const auto size = readable_size(path);
+        if (!size) {
+            return std::unexpected{size.error()};
+        }
+        constexpr std::uintmax_t kMebibyte = std::uintmax_t{1024} * 1024;
+        if (*size > kStepFileCap) {
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              std::format("the file is larger than {} MiB, the most a STEP "
+                                          "import reads",
+                                          kStepFileCap / kMebibyte));
         }
         auto file = open_step(path);
         if (!file) {
