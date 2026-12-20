@@ -78,8 +78,8 @@ permissions:
 
 # ── Dependencies: vcpkg, with a binary cache ───────────────────────────────
 # OpenCASCADE, Qt and KDDockWidgets come from vcpkg in manifest mode
-# (ADR011). Both jobs clone
-# vcpkg at the manifest's builtin-baseline, so the CI and a contributor's
+# (ADR011), and openNURBS from an overlay port in ports/ (ADR026). Both
+# jobs clone vcpkg at the manifest's builtin-baseline, so the CI and a contributor's
 # checkout resolve the same port versions, and keep vcpkg's `files` binary
 # cache in the Actions cache.
 #
@@ -93,7 +93,10 @@ permissions:
 # The key holds the runner image version, because vcpkg's package ABI hash
 # includes the compiler: a new image with a new compiler must miss and save a
 # fresh cache, or every run would rebuild from source under a key that hits.
-# The restore-keys prefix still hands that run the previous cache, and vcpkg
+# The key also hashes ports/: an edited overlay portfile changes neither
+# manifest, so without it the key would still hit, the save step (which runs
+# only on a miss) would never run, and every later run would rebuild the port.
+# The restore-keys prefix still hands such a run the previous cache, and vcpkg
 # reuses every package whose hash did not change. A cold build of OCCT takes
 # well over an hour on Windows, hence the timeouts below (the measured cost
 # is in ADR011).
@@ -157,7 +160,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}
           restore-keys: vcpkg-${{ runner.os }}-
 
       # The same install the presets' first configure would run, into the
@@ -256,7 +259,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}
           restore-keys: vcpkg-${{ runner.os }}-
 
       # As in the Linux job: the presets' install, timed on its own, and the

@@ -1,0 +1,86 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5a1044c..f671948 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -485,16 +485,6 @@ add_library( opennurbsStatic STATIC
+     ${OPENNURBS_PLUS_SOURCES}
+     )
+ 
+-## opennurbs shared library
+-add_library( OpenNURBS SHARED
+-    ${OPENNURBS_PUBLIC_HEADERS}
+-    ${OPENNURBS_PUBLIC_SOURCES}
+-    ${OPENNURBS_PUBLIC_MEMORY}
+-    ${OPENNURBS_PLUS_HEADERS}
+-    ${OPENNURBS_PLUS_SOURCES}
+-    opennurbs_dll.cpp
+-    )
+-
+ if (MSVC)
+   # opennurbs_brep.cpp requires this flag when compiling with Visual C++
+   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /bigobj")
+@@ -530,10 +520,9 @@ if( APPLE)
+         _GNU_SOURCE
+     )
+     target_compile_definitions(opennurbsStatic PRIVATE ${OPENNURBS_APPLE_DEFINES})
+-    target_compile_definitions(OpenNURBS PRIVATE ${OPENNURBS_APPLE_DEFINES})
+ 
+     # xcode properties are the same for both static and shared libs
+-    set_target_properties( opennurbsStatic OpenNURBS
++    set_target_properties( opennurbsStatic
+         PROPERTIES
+         XCODE_ATTRIBUTE_SDKROOT "macosx"
+         XCODE_ATTRIBUTE_SUPPORTED_PLATFORMS "macosx iphonesimulator iphoneos"
+@@ -577,10 +566,8 @@ endif()
+ 
+ 
+ target_compile_definitions(opennurbsStatic PRIVATE ON_COMPILING_OPENNURBS Z_PREFIX MY_ZCALLOC)
+-target_compile_definitions(OpenNURBS PRIVATE OPENNURBS_EXPORTS Z_PREFIX MY_ZCALLOC)
+ 
+ target_include_directories(opennurbsStatic PUBLIC .)
+-target_include_directories(OpenNURBS PUBLIC .)
+ 
+ set(PRECOMPILED_HEADERS opennurbs.h)
+ if (BUILD_TESTING)
+@@ -588,41 +575,19 @@ if (BUILD_TESTING)
+ endif(BUILD_TESTING)
+ 
+ target_precompile_headers(opennurbsStatic PRIVATE ${PRECOMPILED_HEADERS})
+-target_precompile_headers(OpenNURBS PRIVATE ${PRECOMPILED_HEADERS})
+ 
+ install( TARGETS opennurbsStatic DESTINATION "lib")
+-install( FILES ${OPENNURBS_PUBLIC_HEADERS} DESTINATION "include/opennurbsStatic")
+ 
+ 
+ if (ANDROID)
+-target_link_libraries( OpenNURBS zlib opennurbs_public_freetype android_uuid android)
+ target_link_libraries( opennurbsStatic zlib opennurbs_public_freetype android_uuid android)
+ endif()
+ if (LINUX AND NOT ANDROID)
+-target_link_libraries( OpenNURBS zlib opennurbs_public_freetype android_uuid)
+ target_link_libraries( opennurbsStatic zlib opennurbs_public_freetype android_uuid)
+ endif()
+ if (APPLE)
+-target_link_libraries( OpenNURBS ${OPENNURBS_APPLE_DEPENDENCIES} zlib)
+ target_link_libraries( opennurbsStatic ${OPENNURBS_APPLE_DEPENDENCIES} zlib)
+ endif()
+ if (WIN32)
+-target_link_libraries( OpenNURBS Shlwapi Usp10 zlib)
+ target_link_libraries( opennurbsStatic Shlwapi Usp10 zlib)
+ endif()
+-
+-if (APPLE)
+-   set_target_properties( OpenNURBS PROPERTIES
+-FRAMEWORK TRUE
+-FRAMEWORK_VERSION A
+-# MACOSX_FRAMEWORK_IDENTIFIER "com.mcneel.OpenNURBS"
+-# VERSION "8.0.0"
+-# SOVERSION  "8.0.0"
+-PUBLIC_HEADER "${OPENNURBS_PUBLIC_HEADERS}"
+-)
+-
+-   install( TARGETS OpenNURBS DESTINATION "Frameworks")
+-else()
+-   install( TARGETS OpenNURBS DESTINATION "lib" )
+-   install( FILES ${OPENNURBS_PUBLIC_HEADERS} DESTINATION "include/OpenNURBS")
+-endif()

@@ -1,0 +1,170 @@
+# ADR026: openNURBS comes through an overlay vcpkg port, static, and stays in geometry
+
+- Status: Accepted
+- Date: 2026-12-20
+
+## Context
+
+ROADMAP rung M4 reads and writes Rhino `.3dm` files, the format most
+jewelry designs reach us in. ADR007 planned openNURBS for it: McNeel's own
+toolkit, and the only open reader of the format. This record covers how
+the library reaches the build. The converters that use it come later in
+the same rung.
+
+What was found on 2026-12-19 and 2026-12-20:
+
+- **vcpkg has no `opennurbs` port.** There is none at our baseline
+  (`917aa25`), and none on microsoft/vcpkg's master of 2026-12-18
+  (`27c5bb0`).
+- **Upstream** is `mcneel/opennurbs`. It has no GitHub releases, only tags.
+  - Its default branch is `9.x`. Its newest tags (`v9.1…`, `v9.2…`) define
+    `VS_FF_PRERELEASE`: they are Rhino 9 WIP builds.
+  - The newest 8.x tag is `v8.35.26251.13001`. The 8.x line reads files
+    from Rhino 2 to Rhino 8.
+- **Upstream's build** is CMake, C++17.
+  - It builds a static `opennurbsStatic` and a shared `OpenNURBS` from the
+    same sources.
+  - It installs no CMake package.
+  - Its header install list misses headers that `opennurbs.h` includes,
+    `opennurbs_cpp_base.h` among them.
+- **Upstream vendors three libraries:**
+  - zlib, built with `Z_PREFIX` and `MY_ZCALLOC`. A branch named
+    `jesterKing/fix_inflate_fast_crash_blender` points at a crash in its
+    inflate.
+  - On Linux, `android_uuid`, a copy of libuuid. It defines the same
+    symbols (`uuid_generate`, …) as the vcpkg `libuuid` that fontconfig
+    already brings into Qt's link, so in one static link they would collide.
+  - On Linux, FreeType 2.6.3, which is built and linked but never used
+    there: `OPENNURBS_FREETYPE_SUPPORT` is off outside Android.
+    `opennurbs_system.h` says so.
+- **Licence.** openNURBS's `LICENSE` file reads, in full apart from the
+  zlib licence it appends:
+
+  > Copyright (c) 1993-2018 Robert McNeel & Associates. All Rights Reserved.
+  > Rhinoceros is a registered trademark of Robert McNeel & Associates.
+  >
+  > THIS SOFTWARE IS PROVIDED "AS IS" WITHOUT EXPRESS OR IMPLIED
+  > WARRANTY.  ALL IMPLIED WARRANTIES OF FITNESS FOR ANY PARTICULAR
+  > PURPOSE AND OF MERCHANTABILITY ARE HEREBY DISCLAIMED.
+
+  The file states no grant, and GitHub reports `NOASSERTION`. McNeel's page
+  "What is openNURBS?"
+  (<https://developer.rhino3d.com/guides/opennurbs/what-is-opennurbs/>,
+  read 2026-12-20) says, under "Unlike other open development initiatives,
+  alliances, or consortia:":
+
+  > Commercial use is encouraged.
+  >
+  > There are no restrictions. Neither copyright nor copyleft restrictions
+  > apply.
+
+The options considered:
+
+- **A vcpkg baseline bump.** There is no upstream port to bump to. A bump
+  would also cold-rebuild OCCT and Qt (an hour and a half on MSVC,
+  ADR011), on top of #131.
+- **FetchContent or another in-tree build.** ADR011 rules out in-tree
+  source builds. `cmake/Sanitizers.cmake` would also build openNURBS under
+  UBSan with no recovery, and every preset would rebuild it.
+- **A vcpkg port upstreamed first.** Weeks of review before we could use
+  it, then a baseline bump.
+- **An overlay port**, in this repository, which vcpkg in manifest mode
+  builds like any other: outside our tree, with vcpkg's flags rather than
+  ours, and kept in the binary cache.
+
+## Decision
+
+**We will build openNURBS through an overlay port**, `ports/opennurbs/`,
+found through `vcpkg-configuration.json` (`"overlay-ports": ["./ports"]`).
+It is still vcpkg in manifest mode (ADR011).
+
+- **Pin.** We use the newest stable 8.x tag, `v8.35.26251.13001`, by the
+  tarball's SHA512. The 9.x line stays out while it is a WIP (owner, plan
+  question 2).
+- **Static only.** The port calls `vcpkg_check_linkage(ONLY_STATIC_LIBRARY)`,
+  and a patch drops the shared library from upstream's build. Its target is
+  `unofficial::opennurbs::opennurbs`, from an
+  `unofficial-opennurbs-config.cmake` that the port writes by hand. The
+  port installs every top-level `opennurbs*.h` under `include/opennurbs`.
+  It is the first static vcpkg library in the Windows build, where the
+  others are DLLs. MSVC refuses to link objects that disagree on the STL's
+  ASan container annotations (LNK2038 `annotate_string`,
+  `annotate_vector`), and our MSVC ASan build links this library too. So
+  on Windows the port compiles it with `_ANNOTATE_STL`. The STL then puts
+  the annotation code in, active only under an ASan runtime, and leaves
+  the mismatch check out: its own answer for a static library linked into
+  both kinds of binary.
+- **vcpkg's libraries, not the vendored ones.** A second patch builds
+  against vcpkg's `zlib`, unprefixed and with zlib's own allocator. It
+  defines the three prefixed names openNURBS calls, and on Linux it uses
+  vcpkg's `libuuid`. The vendored FreeType is no longer built. The port
+  deletes the three vendored directories before configuring, so nothing
+  can build against them. The two patches are 86 and 121 lines long, and
+  change 34 and 43 lines; the rest is context.
+- **Containment.** openNURBS is linked PRIVATE to `lilivy_geometry` and its
+  tests, and to nothing else.
+  - Only `src/geometry/src/rhino_include.hpp` includes `<opennurbs.h>`. On
+    Windows it defines `NOMINMAX` and `WIN32_LEAN_AND_MEAN` first, and it
+    never defines `OPENNURBS_IMPORTS`.
+  - No public header names an openNURBS type. The library joins neither
+    `core` (invariant 4) nor a module of its own: converting a `.3dm`
+    needs OCCT and openNURBS in one translation unit, and `geometry` owns
+    the kernel's types.
+- **One thread at a time.**
+  - `detail::rhino_session()` calls `ON::Begin` once per process, through
+    `std::call_once`. `ON::End` is never called: it does nothing, and a job
+    could still be running at exit.
+  - Every `.3dm` read and write will run as a job on the one worker
+    (ADR024), so openNURBS's statics never see two threads.
+- **A `.3dm` file is untrusted input, as a `.lilivy` file is (ADR021).**
+  The reader, still to be written in this rung, will check the file's
+  size before opening it. It will read only the settings, layers, instance
+  definitions and objects. It will expand block instances under an
+  instance cap and a nesting cap, refusing cycles, and never follow a
+  linked block's file. It will clean names, check every shape with
+  `import_refusal`, and keep the native format's layer and object caps.
+  - A libFuzzer target will run the reader on bytes. Its seed corpus will
+    be written at test time by openNURBS from our own code, so no binary of
+    unknown provenance is committed.
+  - **Residual risk:** openNURBS's reader is not hardened against hostile
+    input either. A fault inside it is not an exception, and ends the
+    process. A `.3dm` file is safe to open only from a source one trusts,
+    as a `.lilivy` or STEP file is.
+- **Scope.** We will import and export, exporting archive version 7, which
+  Rhino 7 and later open (owner, plan question 3). Gems cross as plain
+  bodies in both directions: no plug-in's gem data is read, and no role is
+  written.
+
+**Retirement.** This record is reopened when either of two things happens.
+One is an upstream vcpkg port: we drop the overlay and take the port at a
+baseline bump. The other is a stable Rhino 9 release: we choose the line
+again, since files saved by Rhino 9 may then be what users send.
+
+## Consequences
+
+- A new package joins the manifest without a baseline bump: zlib and
+  libuuid are already in the tree through Qt, so only openNURBS builds.
+  Its cold build, Debug and Release, took 33 s on the WSL2 machine (17
+  jobs). On CI's runners, in PR #145's first run (2026-12-20, run
+  50637207813), every other package came from the cache:
+
+  | Job | Cold build of the port | Whole job |
+  |---|---|---|
+  | `gates` (Linux, `x64-linux`) | 1.2 min | 18 min 44 s |
+  | `msvc` (Windows, `x64-windows`) | 1.2 min | 35 min 18 s |
+
+- Both CI cache keys hash `ports/**`. An edited portfile changes neither
+  manifest, so without the hash the key would still hit, the save step
+  (which runs only on a miss) would never run, and every later run would
+  rebuild the port.
+- The patches are ours to carry. A new pin re-applies them, or fails to
+  apply and says so, at the same tag bump that changes the SHA512.
+- openNURBS's licence has no SPDX identifier, so the port declares
+  `"license": null`, and the evidence is the two texts quoted above
+  (owner, plan question 1). We read it as compatible with GPL-3.0-or-later:
+  the file sets no terms to conflict with, and McNeel states no restriction.
+- openNURBS's headers compile into our translation units under every gate:
+  GCC `-Werror`, Clang with ASan and UBSan, Valgrind, lint, and MSVC
+  `/W4 /WX /permissive-`. They come in as SYSTEM includes, as OCCT's do.
+  `tests/geometry/rhino_archive_test.cpp` writes and reads an archive to
+  prove it.

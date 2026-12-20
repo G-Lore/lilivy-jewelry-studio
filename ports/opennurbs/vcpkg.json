@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "opennurbs",
+  "version": "8.35.26251.13001",
+  "description": "openNURBS, the reader and writer of Rhino's .3dm files, as a static library.",
+  "homepage": "https://github.com/mcneel/opennurbs",
+  "$comment": "license is null: the LICENSE file is a copyright line and a warranty disclaimer with no SPDX identifier. Both it and McNeel's 'no restrictions' text are quoted in docs/architecture-decisions/adr026-opennurbs-through-an-overlay-port.md.",
+  "license": null,
+  "supports": "linux | (windows & !uwp)",
+  "dependencies": [
+    {
+      "name": "libuuid",
+      "platform": "linux"
+    },
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    "zlib"
+  ]
+}
