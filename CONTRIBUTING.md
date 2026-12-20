@@ -46,6 +46,10 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
 - **vcpkg**, and **`VCPKG_ROOT`** pointing at it. OpenCASCADE, Qt,
   KDDockWidgets and nlohmann-json come from vcpkg in manifest mode, at the versions
   `vcpkg.json` pins through its `builtin-baseline` (the decision: [ADR011](docs/architecture-decisions/adr011-dependencies-through-vcpkg.md)).
+  openNURBS, which vcpkg does not package, comes from the overlay port in
+  `ports/opennurbs/`, which `vcpkg-configuration.json` names; vcpkg builds
+  it with the rest, and the first configure takes it in with no step of
+  yours ([ADR026](docs/architecture-decisions/adr026-opennurbs-through-an-overlay-port.md)).
   Clone vcpkg in full, not `--depth 1`: it reads that baseline commit from
   its own history. Without `VCPKG_ROOT`, configure stops and says so. The
   OpenGL and X11 headers in the `apt` line are for OCCT's visualization

@@ -91,3 +91,6 @@ OCCT is requested with its default features off. What remains, and why:
   33 min 32 s on Linux and 35 min 45 s on Windows for the dependency install
   (whole jobs: 37 min 40 s and 38 min 4 s). The caches grew to 1,132 MB on
   Linux and 953 MB on Windows.
+- A library vcpkg does not package comes through an overlay port in
+  `ports/`, which vcpkg still builds outside our tree, with its own flags,
+  into the same binary cache: openNURBS is the first (ADR026).
