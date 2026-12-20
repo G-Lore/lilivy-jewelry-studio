@@ -44,7 +44,7 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
   **Clang 19** (the `asan` preset and clang-tidy). Clang 18 and older cannot
   use libstdc++'s `std::expected`, which the code relies on.
 - **vcpkg**, and **`VCPKG_ROOT`** pointing at it. OpenCASCADE, Qt,
-  KDDockWidgets and nlohmann-json come from vcpkg in manifest mode, at the versions
+  KDDockWidgets, nlohmann-json and Manifold come from vcpkg in manifest mode, at the versions
   `vcpkg.json` pins through its `builtin-baseline` (the decision: [ADR011](docs/architecture-decisions/adr011-dependencies-through-vcpkg.md)).
   openNURBS, which vcpkg does not package, comes from the overlay port in
   `ports/opennurbs/`, which `vcpkg-configuration.json` names; vcpkg builds
