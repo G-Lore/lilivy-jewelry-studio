@@ -46,6 +46,7 @@
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tessellate.hpp"
@@ -375,6 +376,20 @@ TEST_F(Interchange, StlImportOfABoxIsAClosedSolid) {
         EXPECT_TRUE(is_solids(*read));
         expect_volume(*read, 1000.0);
     }
+}
+
+// A closed STL file is built without sewing, and the import says so.
+TEST_F(Interchange, StlImportReportsHowItBuiltTheShape) {
+    const auto path = file("box.stl");
+    const std::array shapes{cube()};
+    ASSERT_TRUE(export_stl(path, shapes, kDeflection, true).has_value());
+    const auto read = import_stl(path, Interrupt::never());
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    EXPECT_EQ(read->report.triangles, 12U);
+    EXPECT_EQ(read->report.shells, 1U);
+    EXPECT_EQ(read->report.boundary_edges, 0U);
+    EXPECT_FALSE(read->report.sewn);
+    expect_volume(read->shape, 1000.0);
 }
 
 TEST_F(Interchange, StlImportOfOneTriangleIsAnOpenFace) {

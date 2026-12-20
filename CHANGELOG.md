@@ -124,8 +124,8 @@ Headings within a section, in this order, omitting any that are empty:
   Ctrl+Z undoes. A STEP file's objects keep their names and go on the
   layers the file names; a layer the document lacks is added, in the colour
   of its first object. An STL file becomes one object on the current layer,
-  a solid when its triangles close; files of more than 50,000 triangles are
-  refused. **File > Export Selected** and **File > Export All** write STEP,
+  a solid when its triangles close (one per closed part); files of more
+  than 50,000 triangles are refused. **File > Export Selected** and **File > Export All** write STEP,
   with each object's name, layer and layer colour, or binary STL. A file
   that cannot be read or written says why in the status bar.
 - **Saving and opening designs.** **File > Save** (Ctrl+S) and **Save As**
@@ -331,3 +331,15 @@ Headings within a section, in this order, omitting any that are empty:
   view's two axes. A snap to an object always wins over Grid Snap and
   Ortho. Beside them, the status bar shows where a click under the cursor
   would put a point, and the current layer. Lilivy remembers each switch.
+
+### Changed
+
+- **STL import is faster, and joins overlapping parts.** A closed STL file
+  is no longer sewn triangle by triangle: its faces are joined as they are
+  built, about three and a half times faster than before. Closed parts of
+  one file that overlap come in as one solid, while parts that only touch
+  stay apart, and a part inside another wound inward, as a hollow
+  casting's inside is, becomes a cavity of it.
+  A closed part with a triangle turned the wrong way is now refused, and
+  the message says which part. A file whose triangles do not close is
+  sewn, as before. The limit of 50,000 triangles is unchanged.

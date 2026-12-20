@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/interchange.hpp"
 
-#include <BRepBuilderAPI_MakeFace.hxx>
-#include <BRepBuilderAPI_MakePolygon.hxx>
-#include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Builder.hxx>
-#include <BRep_Tool.hxx>
 #include <DESTEP_Parameters.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <NCollection_HSequence.hxx>
@@ -18,7 +14,6 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPConstruct_ExternRefs.hxx>
-#include <ShapeFix_Solid.hxx>
 #include <Standard_Handle.hxx>
 #include <StlAPI_Writer.hxx>
 #include <TCollection_AsciiString.hxx>
@@ -31,10 +26,8 @@
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
-#include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
-#include <TopoDS_Shell.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_ColorType.hxx>
@@ -42,7 +35,6 @@
 #include <XCAFDoc_LayerTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <gp_Pnt.hxx>
-#include <gp_Vec.hxx>
 
 #include <algorithm>
 #include <array>
@@ -59,11 +51,9 @@
 #include <ios>
 #include <istream>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -76,13 +66,15 @@
 #include "guarded.hpp"
 #include "import_check.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
+#include "lilivy/geometry/mesh_import.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
 #include "shape_access.hpp"
-#include "valid.hpp"
 #include "validate.hpp"
 
 namespace lilivy::geometry {
@@ -339,7 +331,7 @@ std::vector<Found> flatten(const XcafDocument& document) {
 // STL is read here rather than with OpenCASCADE's `RWStl`: its reader merges
 // coincident nodes through `Poly_MergeNodesTool`, whose map never frees its
 // buckets (OpenCASCADE 8.0.1), so every read leaked, megabytes for an ASCII
-// file. Sewing merges the corners within the modeling tolerance anyway.
+// file. Welding merges the corners within the modeling tolerance anyway.
 
 /// A triangle of an STL file: its three corners, in the file's order.
 using Triangle = std::array<gp_Pnt, 3>;
@@ -504,6 +496,23 @@ std::expected<std::vector<Triangle>, GeometryError> read_ascii(const std::filesy
     return triangles;
 }
 
+/// `triangles` as a mesh, three positions of its own for each: welding
+/// joins those that meet (`shape_from_mesh`).
+core::Mesh mesh_of(std::span<const Triangle> triangles) {
+    core::Mesh mesh;
+    mesh.positions.reserve(triangles.size() * 3);
+    mesh.triangles.reserve(triangles.size());
+    for (const Triangle& triangle : triangles) {
+        const auto first = static_cast<std::uint32_t>(mesh.positions.size());
+        for (const gp_Pnt& corner : triangle) {
+            mesh.positions.push_back(
+                core::Point3{.x = corner.X(), .y = corner.Y(), .z = corner.Z()});
+        }
+        mesh.triangles.push_back({first, first + 1, first + 2});
+    }
+    return mesh;
+}
+
 /// The file at `path`, opened at its first byte after any UTF-8 byte-order
 /// mark (which some Windows tools write, and the kernel's parser refuses),
 /// if it starts as a STEP file must after that and any white space: with
@@ -542,108 +551,6 @@ std::expected<void, GeometryError> check_part(const std::filesystem::path& path,
                           std::format("part {} ({}) {}", index + 1, name, *why));
     }
     return {};
-}
-
-/// The B-rep of an STL file's triangles: one planar face each, sewn.
-std::expected<TopoDS_Shape, GeometryError> sew(const std::filesystem::path& path,
-                                               std::span<const Triangle> triangles) {
-    const double tolerance = kModelingTolerance.value();
-    // Sewing compares every free edge with every other within the
-    // tolerance, so a file of many coincident triangles would hold the UI
-    // for hours. Corners are snapped to a grid of the tolerance: a triangle
-    // met before is dropped, and an edge met a third time, which no
-    // manifold surface has, refuses the file. That stops copies of one
-    // triangle, not a file crafted with corners jittered across cell
-    // boundaries, which can still keep many coincident triangles: building
-    // the topology without sewing is #41.
-    using Cell = std::array<std::int64_t, 3>;
-    const auto cell_of = [tolerance](const gp_Pnt& corner) {
-        return Cell{std::llround(corner.X() / tolerance), std::llround(corner.Y() / tolerance),
-                    std::llround(corner.Z() / tolerance)};
-    };
-    std::set<std::array<Cell, 3>> seen;
-    std::map<std::pair<Cell, Cell>, int> edges;
-    BRepBuilderAPI_Sewing sewing{tolerance};
-    int faces = 0;
-    for (const auto& [corner_a, corner_b, corner_c] : triangles) {
-        // Three points, not two or a line: the height over the longest side
-        // is at least the tolerance (twice the area over that side).
-        const double longest = std::max({corner_a.Distance(corner_b), corner_b.Distance(corner_c),
-                                         corner_c.Distance(corner_a)});
-        const double twice_area =
-            gp_Vec{corner_a, corner_b}.Crossed(gp_Vec{corner_a, corner_c}).Magnitude();
-        if (longest < tolerance || twice_area < tolerance * longest) {
-            continue;
-        }
-        std::array<Cell, 3> cells{cell_of(corner_a), cell_of(corner_b), cell_of(corner_c)};
-        std::ranges::sort(cells);
-        if (!seen.insert(cells).second) {
-            continue;
-        }
-        // Each edge once: two corners can share a cell and still be further
-        // apart than the tolerance, and their two edges to the third corner
-        // are then one pair of cells.
-        const std::set<std::pair<Cell, Cell>> own{std::pair{cells[0], cells[1]},
-                                                  std::pair{cells[1], cells[2]},
-                                                  std::pair{cells[0], cells[2]}};
-        const auto third_use = [&edges](const std::pair<Cell, Cell>& edge) {
-            return edge.first != edge.second && ++edges[edge] > 2;
-        };
-        if (std::ranges::any_of(own, third_use)) {
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "an edge is shared by more than two triangles");
-        }
-        BRepBuilderAPI_MakePolygon outline{corner_a, corner_b, corner_c, true};
-        if (!outline.IsDone()) {
-            continue;
-        }
-        const BRepBuilderAPI_MakeFace face{outline.Wire(), true};
-        if (!face.IsDone()) {
-            continue;
-        }
-        sewing.Add(face.Face());
-        ++faces;
-    }
-    if (faces == 0) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "no triangle has an area");
-    }
-    sewing.Perform();
-    TopoDS_Shape sewn = sewing.SewedShape();
-    if (sewn.IsNull()) {
-        return file_error(path, GeometryErrorKind::KernelFailure,
-                          "the triangles could not be sewn");
-    }
-    return sewn;
-}
-
-/// `sewn` as solids if every face of it is in a shell that closes, one solid
-/// per shell, oriented outward; else `sewn` as it is.
-TopoDS_Shape solidify(const TopoDS_Shape& sewn) {
-    if (TopExp_Explorer{sewn, TopAbs_FACE, TopAbs_SHELL}.More()) {
-        return sewn;  // A face in no shell: open.
-    }
-    std::vector<TopoDS_Shell> shells;
-    for (TopExp_Explorer explorer{sewn, TopAbs_SHELL}; explorer.More(); explorer.Next()) {
-        const TopoDS_Shell& shell = TopoDS::Shell(explorer.Current());
-        if (!BRep_Tool::IsClosed(shell)) {
-            return sewn;
-        }
-        shells.push_back(shell);
-    }
-    if (shells.empty()) {
-        return sewn;
-    }
-    const auto fix = detail::make_handle<ShapeFix_Solid>();
-    if (shells.size() == 1) {
-        return fix->SolidFromShell(shells.front());
-    }
-    TopoDS_Compound solids;
-    const BRep_Builder builder;
-    builder.MakeCompound(solids);
-    for (const TopoDS_Shell& shell : shells) {
-        builder.Add(solids, fix->SolidFromShell(shell));
-    }
-    return solids;
 }
 
 using ShapeSet = NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>;
@@ -794,7 +701,16 @@ std::expected<void, GeometryError> export_stl(const std::filesystem::path& path,
 }
 
 std::expected<Shape, GeometryError> import_stl(const std::filesystem::path& path) noexcept {
-    return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
+    auto read = import_stl(path, Interrupt::never());
+    if (!read) {
+        return std::unexpected{std::move(read).error()};
+    }
+    return std::move(read->shape);
+}
+
+std::expected<MeshShape, GeometryError> import_stl(const std::filesystem::path& path,
+                                                   const Interrupt& interrupt) noexcept {
+    return detail::guarded([&]() -> std::expected<MeshShape, GeometryError> {
         const auto size = readable_size(path);
         if (!size) {
             return std::unexpected{size.error()};
@@ -818,11 +734,8 @@ std::expected<Shape, GeometryError> import_stl(const std::filesystem::path& path
             return file_error(path, GeometryErrorKind::InvalidArgument,
                               "the file holds no triangle");
         }
-        auto sewn = sew(path, *triangles);
-        if (!sewn) {
-            return std::unexpected{std::move(sewn).error()};
-        }
-        return detail::valid(solidify(*sewn), "STL import");
+        return shape_from_mesh(mesh_of(*triangles), utf8(path.filename()), MeshImportOptions{},
+                               interrupt);
     });
 }
 

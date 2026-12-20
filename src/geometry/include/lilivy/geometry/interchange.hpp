@@ -11,6 +11,8 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
+#include "lilivy/geometry/mesh_import.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 
@@ -31,8 +33,9 @@ struct ImportedObject {
 using ExportObject = ImportedObject;
 
 /// The most triangles `import_stl` takes: each becomes a face of the B-rep,
-/// which is sewn and checked face by face, so the cost grows with the count
-/// (ADR016 gives the measured times).
+/// which is built and checked face by face, so the cost grows with the
+/// count (ADR016 gives the measured times). One that does not close is
+/// sewn, under `kStlSewCap` too.
 inline constexpr std::size_t kStlTriangleCap = 50'000;
 
 /// The furthest from 0, on any axis, that an imported part or corner may
@@ -88,12 +91,13 @@ inline constexpr core::Rgb kImportedColour{.red = 160, .green = 160, .blue = 160
                                                             core::Millimetres deflection,
                                                             bool binary) noexcept;
 
-/// Reads the STL file at `path`, binary or ASCII, as a polyhedral B-rep: one
-/// planar face per triangle, sewn within `kModelingTolerance`, and made a
-/// solid when the faces close (ADR016). A triangle whose corners are not
-/// three points (two within the tolerance, or all in a line) is left out,
-/// and so is one met before, its corners snapped to a grid of the
-/// tolerance: coincident triangles would make sewing take hours.
+/// Reads the STL file at `path`, binary or ASCII, as a polyhedral B-rep,
+/// one planar face per triangle, made as `shape_from_mesh` makes a mesh's
+/// (ADR016, ADR027): welded within `kModelingTolerance`, a solid for each
+/// closed body (an outer shell and its cavities) with its topology built
+/// directly, and bodies that overlap united; a mesh that does not close is
+/// sewn. A triangle whose corners are not three points (two within the
+/// tolerance, or all in a line) is left out, and so is one met before.
 ///
 /// A file of more than `kStlTriangleCap` triangles is refused as
 /// `InvalidArgument`, before its triangles are read where the file says how
@@ -104,9 +108,14 @@ inline constexpr core::Rgb kImportedColour{.red = 160, .green = 160, .blue = 160
 /// cannot be opened, is empty or holds no triangle is refused too, and so is
 /// one with a vertex that is not three numbers, a facet that is not three
 /// vertices, a corner that is not finite or is further than `kImportReach`
-/// from 0, or an edge, snapped to the grid, of more than two triangles,
-/// which no manifold surface has (two closed shells touching along an edge
-/// are refused so); every error's message names the file.
+/// from 0, and whatever `shape_from_mesh` refuses; every error's message
+/// names the file. `Cancelled` once `interrupt` is stopped, which is polled
+/// between the steps.
+[[nodiscard]] std::expected<MeshShape, GeometryError> import_stl(
+    const std::filesystem::path& path, const Interrupt& interrupt) noexcept;
+
+/// `import_stl(path, interrupt)`'s shape, read with an interrupt that never
+/// stops.
 [[nodiscard]] std::expected<Shape, GeometryError> import_stl(
     const std::filesystem::path& path) noexcept;
 
