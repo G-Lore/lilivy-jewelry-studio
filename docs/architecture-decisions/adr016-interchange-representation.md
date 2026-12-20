@@ -79,6 +79,41 @@ must start with `ISO-10303-21` before the kernel's parser reads it, which
 leaks a page of its error log on a file it cannot parse; a damaged file
 that does start so still leaks it (#40).
 
+*Amended 2026-12-20 by [ADR027](adr027-mesh-repair-with-manifold.md)
+(#41):* an STL file is no longer sewn when it closes. Its triangles are
+welded within the tolerance, a triangle with no area or met before is
+left out, its closed shells are checked by Manifold and united where
+they overlap, and the topology is built directly, each edge shared by
+its two faces; only a mesh that does not close once welded is sewn, as
+above, and only up to 50,000 triangles (`kStlSewCap`). Welding joins
+corners by distance, not by a grid's cells, so the crafted file above,
+its corners jittered across cell borders within the tolerance of the
+first copy's, has its copies of a triangle met and dropped. Welding does
+not chain, though: copies that drift, each within the tolerance of the
+one before, keep some apart, and if the mesh does not close they are
+still sewn (#148). The cap on a file,
+`kStlTriangleCap`, stays at 50,000
+(owner's decision of 2026-12-20). The rule it was to be set by, the
+largest of 50,000, 200,000 and 500,000 triangles a debug build imports
+in 10 s or less, is met by none. Measured on 2026-12-20 in WSL2, a
+closed sphere imported through the direct path, checked, took (the last
+column: our code built for debug, against vcpkg's release builds of
+OpenCASCADE and Manifold, building and checking the B-rep only):
+
+| Triangles | Debug | Release OpenCASCADE |
+|---|---|---|
+| 50,624 | 18.6 s | 5.2 s |
+| 199,808 | 74.5 s | 21.4 s |
+| 499,848 | 188 s | 62.0 s |
+
+About nine tenths of each is the kernel's check of the result
+(`BRepCheck_Analyzer`), which every imported shape passes, and the cost
+is linear in the count. Sewing, by the measurements above (45 s for
+33,506), would take about 67 s at 50,000, extrapolated linearly.
+Lowering the cap to the 10-second figure, about 30,000, would have
+refused files that imported; raising it waits for a faster check, or
+for import to leave the UI thread (ROADMAP rung M4, import as a job).
+
 We will use STEP as the way to keep a design until a native format exists:
 what it carries (shapes, names, layers, colours) is what a document holds
 today.
@@ -106,6 +141,10 @@ Rejected:
   over the cap needs a mesh library to decimate it first (ROADMAP M4).
 - An STL object that does not close is an open shell; booleans and fillets
   refuse it, as they refuse every non-solid.
+- *Amended 2026-12-20 by [ADR027](adr027-mesh-repair-with-manifold.md):*
+  overlapping closed bodies of one STL file become one solid, and a
+  shell facing inward just inside one facing outward a cavity of it; an STL object is no longer
+  sewn when it closes, so its faces share their edges by construction.
 - STEP as the save format keeps no undo history, no current layer and no
   layer visibility or lock; a native format will. *Amended 2026-12-10 by
   [ADR021](adr021-native-document-format.md):* the native `.lilivy` format

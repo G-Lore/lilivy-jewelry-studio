@@ -128,7 +128,14 @@ from a `.lilivy` file.
   with each object's name, layer and colour, assemblies flattened into
   their parts, each checked valid and within reach; STL written from
   the faces' triangulation, and read as a polyhedral B-rep, one planar
-  face per triangle, sewn, under a triangle cap: ADR016), the print
+  face per triangle, under a triangle cap: ADR016), the mesh import of
+  `mesh_import.hpp` (`shape_from_mesh`, which STL import goes through:
+  a mesh welded within the tolerance, its closed shells checked by
+  Manifold, the one mesh library, linked privately and serial, and
+  united where they overlap, a shell wound inward a cavity of the one
+  around it, and the topology built directly, each edge shared by its
+  two faces; a mesh that does not close is sewn, under a cap of its own:
+  ADR027), the print
   export of `print.hpp` (`export_print_stl`: an STL file a printer or a
   casting house can use, or a refusal with the reason and nothing
   written. Every input must be solids; solids whose boxes meet and that
@@ -498,7 +505,7 @@ want to reach.
 |---|---|---|---|
 | `lilivy_core` | static library | standard library | Domain values and rules, layers and the undo stack |
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
-| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE, openNURBS and nlohmann-json (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the native `.lilivy` document file; the document model and its edits |
+| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE, openNURBS, Manifold and nlohmann-json (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files, and imported meshes made B-reps; the native `.lilivy` document file; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, openNURBS, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 | `lilivy_native_reader_fuzz` | fuzz target (asan preset only) | `lilivy_geometry`, libFuzzer | The `.lilivy` reader on any bytes; CTest runs its seed corpus once (ADR021) |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
