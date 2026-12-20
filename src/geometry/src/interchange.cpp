@@ -101,25 +101,8 @@ constexpr std::uintmax_t kBinaryTriangleBytes = 50;
 constexpr double kChannelMax = 255.0;
 
 using detail::file_error;
+using detail::readable_size;
 using detail::utf8;
-
-/// The size of the file at `path`, or why it cannot be read: it is not a
-/// file, cannot be opened, or is empty.
-std::expected<std::uintmax_t, GeometryError> readable_size(const std::filesystem::path& path) {
-    std::error_code error;
-    const bool regular = std::filesystem::is_regular_file(path, error);
-    if (error || !regular) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "there is no such file");
-    }
-    const std::uintmax_t size = std::filesystem::file_size(path, error);
-    if (error) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be read");
-    }
-    if (size == 0) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "the file is empty");
-    }
-    return size;
-}
 
 std::string to_utf8(const TCollection_ExtendedString& text) {
     // With no replacement character, the conversion gives UTF-8.

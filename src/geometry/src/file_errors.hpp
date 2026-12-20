@@ -5,12 +5,14 @@
 // file name it, to the kernel and in their errors.
 
 #include <algorithm>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "errors.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -32,6 +34,25 @@ namespace lilivy::geometry::detail {
                                                                GeometryErrorKind kind,
                                                                std::string_view what) {
     return fail(kind, std::format("{}: {}", utf8(path.filename()), what));
+}
+
+/// The size of the file at `path`, or why it cannot be read: it is not a
+/// file, cannot be opened, or is empty.
+[[nodiscard]] inline std::expected<std::uintmax_t, GeometryError> readable_size(
+    const std::filesystem::path& path) {
+    std::error_code error;
+    const bool regular = std::filesystem::is_regular_file(path, error);
+    if (error || !regular) {
+        return file_error(path, GeometryErrorKind::InvalidArgument, "there is no such file");
+    }
+    const std::uintmax_t size = std::filesystem::file_size(path, error);
+    if (error) {
+        return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be read");
+    }
+    if (size == 0) {
+        return file_error(path, GeometryErrorKind::InvalidArgument, "the file is empty");
+    }
+    return size;
 }
 
 }  // namespace lilivy::geometry::detail
