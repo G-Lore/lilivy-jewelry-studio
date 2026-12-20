@@ -88,6 +88,18 @@ find_package(nlohmann_json CONFIG REQUIRED)
 # geometry layer and found here, as the kernel is, for the same reason.
 find_package(unofficial-opennurbs CONFIG REQUIRED)
 
+# Manifold, the mesh library that checks and unites an imported mesh's closed
+# shells (ADR027): from the baseline, serial (no TBB). Linked PRIVATE by the
+# geometry layer and found here, as the kernel is, for the same reason.
+find_package(manifold CONFIG REQUIRED)
+# Its target hands every user MANIFOLD_PAR=-1, which no header it installs
+# reads (3.5.5), and which clang-tidy reports as a command-line macro whose
+# replacement is not in parentheses, in every source of the layer. Left out.
+get_target_property(lilivy_manifold_definitions manifold::manifold INTERFACE_COMPILE_DEFINITIONS)
+list(FILTER lilivy_manifold_definitions EXCLUDE REGEX "^MANIFOLD_PAR=")
+set_target_properties(manifold::manifold PROPERTIES
+    INTERFACE_COMPILE_DEFINITIONS "${lilivy_manifold_definitions}")
+
 # Qt and KDDockWidgets, from vcpkg too, for the ui layer and its tests. Here
 # for the same reason as OpenCASCADE: the tests link them as well. Qt Svg
 # renders the icons (ADR017).

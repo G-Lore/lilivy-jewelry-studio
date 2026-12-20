@@ -5,32 +5,42 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <ElSLib.hxx>
+#include <Geom2d_Line.hxx>
+#include <Geom_Plane.hxx>
 #include <Precision.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Dir.hxx>
+#include <gp_Dir2d.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec2d.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <unordered_map>
 #include <vector>
 
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "make_handle.hpp"
 
 namespace lilivy::geometry::detail {
 
@@ -42,13 +52,13 @@ gp_Pnt to_pnt(const core::Point3& point) { return {point.x, point.y, point.z}; }
 /// seen from the side its normal points to), through their centroid; none
 /// if they enclose no area. Newell's method, which averages every edge's
 /// part of the normal, so that rounding in one position does not tilt it.
-std::optional<gp_Pln> plane_of(const core::Polyhedron& polyhedron,
-                               const std::vector<std::uint32_t>& face) {
+std::optional<gp_Pln> plane_of(std::span<const core::Point3> positions,
+                               std::span<const std::uint32_t> face) {
     double centre_x = 0.0;
     double centre_y = 0.0;
     double centre_z = 0.0;
     for (const std::uint32_t index : face) {
-        const core::Point3& point = polyhedron.positions.at(index);
+        const core::Point3& point = positions[index];
         centre_x += point.x;
         centre_y += point.y;
         centre_z += point.z;
@@ -60,8 +70,8 @@ std::optional<gp_Pln> plane_of(const core::Polyhedron& polyhedron,
     double normal_y = 0.0;
     double normal_z = 0.0;
     for (std::size_t at = 0; at < face.size(); ++at) {
-        const core::Point3& here = polyhedron.positions.at(face[at]);
-        const core::Point3& next = polyhedron.positions.at(face[(at + 1) % face.size()]);
+        const core::Point3& here = positions[face[at]];
+        const core::Point3& next = positions[face[(at + 1) % face.size()]];
         const double here_x = here.x - centre.x;
         const double here_y = here.y - centre.y;
         const double here_z = here.z - centre.z;
@@ -78,55 +88,137 @@ std::optional<gp_Pln> plane_of(const core::Polyhedron& polyhedron,
     return gp_Pln{to_pnt(centre), gp_Dir{normal_x, normal_y, normal_z}};
 }
 
+/// Planar faces over one set of positions, joined by construction: one
+/// kernel vertex per position and one kernel edge per pair of positions
+/// that faces share, each made once, so that every face meeting there
+/// holds the same one and nothing is left for sewing to guess.
+class FaceBuilder final {
+public:
+    explicit FaceBuilder(std::span<const core::Point3> positions) : positions_{positions} {
+        vertices_.resize(positions.size());
+        for (std::size_t index = 0; index < vertices_.size(); ++index) {
+            builder_.MakeVertex(vertices_[index], to_pnt(positions[index]), Precision::Confusion());
+        }
+    }
+
+    /// The face whose corners are `corners`, in winding order; a null face if
+    /// they enclose no area, with `no_area` set, or if one is not a position
+    /// or the kernel could not make it.
+    [[nodiscard]] TopoDS_Face face(std::span<const std::uint32_t> corners, bool& no_area) {
+        if (std::ranges::any_of(
+                corners, [this](std::uint32_t index) { return index >= positions_.size(); })) {
+            no_area = false;
+            return {};
+        }
+        const std::optional<gp_Pln> plane = plane_of(positions_, corners);
+        no_area = !plane;
+        if (!plane) {
+            return {};
+        }
+        TopoDS_Wire wire;
+        builder_.MakeWire(wire);
+        for (std::size_t at = 0; at < corners.size(); ++at) {
+            builder_.Add(wire, edge_between(corners[at], corners[(at + 1) % corners.size()]));
+        }
+        wire.Closed(true);
+        const BRepBuilderAPI_MakeFace made{*plane, wire, true};
+        return made.IsDone() ? made.Face() : TopoDS_Face{};
+    }
+
+    /// The face of the triangle whose corners are `corners`, as `face`
+    /// makes one, but built in place, with each edge's curve on the plane
+    /// stored: a straight line, exact for corners that lie in the plane, as
+    /// a triangle's do. Unstored, the kernel projects the edge onto the
+    /// plane again each time a check asks for it, and checking a mesh's
+    /// B-rep spent most of its time doing so.
+    [[nodiscard]] TopoDS_Face triangle(std::span<const std::uint32_t> corners, bool& no_area) {
+        if (corners.size() != 3 || std::ranges::any_of(corners, [this](std::uint32_t index) {
+                return index >= positions_.size();
+            })) {
+            no_area = false;
+            return {};
+        }
+        const std::optional<gp_Pln> plane = plane_of(positions_, corners);
+        no_area = !plane;
+        if (!plane) {
+            return {};
+        }
+        TopoDS_Face made;
+        builder_.MakeFace(made, make_handle<Geom_Plane>(*plane), Precision::Confusion());
+        TopoDS_Wire wire;
+        builder_.MakeWire(wire);
+        for (std::size_t at = 0; at < corners.size(); ++at) {
+            const std::uint32_t from = corners[at];
+            const std::uint32_t to = corners[(at + 1) % corners.size()];
+            const TopoDS_Edge edge = edge_between(from, to);
+            // In the edge's own direction, lower index to higher, whichever
+            // way the face runs along it.
+            const gp_Pnt2d start = on_plane(*plane, std::min(from, to));
+            const gp_Pnt2d end = on_plane(*plane, std::max(from, to));
+            double first = 0.0;
+            double last = 0.0;
+            BRep_Tool::Range(edge, first, last);
+            builder_.UpdateEdge(edge,
+                                make_handle<Geom2d_Line>(start, gp_Dir2d{gp_Vec2d{start, end}}),
+                                made, Precision::Confusion());
+            builder_.Range(edge, made, first, last);
+            builder_.Add(wire, edge);
+        }
+        wire.Closed(true);
+        builder_.Add(made, wire);
+        return made;
+    }
+
+    [[nodiscard]] const BRep_Builder& builder() const noexcept { return builder_; }
+
+private:
+    /// Where position `index` lies in the coordinates of `plane`.
+    [[nodiscard]] gp_Pnt2d on_plane(const gp_Pln& plane, std::uint32_t index) const {
+        double u = 0.0;
+        double v = 0.0;
+        ElSLib::Parameters(plane, to_pnt(positions_[index]), u, v);
+        return {u, v};
+    }
+
+    /// The edge from `from` to `to`: made the first time a face asks for
+    /// it, running from the lower index to the higher, and reversed for a
+    /// face that winds the other way.
+    TopoDS_Edge edge_between(std::uint32_t from, std::uint32_t to) {
+        constexpr unsigned kHalf = 32;
+        const std::uint32_t low = std::min(from, to);
+        const std::uint32_t high = std::max(from, to);
+        const std::uint64_t key = (std::uint64_t{low} << kHalf) | high;
+        auto found = edges_.find(key);
+        if (found == edges_.end()) {
+            BRepBuilderAPI_MakeEdge made{vertices_.at(low), vertices_.at(high)};
+            found = edges_.emplace(key, made.Edge()).first;
+        }
+        return from < to ? found->second : TopoDS::Edge(found->second.Reversed());
+    }
+
+    std::span<const core::Point3> positions_;
+    BRep_Builder builder_;
+    std::vector<TopoDS_Vertex> vertices_;
+    std::unordered_map<std::uint64_t, TopoDS_Edge> edges_;
+};
+
 }  // namespace
 
 TopoDS_Shape polyhedron_solid(const core::Polyhedron& polyhedron, std::string_view face_noun,
                               std::string_view solid_name, std::string& failure) {
-    const BRep_Builder builder;
-
-    // One kernel vertex per position, one kernel edge per pair of
-    // positions that faces share: each made once, and every face that
-    // meets there holds the same one, so the faces are joined by
-    // construction and nothing is left for sewing to guess.
-    std::vector<TopoDS_Vertex> vertices(polyhedron.positions.size());
-    for (std::size_t index = 0; index < vertices.size(); ++index) {
-        builder.MakeVertex(vertices[index], to_pnt(polyhedron.positions[index]),
-                           Precision::Confusion());
-    }
-    // Keyed by the lower index first; the edge runs from it to the higher.
-    std::map<std::pair<std::uint32_t, std::uint32_t>, TopoDS_Edge> edges;
-    const auto edge_between = [&](std::uint32_t from, std::uint32_t to) {
-        const auto key = std::pair{std::min(from, to), std::max(from, to)};
-        auto found = edges.find(key);
-        if (found == edges.end()) {
-            BRepBuilderAPI_MakeEdge made{vertices.at(key.first), vertices.at(key.second)};
-            found = edges.emplace(key, made.Edge()).first;
-        }
-        // Along the face's winding: reversed where it runs high to low.
-        return from < to ? found->second : TopoDS::Edge(found->second.Reversed());
-    };
-
+    FaceBuilder faces{polyhedron.positions};
+    const BRep_Builder& builder = faces.builder();
     TopoDS_Shell shell;
     builder.MakeShell(shell);
     for (std::size_t number = 0; number < polyhedron.faces.size(); ++number) {
-        const std::vector<std::uint32_t>& face = polyhedron.faces[number];
-        const std::optional<gp_Pln> plane = plane_of(polyhedron, face);
-        if (!plane) {
-            failure = std::format("{} {} of {} has no area", face_noun, number, solid_name);
+        bool no_area = false;
+        const TopoDS_Face face = faces.face(polyhedron.faces[number], no_area);
+        if (face.IsNull()) {
+            failure = std::format("{} {} of {} {}", face_noun, number, solid_name,
+                                  no_area ? "has no area" : "could not be made");
             return {};
         }
-        TopoDS_Wire wire;
-        builder.MakeWire(wire);
-        for (std::size_t at = 0; at < face.size(); ++at) {
-            builder.Add(wire, edge_between(face[at], face[(at + 1) % face.size()]));
-        }
-        wire.Closed(true);
-        const BRepBuilderAPI_MakeFace made{*plane, wire, true};
-        if (!made.IsDone()) {
-            failure = std::format("{} {} of {} could not be made", face_noun, number, solid_name);
-            return {};
-        }
-        builder.Add(shell, made.Face());
+        builder.Add(shell, face);
     }
     shell.Closed(BRep_Tool::IsClosed(shell));
 
@@ -134,6 +226,56 @@ TopoDS_Shape polyhedron_solid(const core::Polyhedron& polyhedron, std::string_vi
     builder.MakeSolid(solid);
     builder.Add(solid, shell);
     return solid;
+}
+
+TopoDS_Shape polyhedron_shape(const core::Mesh& mesh, std::span<const MeshBody> bodies,
+                              std::string_view solid_name, std::string& failure) {
+    if (bodies.empty()) {
+        failure = std::format("{} has no triangle", solid_name);
+        return {};
+    }
+    FaceBuilder faces{mesh.positions};
+    const BRep_Builder& builder = faces.builder();
+    std::vector<TopoDS_Shape> made;
+    made.reserve(bodies.size());
+    for (const MeshBody& body : bodies) {
+        TopoDS_Solid solid;
+        if (body.closed) {
+            builder.MakeSolid(solid);
+        }
+        for (const std::vector<std::uint32_t>& triangles : body.shells) {
+            TopoDS_Shell shell;
+            builder.MakeShell(shell);
+            for (const std::uint32_t number : triangles) {
+                bool no_area = false;
+                const TopoDS_Face face = faces.triangle(mesh.triangles.at(number), no_area);
+                if (face.IsNull()) {
+                    failure = std::format("triangle {} of {} {}", number, solid_name,
+                                          no_area ? "has no area" : "could not be made");
+                    return {};
+                }
+                builder.Add(shell, face);
+            }
+            shell.Closed(BRep_Tool::IsClosed(shell));
+            if (!body.closed) {
+                made.emplace_back(shell);
+                break;
+            }
+            builder.Add(solid, shell);
+        }
+        if (body.closed) {
+            made.emplace_back(solid);
+        }
+    }
+    if (made.size() == 1) {
+        return made.front();
+    }
+    TopoDS_Compound compound;
+    builder.MakeCompound(compound);
+    for (const TopoDS_Shape& shape : made) {
+        builder.Add(compound, shape);
+    }
+    return compound;
 }
 
 }  // namespace lilivy::geometry::detail

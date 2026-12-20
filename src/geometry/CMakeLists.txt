@@ -3,7 +3,9 @@
 # include/ includes an OCCT header, and every kernel call goes through
 # detail::guarded (src/guarded.hpp). It is also the only code that calls
 # openNURBS, for Rhino .3dm files, under the same rule: linked PRIVATE, and
-# included only through src/rhino_include.hpp (ADR026).
+# included only through src/rhino_include.hpp (ADR026); and Manifold, the mesh
+# library that checks and unites an imported mesh's shells, likewise, through
+# src/manifold_mesh.hpp (ADR027).
 
 add_library(lilivy_geometry STATIC
     src/boolean.cpp
@@ -18,6 +20,8 @@ add_library(lilivy_geometry STATIC
     src/import_check.cpp
     src/interchange.cpp
     src/interrupt.cpp
+    src/manifold_mesh.cpp
+    src/mesh_import.cpp
     src/model.cpp
     src/native.cpp
     src/polyhedron_solid.cpp
@@ -45,7 +49,7 @@ target_include_directories(lilivy_geometry SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_
 
 target_link_libraries(lilivy_geometry
     PUBLIC lilivy::core
-    PRIVATE nlohmann_json::nlohmann_json unofficial::opennurbs::opennurbs
+    PRIVATE nlohmann_json::nlohmann_json unofficial::opennurbs::opennurbs manifold::manifold
         TKDESTEP TKDESTL TKXCAF TKLCAF TKXSBase TKDE TKFillet TKBO TKBool TKShHealing TKOffset TKPrim TKMesh TKTopAlgo TKBRep TKGeomAlgo TKGeomBase TKG3d TKMath TKernel)
 
 target_compile_features(lilivy_geometry PUBLIC cxx_std_23)
