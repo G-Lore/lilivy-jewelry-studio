@@ -82,6 +82,12 @@ find_package(OpenCASCADE CONFIG REQUIRED
 # which link that static library see it too.
 find_package(nlohmann_json CONFIG REQUIRED)
 
+# openNURBS, for Rhino .3dm files, through the overlay port in ports/opennurbs
+# (ADR026): vcpkg has none of its own. A static library that installs no
+# CMake package, so the port writes the target. Linked PRIVATE by the
+# geometry layer and found here, as the kernel is, for the same reason.
+find_package(unofficial-opennurbs CONFIG REQUIRED)
+
 # Qt and KDDockWidgets, from vcpkg too, for the ui layer and its tests. Here
 # for the same reason as OpenCASCADE: the tests link them as well. Qt Svg
 # renders the icons (ADR017).

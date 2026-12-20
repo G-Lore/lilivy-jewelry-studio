@@ -100,6 +100,7 @@ add_executable(lilivy_geometry_tests
     geometry/native_test.cpp
     geometry/primitives_test.cpp
     geometry/print_test.cpp
+    geometry/rhino_archive_test.cpp
     geometry/ring_test.cpp
     geometry/setting_test.cpp
     geometry/surface_test.cpp
@@ -113,12 +114,14 @@ add_executable(lilivy_geometry_tests
 # a STEP file as other systems write it (XCAF, a style on a sub-shape),
 # to write a native file's shape table as no writer of ours would (BinTools),
 # to run a boolean with an interrupt's progress and see the kernel's break,
-# and to walk a copy's surfaces and curves (TKG2d, for those on a face).
+# to walk a copy's surfaces and curves (TKG2d, for those on a face),
+# and, through openNURBS, to write and read a .3dm archive.
 target_include_directories(lilivy_geometry_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/geometry/src)
 target_include_directories(lilivy_geometry_tests SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(lilivy_geometry_tests PRIVATE
-    lilivy::geometry TKDESTEP TKXCAF TKLCAF TKBO TKPrim TKTopAlgo TKBRep TKG3d TKG2d TKMath TKernel GTest::gtest_main)
+    lilivy::geometry unofficial::opennurbs::opennurbs
+    TKDESTEP TKXCAF TKLCAF TKBO TKPrim TKTopAlgo TKBRep TKG3d TKG2d TKMath TKernel GTest::gtest_main)
 lilivy_set_warnings(lilivy_geometry_tests)
 # The golden files every format version reads forever (ADR021).
 target_compile_definitions(lilivy_geometry_tests PRIVATE
