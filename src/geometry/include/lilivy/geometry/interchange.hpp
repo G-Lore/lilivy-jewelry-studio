@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <span>
@@ -38,6 +39,12 @@ using ExportObject = ImportedObject;
 /// sewn, under `kStlSewCap` too.
 inline constexpr std::size_t kStlTriangleCap = 50'000;
 
+/// The largest STEP file `import_step` reads, in bytes: 256 MiB, refused
+/// unread. The kernel's parser holds the whole model in memory, several
+/// times the file's size, and a tessellated face has no triangle limit of
+/// its own (#44); a jewel's STEP file is a few megabytes.
+inline constexpr std::uintmax_t kStepFileCap = std::uintmax_t{256} * 1024 * 1024;
+
 /// The furthest from 0, on any axis, that an imported part or corner may
 /// reach: ten times the modeling extent. Not the extent itself, which caps
 /// what a factory takes, not what it makes: a sphere centred at the
@@ -66,9 +73,10 @@ inline constexpr core::Rgb kImportedColour{.red = 160, .green = 160, .blue = 160
 /// among them) are dropped, and it is cut, between characters, to
 /// `kNativeNameCap` bytes; a name left empty counts as none.
 ///
-/// A file that cannot be opened, is empty, does not start as STEP does
-/// (`ISO-10303-21`, after a byte-order mark and white space), cannot be
-/// parsed or holds no shape is refused, and so is one with a part the
+/// A file that cannot be opened, is empty, is larger than `kStepFileCap`
+/// (refused unread), does not start as STEP does (`ISO-10303-21`, after a
+/// byte-order mark and white space), cannot be parsed or holds no shape is
+/// refused, and so is one with a part the
 /// kernel finds invalid or that reaches further than `kImportReach` from 0,
 /// and one that refers to other files (a part kept in another file), which
 /// the kernel would open from any path the file names; every error's

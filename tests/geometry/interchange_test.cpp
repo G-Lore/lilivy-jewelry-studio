@@ -335,6 +335,19 @@ TEST_F(Interchange, StepImportCleansTheNamesItReads) {
     EXPECT_EQ(read->front().colour, kGold);
 }
 
+TEST_F(Interchange, StepImportOverTheCapIsRefusedUnread) {
+    // A valid file grown one byte past the cap (sparse: nothing is written
+    // to the disk), refused before the parser sees it.
+    const std::array<ExportObject, 1> written{
+        ExportObject{.name = "Shank", .layer = "Metal", .colour = kGold, .shape = cube()}};
+    const auto over = file("over.step");
+    ASSERT_TRUE(export_step(over, written).has_value());
+    std::filesystem::resize_file(over, kStepFileCap + 1);
+    const auto read = import_step(over);
+    expect_refused(read, GeometryErrorKind::InvalidArgument, over);
+    EXPECT_NE(read.error().message.find("256 MiB"), std::string::npos) << read.error().message;
+}
+
 TEST(ColourChannel, RoundsAndClampsAChannel) {
     EXPECT_EQ(detail::colour_channel(0.0), 0);
     EXPECT_EQ(detail::colour_channel(1.0), 255);
