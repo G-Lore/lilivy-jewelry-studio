@@ -1,0 +1,121 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f671948..014ecb5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -375,7 +375,6 @@ set( OPENNURBS_PUBLIC_SOURCES
+     opennurbs_xform.cpp
+     opennurbs_xml.cpp
+     opennurbs_zlib.cpp
+-    opennurbs_zlib_memory.cpp
+     )
+ 
+ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/opennurbs_plus.h)
+@@ -469,12 +468,15 @@ set( OPENNURBS_PUBLIC_MEMORY
+    )
+ endif() #OpenNURBS plus source files
+ 
+-if (ANDROID OR LINUX)
++if (ANDROID)
+   add_subdirectory(android_uuid)
+   add_subdirectory(freetype263)
+ endif()
++if (LINUX AND NOT ANDROID)
++  find_package(unofficial-libuuid CONFIG REQUIRED)
++endif()
+ 
+-add_subdirectory(zlib)
++find_package(ZLIB REQUIRED)
+ 
+ ## opennurbs static library
+ add_library( opennurbsStatic STATIC
+@@ -565,7 +567,7 @@ else()
+ endif()
+ 
+ 
+-target_compile_definitions(opennurbsStatic PRIVATE ON_COMPILING_OPENNURBS Z_PREFIX MY_ZCALLOC)
++target_compile_definitions(opennurbsStatic PRIVATE ON_COMPILING_OPENNURBS)
+ 
+ target_include_directories(opennurbsStatic PUBLIC .)
+ 
+@@ -580,14 +582,14 @@ install( TARGETS opennurbsStatic DESTINATION "lib")
+ 
+ 
+ if (ANDROID)
+-target_link_libraries( opennurbsStatic zlib opennurbs_public_freetype android_uuid android)
++target_link_libraries( opennurbsStatic ZLIB::ZLIB opennurbs_public_freetype android_uuid android)
+ endif()
+ if (LINUX AND NOT ANDROID)
+-target_link_libraries( opennurbsStatic zlib opennurbs_public_freetype android_uuid)
++target_link_libraries( opennurbsStatic ZLIB::ZLIB unofficial::UUID::uuid)
+ endif()
+ if (APPLE)
+-target_link_libraries( opennurbsStatic ${OPENNURBS_APPLE_DEPENDENCIES} zlib)
++target_link_libraries( opennurbsStatic ${OPENNURBS_APPLE_DEPENDENCIES} ZLIB::ZLIB)
+ endif()
+ if (WIN32)
+-target_link_libraries( opennurbsStatic Shlwapi Usp10 zlib)
++target_link_libraries( opennurbsStatic Shlwapi Usp10 ZLIB::ZLIB)
+ endif()
+diff --git a/opennurbs_system.h b/opennurbs_system.h
+index 42fee3c..27b2427 100644
+--- a/opennurbs_system.h
++++ b/opennurbs_system.h
+@@ -494,7 +494,7 @@ typedef ON__UINT32 wchar_t;
+ #pragma ON_PRAGMA_WARNING_AFTER_DIRTY_INCLUDE
+ 
+ #pragma ON_PRAGMA_WARNING_BEFORE_DIRTY_INCLUDE
+-#if defined(ON_RUNTIME_ANDROID) || defined(ON_RUNTIME_LINUX) || defined(ON_RUNTIME_WASM)
++#if defined(ON_RUNTIME_ANDROID) || defined(ON_RUNTIME_WASM)
+ #include "android_uuid/uuid.h"
+ #else
+ #include <uuid/uuid.h>
+diff --git a/opennurbs_uuid.cpp b/opennurbs_uuid.cpp
+index 02dc255..e6da786 100644
+--- a/opennurbs_uuid.cpp
++++ b/opennurbs_uuid.cpp
+@@ -12,8 +12,10 @@
+ ////////////////////////////////////////////////////////////////
+ 
+ #include "opennurbs.h"
+-#if defined(ON_RUNTIME_LINUX) || defined(ON_RUNTIME_WASM)
++#if defined(ON_RUNTIME_WASM)
+ #include "android_uuid/uuid.h"
++#elif defined(ON_RUNTIME_LINUX)
++#include <uuid/uuid.h>
+ #endif
+ #if !defined(ON_COMPILING_OPENNURBS)
+ // This check is included in all opennurbs source .c and .cpp files to insure
+diff --git a/opennurbs_zlib.h b/opennurbs_zlib.h
+index a23cbaa..7e41761 100644
+--- a/opennurbs_zlib.h
++++ b/opennurbs_zlib.h
+@@ -26,23 +26,14 @@
+ // header files are included by opennurbs.h.
+ 
+ 
+-#if !defined(Z_PREFIX)
+-/* decorates zlib functions with a "z_" prefix to prevent symbol collision. */
+-#define Z_PREFIX
+-#endif
+-
+-#if !defined(MY_ZCALLOC)
+-/* have zlib use oncalloc() and onfree() for memory management*/
+-#define MY_ZCALLOC
+-#endif
+-
++/* vcpkg's zlib: built without Z_PREFIX, and with its own allocator. */
+ #pragma ON_PRAGMA_WARNING_BEFORE_DIRTY_INCLUDE
+-#include "./zlib/zlib.h"
++#include <zlib.h>
+ #pragma ON_PRAGMA_WARNING_AFTER_DIRTY_INCLUDE
+ 
+-ON_BEGIN_EXTERNC
+-voidpf zcalloc(voidpf, unsigned, unsigned);
+-void  zcfree(voidpf, voidpf);
+-ON_END_EXTERNC
++/* The names openNURBS calls with the prefix. */
++#define z_Bytef Bytef
++#define z_deflate deflate
++#define z_inflate inflate
+ 
+ #endif

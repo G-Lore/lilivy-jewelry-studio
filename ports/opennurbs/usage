@@ -1,0 +1,6 @@
+opennurbs provides a CMake target, written by the port (openNURBS installs none):
+
+    find_package(unofficial-opennurbs CONFIG REQUIRED)
+    target_link_libraries(main PRIVATE unofficial::opennurbs::opennurbs)
+
+Include <opennurbs.h>, and define neither OPENNURBS_IMPORTS nor OPENNURBS_EXPORTS.
