@@ -28,6 +28,9 @@ constexpr std::uint32_t kSurrogateFirst = 0xD800;
 constexpr std::uint32_t kSurrogateLast = 0xDFFF;
 constexpr std::uint32_t kLastCodePoint = 0x10FFFF;
 
+/// U+FFFD REPLACEMENT CHARACTER, in UTF-8.
+constexpr std::string_view kReplacement = "\xEF\xBF\xBD";
+
 /// A UTF-8 lead byte: the mask of its marker bits, the marker, the bits of
 /// the code point it carries, the length of its sequence and the smallest
 /// code point a sequence that long holds (a smaller one is an overlong
@@ -67,6 +70,42 @@ const Lead* lead_of(std::uint32_t first) noexcept {
     return index < kLeads.size() ? &kLeads.at(index) : nullptr;
 }
 
+/// What the bytes of a text at some place begin: a code point, or none
+/// (`valid` false) where they are not valid UTF-8; and how many bytes that
+/// takes, at least 1. An invalid sequence takes its lead and the
+/// continuation bytes that follow it, up to the first that is none, or all
+/// of its bytes when they are well formed but name no code point (an
+/// overlong form, a surrogate, past U+10FFFF).
+struct Decoded {
+    std::uint32_t code;
+    std::size_t length;
+    bool valid;
+};
+
+Decoded decode(std::string_view text, std::size_t at) noexcept {
+    const std::uint32_t first = static_cast<unsigned char>(text[at]);
+    const Lead* const lead = lead_of(first);
+    if (lead == nullptr) {
+        return Decoded{.code = 0, .length = 1, .valid = false};
+    }
+    std::uint32_t code = first & lead->payload;
+    std::size_t length = 1;
+    while (length < lead->length) {
+        if (at + length >= text.size()) {
+            return Decoded{.code = 0, .length = length, .valid = false};
+        }
+        const std::uint32_t unit = static_cast<unsigned char>(text[at + length]);
+        if ((unit & kContinuationMask) != kContinuationMarker) {
+            return Decoded{.code = 0, .length = length, .valid = false};
+        }
+        code = (code << kContinuationBits) | (unit & kContinuationPayload);
+        ++length;
+    }
+    const bool valid = code >= lead->minimum && code <= kLastCodePoint &&
+                       (code < kSurrogateFirst || code > kSurrogateLast);
+    return Decoded{.code = code, .length = length, .valid = valid};
+}
+
 }  // namespace
 
 std::optional<std::string> name_refusal(std::string_view text) {
@@ -75,29 +114,35 @@ std::optional<std::string> name_refusal(std::string_view text) {
     }
     std::size_t at = 0;
     while (at < text.size()) {
-        const std::uint32_t first = static_cast<unsigned char>(text[at]);
-        const Lead* const lead = lead_of(first);
-        if (lead == nullptr || text.size() - at < lead->length) {
+        const Decoded next = decode(text, at);
+        if (!next.valid) {
             return "is not valid UTF-8";
         }
-        std::uint32_t code = first & lead->payload;
-        for (const char next : text.substr(at + 1, lead->length - 1)) {
-            const std::uint32_t unit = static_cast<unsigned char>(next);
-            if ((unit & kContinuationMask) != kContinuationMarker) {
-                return "is not valid UTF-8";
-            }
-            code = (code << kContinuationBits) | (unit & kContinuationPayload);
-        }
-        if (code < lead->minimum || code > kLastCodePoint ||
-            (code >= kSurrogateFirst && code <= kSurrogateLast)) {
-            return "is not valid UTF-8";
-        }
-        if (is_control(code)) {
+        if (is_control(next.code)) {
             return "holds a control character";
         }
-        at += lead->length;
+        at += next.length;
     }
     return std::nullopt;
+}
+
+std::string clean_name(std::string_view text) {
+    std::string cleaned;
+    cleaned.reserve(std::min(text.size(), kNativeNameCap));
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const Decoded next = decode(text, at);
+        const std::string_view kept = next.valid ? text.substr(at, next.length) : kReplacement;
+        at += next.length;
+        if (next.valid && is_control(next.code)) {
+            continue;
+        }
+        if (cleaned.size() + kept.size() > kNativeNameCap) {
+            break;
+        }
+        cleaned += kept;
+    }
+    return cleaned;
 }
 
 }  // namespace lilivy::geometry::detail

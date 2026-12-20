@@ -125,7 +125,8 @@ from a `.lilivy` file.
   (a shape placed by a `core::Transform`, its geometry copied so a scale is
   exact), the interchange
   of `interchange.hpp` (STEP read and written through an XCAF document,
-  with each object's name, layer and colour, assemblies flattened into
+  with each object's name, layer and colour, every name read cleaned,
+  assemblies flattened into
   their parts, each checked valid and within reach; STL written from
   the faces' triangulation, and read as a polyhedral B-rep, one planar
   face per triangle, under a triangle cap: ADR016), the mesh import of

@@ -17,4 +17,11 @@ namespace lilivy::geometry::detail {
 /// isolate, which can make a name in a list read as another.
 [[nodiscard]] std::optional<std::string> name_refusal(std::string_view text);
 
+/// `text`, a name read from a file, made one `name_refusal` takes: each
+/// sequence of bytes that is not valid UTF-8 becomes U+FFFD, every control
+/// character is dropped, and the name ends before the first character that
+/// would make it longer than `kNativeNameCap` bytes, so that no character
+/// is cut. A name of nothing but control characters comes out empty.
+[[nodiscard]] std::string clean_name(std::string_view text);
+
 }  // namespace lilivy::geometry::detail

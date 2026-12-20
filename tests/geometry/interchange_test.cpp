@@ -314,6 +314,24 @@ TEST_F(Interchange, StepImportSkipsAByteOrderMark) {
     EXPECT_EQ(read->front().name, "Shank");
 }
 
+TEST_F(Interchange, StepImportCleansTheNamesItReads) {
+    // A right-to-left override (U+202E) in a name and in a layer: dropped,
+    // so that neither reads in a list as something else.
+    const auto path = file("spoofed.step");
+    const std::array<ExportObject, 1> written{ExportObject{.name = "Shank\xE2\x80\xAE"
+                                                                   "gpj.exe",
+                                                           .layer = "Metal\xE2\x80\xAE",
+                                                           .colour = kGold,
+                                                           .shape = cube()}};
+    ASSERT_TRUE(export_step(path, written).has_value());
+    const auto read = import_step(path);
+    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_EQ(read->size(), 1U);
+    EXPECT_EQ(read->front().name, "Shankgpj.exe");
+    EXPECT_EQ(read->front().layer, "Metal");
+    EXPECT_EQ(read->front().colour, kGold);
+}
+
 TEST_F(Interchange, StepExportOfNothingIsRefused) {
     const auto path = file("nothing.step");
     expect_refused(export_step(path, {}), GeometryErrorKind::InvalidArgument, path);

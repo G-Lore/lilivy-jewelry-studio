@@ -74,6 +74,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
+#include "names.hpp"
 #include "shape_access.hpp"
 #include "validate.hpp"
 
@@ -202,7 +203,7 @@ private:
 std::optional<std::string> name_of(const TDF_Label& label) {
     for (TDF_AttributeIterator each{label}; each.More(); each.Next()) {
         if (const auto* name = dynamic_cast<const TDataStd_Name*>(each.PtrValue())) {
-            std::string text = to_utf8(name->Get());
+            std::string text = detail::clean_name(to_utf8(name->Get()));
             return text.empty() ? std::nullopt : std::optional{std::move(text)};
         }
     }
@@ -282,6 +283,11 @@ Found describe(const XcafDocument& document, const TDF_Label& label, const TDF_L
         found.colour = *colour;
     } else if (TDF_Label layer; layers.FindLayer(from_utf8(found.layer), layer)) {
         found.colour = colour_of(layer).value_or(kImportedColour);
+    }
+    // Cleaned once its colour is found, under the name the file gives it.
+    found.layer = detail::clean_name(found.layer);
+    if (found.layer.empty()) {
+        found.layer = kDefaultLayerName;
     }
     return found;
 }
@@ -608,7 +614,7 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
         if (found.empty()) {
             return file_error(path, GeometryErrorKind::InvalidArgument, "the file holds no shape");
         }
-        const std::string stem = utf8(path.stem());
+        const std::string stem = detail::clean_name(utf8(path.stem()));
         std::vector<ImportedObject> objects;
         objects.reserve(found.size());
         for (std::size_t index = 0; index < found.size(); ++index) {

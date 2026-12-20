@@ -60,7 +60,11 @@ inline constexpr core::Rgb kImportedColour{.red = 160, .green = 160, .blue = 160
 /// has one ("Default" if none); its colour is, looked for in that order,
 /// a surface colour, else a general colour, else its layer's colour, else
 /// `kImportedColour`. An object the file leaves unnamed is named for the
-/// file, and numbered if it has several.
+/// file, and numbered if it has several. Every name, of an object or a
+/// layer, is made one a document can hold (`save_document`): what is not
+/// valid UTF-8 becomes U+FFFD, control characters (bidirectional overrides
+/// among them) are dropped, and it is cut, between characters, to
+/// `kNativeNameCap` bytes; a name left empty counts as none.
 ///
 /// A file that cannot be opened, is empty, does not start as STEP does
 /// (`ISO-10303-21`, after a byte-order mark and white space), cannot be
