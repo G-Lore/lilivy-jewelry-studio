@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cfenv>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -33,6 +34,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <string>
@@ -40,6 +42,7 @@
 #include <system_error>
 #include <vector>
 
+#include "colour_channel.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
@@ -330,6 +333,23 @@ TEST_F(Interchange, StepImportCleansTheNamesItReads) {
     EXPECT_EQ(read->front().name, "Shankgpj.exe");
     EXPECT_EQ(read->front().layer, "Metal");
     EXPECT_EQ(read->front().colour, kGold);
+}
+
+TEST(ColourChannel, RoundsAndClampsAChannel) {
+    EXPECT_EQ(detail::colour_channel(0.0), 0);
+    EXPECT_EQ(detail::colour_channel(1.0), 255);
+    EXPECT_EQ(detail::colour_channel(0.5), 128);
+    EXPECT_EQ(detail::colour_channel(-0.5), 0);
+    EXPECT_EQ(detail::colour_channel(2.0), 255);
+}
+
+TEST(ColourChannel, MapsANanToZero) {
+    // A NaN is never rounded: std::lround's result for one is unspecified,
+    // and raises the invalid-operation flag. (On x86-64 it happens to give
+    // a value whose low byte is 0, so the flag is what tells the two apart.)
+    std::feclearexcept(FE_ALL_EXCEPT);
+    EXPECT_EQ(detail::colour_channel(std::numeric_limits<double>::quiet_NaN()), 0);
+    EXPECT_EQ(std::fetestexcept(FE_INVALID), 0);
 }
 
 TEST_F(Interchange, StepExportOfNothingIsRefused) {

@@ -61,6 +61,7 @@
 #include <utility>
 #include <vector>
 
+#include "colour_channel.hpp"
 #include "errors.hpp"
 #include "file_errors.hpp"
 #include "guarded.hpp"
@@ -135,10 +136,9 @@ core::Rgb to_rgb(const Quantity_Color& colour) {
     double green = 0.0;
     double blue = 0.0;
     colour.Values(red, green, blue, Quantity_TOC_sRGB);
-    const auto channel = [](double value) {
-        return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0, 1.0) * kChannelMax));
-    };
-    return core::Rgb{.red = channel(red), .green = channel(green), .blue = channel(blue)};
+    return core::Rgb{.red = detail::colour_channel(red),
+                     .green = detail::colour_channel(green),
+                     .blue = detail::colour_channel(blue)};
 }
 
 Quantity_Color to_quantity(const core::Rgb& colour) {
