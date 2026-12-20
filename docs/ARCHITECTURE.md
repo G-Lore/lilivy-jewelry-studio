@@ -498,8 +498,8 @@ want to reach.
 |---|---|---|---|
 | `lilivy_core` | static library | standard library | Domain values and rules, layers and the undo stack |
 | `lilivy_core_tests` | test executable | `lilivy_core`, GoogleTest | Unit tests for `core` |
-| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE and nlohmann-json (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the native `.lilivy` document file; the document model and its edits |
-| `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, GoogleTest | Unit tests for `geometry`, its exception boundary included |
+| `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE, openNURBS and nlohmann-json (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files; the native `.lilivy` document file; the document model and its edits |
+| `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, openNURBS, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 | `lilivy_native_reader_fuzz` | fuzz target (asan preset only) | `lilivy_geometry`, libFuzzer | The `.lilivy` reader on any bytes; CTest runs its seed corpus once (ADR021) |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
