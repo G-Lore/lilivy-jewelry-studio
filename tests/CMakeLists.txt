@@ -98,6 +98,7 @@ add_executable(lilivy_geometry_tests
     geometry/interrupt_test.cpp
     geometry/isolated_test.cpp
     geometry/mesh_import_test.cpp
+    geometry/names_test.cpp
     geometry/native_test.cpp
     geometry/primitives_test.cpp
     geometry/print_test.cpp
