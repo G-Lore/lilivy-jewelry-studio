@@ -19,6 +19,13 @@ vcpkg_from_github(
         # 2.6.3 was built and linked on Linux, yet never used there:
         # OPENNURBS_FREETYPE_SUPPORT is off outside Android.
         0002-zlib-and-libuuid-from-vcpkg.patch
+        # In a Debug build on 64-bit Windows, ON_String::IsValid and
+        # ON_wString::IsValid take a string stored above 8 TiB for a corrupt
+        # one and empty it, and the archive writer checks every string it
+        # writes. The user address space there has been 128 TiB since
+        # Windows 8.1, and Windows 11 put our heap above 8 TiB, so every name
+        # was written empty. The bound becomes 128 TiB.
+        0003-debug-string-check-on-64-bit-windows.patch
 )
 
 # The vendored copies, removed so that nothing can build against them.

@@ -101,6 +101,15 @@ It is still vcpkg in manifest mode (ADR011).
   deletes the three vendored directories before configuring, so nothing
   can build against them. The two patches are 86 and 121 lines long, and
   change 34 and 43 lines; the rest is context.
+- **Strings in a Debug build on Windows.** In a Debug build on 64-bit
+  Windows, openNURBS's string check takes a string stored above 8 TiB for
+  a corrupt one and empties it. The archive writer runs that check on
+  every string it writes. Windows has given a process 128 TiB of address
+  space since 8.1, and on Windows 11 our heap lies above 8 TiB, so every
+  name was written empty: six reader tests failed on the `msvc` job alone.
+  A third patch (44 lines, 4 changed) raises the bound to 128 TiB. The
+  bound is compiled only where `_DEBUG` is defined, so a Release build
+  never had it.
 - **Containment.** openNURBS is linked PRIVATE to `lilivy_geometry` and its
   tests, and to nothing else.
   - Only `src/geometry/src/rhino_include.hpp` includes `<opennurbs.h>`. On
