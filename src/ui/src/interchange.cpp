@@ -337,6 +337,7 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
     }
     PrintOrder order;
     PrintExport& print = order.tally;
+    bool one_alloy = true;  // Every object printed so far metal of `order.sole_alloy`.
     for (const geometry::ObjectId id : ids) {
         const auto object = document.model().object(id);
         if (!object) {
@@ -363,6 +364,10 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
             }
             ++print.metal_objects;
             print.metal_grams += core::casting_weight(*designed, metal->alloy).value();
+            one_alloy = one_alloy && order.sole_alloy.value_or(metal->alloy) == metal->alloy;
+            order.sole_alloy = metal->alloy;
+        } else {
+            one_alloy = false;
         }
         order.ids.push_back(id);
         order.names.append(tr("%1: %2").arg(order.ids.size()).arg(name));
@@ -370,6 +375,9 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
     if (order.ids.empty()) {
         return std::unexpected{
             tr("Nothing to print: no object is a solid, gems aside (they are set, not printed)")};
+    }
+    if (!one_alloy) {
+        order.sole_alloy.reset();
     }
     return order;
 }
@@ -388,6 +396,18 @@ std::expected<PrintExport, geometry::GeometryError> print_shapes(
     PrintExport print = order.tally;
     print.report = *report;
     print.shrinkage = options.shrinkage;
+    if (report->united > 0 && print.metal_objects > 0) {
+        // Each part was weighed whole, so an overlap counts twice; the
+        // union's own volume says what it weighs when it is one alloy.
+        if (order.sole_alloy) {
+            const double scale = report->scale;
+            print.metal_grams =
+                core::casting_weight(report->volume / (scale * scale * scale), *order.sole_alloy)
+                    .value();
+        } else {
+            print.metal_approximate = true;
+        }
+    }
     return print;
 }
 
@@ -407,16 +427,24 @@ QString print_summary(const PrintExport& print) {
         report.solids == 1
             ? tr("1 solid, %1 triangles").arg(count(report.triangles))
             : tr("%1 solids, %2 triangles").arg(count(report.solids), count(report.triangles)));
+    if (report.united > 0) {
+        lines.append(tr("%1 overlapping parts united").arg(count(report.united)));
+    }
     lines.append(tr("Volume: %1 mm³").arg(locale.toString(report.volume, 'f', kVolumeDecimals)));
     const core::Aabb& box = report.bounds;
     lines.append(tr("Size: %1 × %2 × %3 mm")
                      .arg(locale.toString(box.max.x - box.min.x, 'f', kSizeDecimals),
                           locale.toString(box.max.y - box.min.y, 'f', kSizeDecimals),
                           locale.toString(box.max.z - box.min.z, 'f', kSizeDecimals)));
-    lines.append(
-        print.metal_objects == 0
-            ? tr("No object is metal: no weight")
-            : tr("Metal: %1 g cast").arg(locale.toString(print.metal_grams, 'f', kWeightDecimals)));
+    const QString grams = locale.toString(print.metal_grams, 'f', kWeightDecimals);
+    if (print.metal_objects == 0) {
+        lines.append(tr("No object is metal: no weight"));
+    } else if (print.metal_approximate) {
+        lines.append(
+            tr("Metal: about %1 g cast (weighed part by part, before uniting)").arg(grams));
+    } else {
+        lines.append(tr("Metal: %1 g cast").arg(grams));
+    }
     if (print.shrinkage > 0.0) {
         lines.append(tr("Scaled by %1 for %2 % shrinkage")
                          .arg(locale.toString(report.scale, 'f', kScaleDecimals),

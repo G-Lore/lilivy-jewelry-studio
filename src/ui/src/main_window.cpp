@@ -5,6 +5,7 @@
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 
 #include <QAction>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QColor>
 #include <QDialog>
@@ -931,6 +932,13 @@ void MainWindow::choose_print() {
     shrinkage.setValue(0.0);  // Typed per export (owner answer Q5).
     shrinkage.setSuffix(tr(" %"));
     form.addRow(tr("Shrinkage allowance:"), &shrinkage);
+    auto& unite = make_child<QCheckBox>(dialog, tr("Unite overlapping parts"));
+    unite.setObjectName(u"print_unite"_s);
+    unite.setChecked(false);  // A union changes the part (owner answer Q6).
+    unite.setToolTip(
+        tr("Parts that overlap are refused unless united into one in the file; "
+           "the design is left as it is"));
+    form.addRow(&unite);
     auto& buttons = make_child<QDialogButtonBox>(dialog);
     buttons.setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -942,6 +950,7 @@ void MainWindow::choose_print() {
     geometry::PrintOptions options;
     options.deflection = core::Millimetres{deflection.value()};
     options.shrinkage = shrinkage.value() / kPercent;
+    options.unite_overlaps = unite.isChecked();
 
     QFileDialog files(this, tr("Export for Printing"));
     files.setAcceptMode(QFileDialog::AcceptSave);
