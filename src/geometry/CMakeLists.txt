@@ -30,6 +30,10 @@ add_library(lilivy_geometry STATIC
     src/print.cpp
     src/profile_wire.cpp
     src/progress.cpp
+    src/rhino_brep.cpp
+    src/rhino_nurbs.cpp
+    src/rhino_sew.cpp
+    src/rhino_reader.cpp
     src/rhino_session.cpp
     src/ring.cpp
     src/setting.cpp

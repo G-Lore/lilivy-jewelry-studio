@@ -137,7 +137,17 @@ from a `.lilivy` file.
   united where they overlap, a shell wound inward a cavity of the one
   around it, and the topology built directly, each edge shared by its
   two faces; a mesh that does not close is sewn, under a cap of its own:
-  ADR027), the print
+  ADR027), the Rhino import of `rhino.hpp` (`import_3dm`: a `.3dm` file
+  read through openNURBS as untrusted input, only its settings, layers,
+  blocks and objects; its block instances counted before any is
+  converted, a cycle refused and the nesting, the placements and the
+  geometry they place capped, then flattened; each brep built face by
+  face on its surfaces' NURBS forms, the placement applied to the control
+  points, and sewn within the
+  file's tolerance; an extrusion, surface or SubD through its B-rep form,
+  a mesh through `shape_from_mesh`, a curve as a wire; every shape checked
+  as a STEP part is, and an object that fails left out and named:
+  ADR026), the print
   export of `print.hpp` (`export_print_stl`: an STL file a printer or a
   casting house can use, or a refusal with the reason and nothing
   written. Every input must be solids; solids whose boxes meet and that

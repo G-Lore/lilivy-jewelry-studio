@@ -103,6 +103,8 @@ add_executable(lilivy_geometry_tests
     geometry/primitives_test.cpp
     geometry/print_test.cpp
     geometry/rhino_archive_test.cpp
+    geometry/rhino_test.cpp
+    fuzz/rhino_fixtures.cpp
     geometry/ring_test.cpp
     geometry/setting_test.cpp
     geometry/surface_test.cpp
@@ -117,9 +119,10 @@ add_executable(lilivy_geometry_tests
 # to write a native file's shape table as no writer of ours would (BinTools),
 # to run a boolean with an interrupt's progress and see the kernel's break,
 # to walk a copy's surfaces and curves (TKG2d, for those on a face),
-# and, through openNURBS, to write and read a .3dm archive.
+# and, through openNURBS, to write and read a .3dm archive, the Rhino
+# fixtures among them (fuzz/rhino_fixtures.hpp), taken as bytes.
 target_include_directories(lilivy_geometry_tests PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/geometry/src)
+    ${PROJECT_SOURCE_DIR}/src/geometry/src ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
 target_include_directories(lilivy_geometry_tests SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(lilivy_geometry_tests PRIVATE
     lilivy::geometry unofficial::opennurbs::opennurbs
@@ -155,6 +158,35 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC AND "address" IN_LIST LILI
     add_test(NAME lilivy_native_reader_fuzz
         COMMAND lilivy_native_reader_fuzz ${lilivy_native_corpus})
     set_tests_properties(lilivy_native_reader_fuzz PROPERTIES ENVIRONMENT "MMGT_OPT=0")
+endif()
+
+# The Rhino fixtures as .3dm files, written by openNURBS when the tests run
+# (no .3dm is committed, ADR026): the setup of every test that reads them
+# as files, on every compiler. It links openNURBS alone.
+add_executable(lilivy_rhino_corpus fuzz/rhino_corpus.cpp fuzz/rhino_fixtures.cpp)
+target_include_directories(lilivy_rhino_corpus PRIVATE ${PROJECT_SOURCE_DIR}/src/geometry/src)
+target_link_libraries(lilivy_rhino_corpus PRIVATE unofficial::opennurbs::opennurbs)
+lilivy_set_warnings(lilivy_rhino_corpus)
+set(lilivy_rhino_corpus_dir ${CMAKE_CURRENT_BINARY_DIR}/rhino_corpus)
+add_test(NAME lilivy_rhino_corpus COMMAND lilivy_rhino_corpus ${lilivy_rhino_corpus_dir})
+set_tests_properties(lilivy_rhino_corpus PROPERTIES FIXTURES_SETUP rhino_corpus)
+
+# The Rhino reader's fuzz target (ADR026), as the native reader's: Clang
+# and AddressSanitizer only. Its test runs the fixtures' corpus once, with
+# no mutation (-runs=0; fuzz/rhino_reader_fuzz.cpp says how to fuzz by
+# hand).
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC AND "address" IN_LIST LILIVY_SANITIZERS)
+    add_executable(lilivy_rhino_reader_fuzz fuzz/rhino_reader_fuzz.cpp)
+    target_compile_options(lilivy_rhino_reader_fuzz PRIVATE -fsanitize=fuzzer)
+    target_link_options(lilivy_rhino_reader_fuzz PRIVATE -fsanitize=fuzzer)
+    target_include_directories(lilivy_rhino_reader_fuzz PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/geometry/src)
+    target_link_libraries(lilivy_rhino_reader_fuzz PRIVATE lilivy::geometry)
+    lilivy_set_warnings(lilivy_rhino_reader_fuzz)
+    add_test(NAME lilivy_rhino_reader_fuzz
+        COMMAND lilivy_rhino_reader_fuzz -runs=0 ${lilivy_rhino_corpus_dir})
+    set_tests_properties(lilivy_rhino_reader_fuzz PROPERTIES
+        ENVIRONMENT "MMGT_OPT=0" FIXTURES_REQUIRED rhino_corpus)
 endif()
 
 # QtTest rather than GoogleTest: it drives the event loop and the widgets.
