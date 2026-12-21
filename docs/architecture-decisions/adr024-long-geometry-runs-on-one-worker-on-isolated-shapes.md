@@ -133,3 +133,43 @@ convention, as #3 found it, because nothing checks it.
 - The worker and the busy document are `ui`'s, described in
   ARCHITECTURE.md once B3 lands; this record covers the whole design so
   that the two halves are reviewed against one rule.
+
+## Amendment: File > Import is a job (2026-12-21)
+
+*Amended 2026-12-21 (track `m4-interchange`, I4), for
+[ADR026](adr026-opennurbs-through-an-overlay-port.md)'s "one thread at a
+time":* File > Import of **every** format, STEP, STL and Rhino `.3dm`,
+runs as a job, and leaves the list above of what stays on the UI thread.
+New, Open and Save stay there.
+
+- **Why every format, not `.3dm` alone.** openNURBS keeps statics of its
+  own, and is called only inside a job so that they never see two
+  threads; one job at a time is then the whole of that rule. The other
+  formats are slow too: an STL file at its cap of 50,000 triangles takes
+  about 18 s to import in a debug build (ADR016's amendment measured
+  18.6 s for a sphere of 50,624, the cost linear in the count), and every
+  face of every format is meshed for display
+  besides. None of the three should freeze the window, and one path for
+  the three is one path to test.
+- **What the job is given.** No shape: an import reads none from the
+  document. The layer table is copied on the UI thread, a value of
+  `core` that shares nothing, so that the job can match the file's layers
+  to the document's, refuse a locked one, and know the ids the layers it
+  adds will get (`LayerTable::next_id`). The document is busy while the
+  job runs, so the table it lands on is the one it was copied from.
+- **What runs on the worker.** Reading the file, converting it, checking
+  each shape, and meshing it for display (`Edit::add_object`): every
+  shape there is one the job made, so it owns it, as the rule above
+  asks. The landing pushes the one edit, and says what was left out.
+- **Refused at once, on the UI thread:** a kind of file Import does not
+  read, an STL file whose layer, the current one, is locked, and any
+  import while another job runs. A file that cannot be read, or a STEP
+  or Rhino file naming a locked layer, is refused when the job lands,
+  in the status bar, as before. A cancel lands nothing.
+- **Consequence.** The kernel's STEP reader takes no interrupt: a STEP
+  import sees a cancel only before it reads and between the objects it
+  meshes, so a cancel during the read waits for it to end. The landing is
+  dropped all the same, so nothing is added. Export Selected and Export
+  All stay on the UI thread, now refused while a job runs, as Import is:
+  what they would write is the document without the edit about to land.
+  `.3dm` export joins the job list when it is written (I5).

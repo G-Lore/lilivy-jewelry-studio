@@ -28,6 +28,8 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/interrupt.hpp"
+#include "lilivy/geometry/mesh_import.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/print.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -57,7 +59,12 @@ std::expected<FileKind, QString> kind_of(const QString& path) {
         tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
 }
 
+QString cancelled() { return tr("Cancelled"); }
+
 QString reason(const geometry::GeometryError& error) {
+    if (error.kind == geometry::GeometryErrorKind::Cancelled) {
+        return cancelled();  // As the job runner says it.
+    }
     return QString::fromStdString(error.message);
 }
 
@@ -72,12 +79,29 @@ std::optional<QString> locked(const core::LayerTable& layers, core::LayerId id) 
         .arg(QString::fromStdString(layer->get().name));
 }
 
-/// The edit that adds `objects` to `document`, each on the layer its file
-/// names: an existing layer of that exact name, or one added first, in the
-/// group, in the colour of its first object.
-std::expected<geometry::Edit, QString> add_all(const geometry::Document& document,
-                                               std::vector<geometry::ImportedObject> objects) {
-    const core::LayerTable& layers = document.layers();
+/// The kind of file `path` names, if File > Import reads it into a document
+/// whose layers are `layers`; else why not: the name's extension, or, for
+/// an STL file, the current layer, which it would go on, locked.
+std::expected<FileKind, QString> importable(const core::LayerTable& layers, const QString& path) {
+    const auto kind = kind_of(path);
+    if (!kind) {
+        return std::unexpected{kind.error()};
+    }
+    if (*kind == FileKind::Stl) {
+        if (auto refusal = locked(layers, layers.current())) {
+            return std::unexpected{*std::move(refusal)};
+        }
+    }
+    return *kind;
+}
+
+/// The edit that adds `objects` to a document whose layers are `layers`,
+/// each on the layer its file names: an existing layer of that exact name,
+/// or one added first, in the group, in the colour of its first object.
+/// Polls `interrupt` between the objects, each meshed for display.
+std::expected<geometry::Edit, QString> add_all(const core::LayerTable& layers,
+                                               std::vector<geometry::ImportedObject> objects,
+                                               const geometry::Interrupt& interrupt) {
     // The ids the layers the group adds will get: handed out in order, the
     // first being the table's next (`LayerTable::next_id`).
     std::uint32_t next = layers.next_id().value();
@@ -105,6 +129,9 @@ std::expected<geometry::Edit, QString> add_all(const geometry::Document& documen
         placed.push_back(id);
     }
     for (std::size_t index = 0; index < objects.size(); ++index) {
+        if (interrupt.stopped()) {
+            return std::unexpected{cancelled()};
+        }
         geometry::ImportedObject& object = objects[index];
         auto addition = geometry::Edit::add_object(std::move(object.name), placed[index],
                                                    object.shape, kDisplayDeflection);
@@ -116,40 +143,77 @@ std::expected<geometry::Edit, QString> add_all(const geometry::Document& documen
     return geometry::Edit::group(std::move(parts));
 }
 
-}  // namespace
-
-std::expected<Import, QString> import_file(const geometry::Document& document,
-                                           const QString& path) {
-    const auto kind = kind_of(path);
-    if (!kind) {
-        return std::unexpected{kind.error()};
+/// What the user is told was done to an STL file's mesh to make it a shape.
+QStringList mesh_notes(const geometry::MeshImportReport& report) {
+    QStringList notes;
+    if (report.dropped == 1) {
+        notes.append(tr("1 triangle with no area, or met twice, left out"));
+    } else if (report.dropped > 1) {
+        notes.append(tr("%1 triangles with no area, or met twice, left out").arg(report.dropped));
     }
-    if (*kind == FileKind::Stl) {
-        if (auto refusal = locked(document.layers(), document.layers().current())) {
-            return std::unexpected{*std::move(refusal)};
-        }
-        const auto shape = geometry::import_stl(to_path(path));
-        if (!shape) {
-            return std::unexpected{reason(shape.error())};
-        }
-        auto addition =
-            geometry::Edit::add_object(QFileInfo(path).completeBaseName().toStdString(),
-                                       document.layers().current(), *shape, kDisplayDeflection);
-        if (!addition) {
-            return std::unexpected{reason(addition.error())};
-        }
-        return Import{.edit = *std::move(addition), .objects = 1};
+    if (report.united == 1) {
+        notes.append(tr("1 body united with one it overlaps"));
+    } else if (report.united > 1) {
+        notes.append(tr("%1 bodies united with ones they overlap").arg(report.united));
+    }
+    if (report.sewn) {
+        notes.append(tr("sewn, as %1 edges were open once welded").arg(report.boundary_edges));
+    }
+    return notes;
+}
+
+std::expected<Import, QString> import_stl_file(const core::LayerTable& layers, const QString& path,
+                                               const geometry::Interrupt& interrupt) {
+    auto mesh = geometry::import_stl(to_path(path), interrupt);
+    if (!mesh) {
+        return std::unexpected{reason(mesh.error())};
+    }
+    auto addition = geometry::Edit::add_object(QFileInfo(path).completeBaseName().toStdString(),
+                                               layers.current(), mesh->shape, kDisplayDeflection);
+    if (!addition) {
+        return std::unexpected{reason(addition.error())};
+    }
+    return Import{.edit = *std::move(addition), .objects = 1, .notes = mesh_notes(mesh->report)};
+}
+
+std::expected<Import, QString> import_step_file(const core::LayerTable& layers, const QString& path,
+                                                const geometry::Interrupt& interrupt) {
+    // The kernel's STEP reader takes no interrupt: polled around it.
+    if (interrupt.stopped()) {
+        return std::unexpected{cancelled()};
     }
     auto objects = geometry::import_step(to_path(path));
     if (!objects) {
         return std::unexpected{reason(objects.error())};
     }
     const std::size_t count = objects->size();
-    auto edit = add_all(document, *std::move(objects));
+    auto edit = add_all(layers, *std::move(objects), interrupt);
     if (!edit) {
         return std::unexpected{edit.error()};
     }
-    return Import{.edit = *std::move(edit), .objects = count};
+    return Import{.edit = *std::move(edit), .objects = count, .notes = {}};
+}
+
+}  // namespace
+
+std::optional<QString> unimportable(const core::LayerTable& layers, const QString& path) {
+    auto kind = importable(layers, path);
+    if (!kind) {
+        return std::move(kind).error();
+    }
+    return std::nullopt;
+}
+
+std::expected<Import, QString> import_file(const core::LayerTable& layers, const QString& path,
+                                           const geometry::Interrupt& interrupt) {
+    const auto kind = importable(layers, path);
+    if (!kind) {
+        return std::unexpected{kind.error()};
+    }
+    if (*kind == FileKind::Stl) {
+        return import_stl_file(layers, path, interrupt);
+    }
+    return import_step_file(layers, path, interrupt);
 }
 
 std::expected<void, QString> export_file(const geometry::Document& document,
@@ -305,6 +369,19 @@ QString print_summary(const PrintExport& print) {
             tr("%1 objects that are not solids left out").arg(count(print.others_left_out)));
     }
     return lines.join(u'\n');
+}
+
+QString import_summary(std::size_t objects, const QStringList& notes, const QString& file) {
+    QString done = objects == 1 ? tr("Imported 1 object from %1").arg(file)
+                                : tr("Imported %1 objects from %2").arg(objects).arg(file);
+    if (notes.isEmpty()) {
+        return done;
+    }
+    QStringList quoted = notes.first(std::min(notes.size(), kQuotedNotes));
+    if (notes.size() > kQuotedNotes) {
+        quoted.append(tr("and %1 more in the Command log").arg(notes.size() - kQuotedNotes));
+    }
+    return done + tr(" (%1)").arg(quoted.join(QStringLiteral("; ")));
 }
 
 }  // namespace lilivy::ui

@@ -49,7 +49,8 @@ class Gumball;
 /// (`open`, Ctrl+O), Save (`save`, Ctrl+S) and Save As… (`save_as`,
 /// Shift+Ctrl+S), which keep the design in a `.lilivy` file
 /// (`geometry::save_document`, `load_document`); then Import (`import`),
-/// which reads a STEP or STL file into the document, and Export Selected and
+/// which reads a STEP or STL file into the document as a job on the
+/// document's worker, and Export Selected and
 /// Export All (`export_selected`, `export_all`), which write objects to one;
 /// and Export for Printing… (`export_for_printing`), which asks for the
 /// print deflection and a shrinkage allowance (`print_options`, a dialog)
@@ -67,8 +68,9 @@ class Gumball;
 /// (`unsaved_changes`, a `QMessageBox`), ending any gumball drag first: Save
 /// (through Save As for a design never saved), Discard, or Cancel, which
 /// keeps everything as it was. While a job runs (`DocumentController::busy`),
-/// New, Open and Import refuse before any dialog, and closing the window
-/// cancels the job and closes, asking as ever, once it has ended.
+/// New, Open, Import, Export Selected and Export All refuse before any
+/// dialog, and closing the window cancels the job and closes, asking as
+/// ever, once it has ended.
 /// The Edit menu (object name `edit`) holds Undo and Redo (`undo`, `redo`):
 /// Ctrl+Z, and both Ctrl+Y and Ctrl+Shift+Z, beside the platform's own keys.
 /// It also holds Select All (`select_all`, the platform's key, Ctrl+A) and
@@ -129,16 +131,31 @@ public:
     /// The viewport grid in the central area.
     [[nodiscard]] ViewportGrid& viewports() const noexcept { return *grid_; }
 
-    /// Adds the objects of the STEP or STL file at `path` to the document,
-    /// as one undo step (`ui::import_file`), and says what happened in the
-    /// status bar. What File > Import does once its dialog has a file;
-    /// returns whether anything was added.
+    /// Starts adding the objects of the STEP or STL file at `path` to
+    /// the document, as a job on the document's worker (ADR024): the layer
+    /// table is copied here, and the file read, its objects made and meshed
+    /// for display, by `ui::import_file` on the worker. When the job lands,
+    /// it pushes them as one undo step and the status bar says how many,
+    /// with what was left out or done to them ("Imported 1 object from
+    /// ring.stl (1 body united with one it overlaps)"); or the
+    /// status bar says why not, and nothing was added. A cancel
+    /// (`GeometryJobs::cancel`, Esc) adds nothing, however late, and the
+    /// runner says so. What File > Import does once its dialog has a file.
+    /// Returns whether the job started: refused at once, with the reason in
+    /// the status bar, while another job runs or for what
+    /// `ui::unimportable` refuses. A command that waits is ended before the
+    /// job starts, as Esc ends it (`CommandPanel::escape`: a wait for gems
+    /// on surfaces finishes, keeping what it placed), since it could make no
+    /// edit while the job runs. Every note also goes to the Command log, one
+    /// line each: the status bar quotes only the first few
+    /// (`ui::import_summary`).
     bool import_from(const QString& path);
 
     /// Writes the selected objects, or all the document's objects, to the
     /// STEP or STL file at `path` (`ui::export_file`), and says what happened
     /// in the status bar. What File > Export Selected and File > Export All
     /// do once their dialog has a file; returns whether it was written.
+    /// Refused, with the reason in the status bar, while a job runs.
     bool export_to(const QString& path, bool selected_only);
 
     /// What Export for Printing hands what it wrote to, when its job lands.

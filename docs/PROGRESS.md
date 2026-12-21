@@ -4,7 +4,7 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-20** — M3, the jewelry tools, has landed after M2,
+> Snapshot: **2026-12-21** — M3, the jewelry tools, has landed after M2,
 > the modeling core: designs in files, metals, the gem library set on
 > surfaces, cutters, ring shanks, STL ready for printing, and settings
 > (heads and prongs, gems along a curve, halos, pavé) made on one worker
@@ -34,7 +34,8 @@
 > or clicked, snapped to the geometry (End, Mid, Centre, Near, Point, Quad)
 > or on the view's construction plane. The selection moves, turns and
 > scales by command or on a gumball drawn in every view. The File menu
-> imports and exports STEP, with names, layers and colours, and STL; the
+> imports STEP, with names, layers and colours, and STL, as a job on the
+> worker, and exports them; the
 > menu also keeps a design in a native `.lilivy` file (ADR021, M3's
 > first steps): New, Open, Save and Save As, with a title that marks
 > unsaved changes and a question before losing them. The application
@@ -111,7 +112,7 @@ and stable in real use).
 |---|---|---|---|---|
 | core | In build | 71% | 335 | Ring sizes in four scales, shank profiles, the mesh (welded, its closure counted, for printing) and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; prong heads' numbers and placements, stones spaced in a row along a line, and a halo's stones, shared prongs and rail round any cut, and a pavé's stones and beads laid out in its region's plane, done |
 | geometry | In build | 65% | 339 | OpenCASCADE through vcpkg, and openNURBS through an overlay port (ADR026); a box, the curved solids and six curves, checked against the modeling tolerance, a curve sampled evenly by length, and a flat closed curve read as an outline in its plane; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids, stoppable through an interrupt that also reports progress, as is the print export; a deep copy sharing nothing, what a worker thread is handed (ADR024); fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); a cutter for every cut, turned or of flat faces, a plain solid with no link to its gem; a prong head for every cut, its prongs and gallery rail fused into one plain solid (ADR025), and a halo's frame, its shared prongs and rail, likewise, and a pavé's bead; a ring's rail and shank, turned, or swept round the rail to a taper; the exact point and normal of a shape near a click; STEP and STL import and export, Rhino `.3dm` import (blocks flattened under caps, read as untrusted: ADR026), an imported mesh built without sewing, its closed shells checked and united with Manifold (ADR027), and STL for printing (solids only, closed, manifold and apart, pairs apart told by their distance, with a shrinkage allowance); the native `.lilivy` document file, read as untrusted (ADR021) |
-| ui | In build | 85% | 194 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer, and `cut gems`, the seats of the selected gems cut in the metal picked first in one step, and `gems along`, a row of gems along a curve on an object; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; the `head` command on a Settings tab, a prong head for each selected gem on a Settings layer, `halo`, a ring of stones and its frame about one gem, and `pave`, stones, seats and beads over a region of a solid; File > Export for Printing, reporting the metal's weight cast; booleans, cutters, heads, rows of gems, halos, pavés and the print export run on one worker thread, the document busy meanwhile, with progress and Cancel in the status bar; the other modeling tools to come |
+| ui | In build | 85% | 196 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP and STL import and export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer, and `cut gems`, the seats of the selected gems cut in the metal picked first in one step, and `gems along`, a row of gems along a curve on an object; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; the `head` command on a Settings tab, a prong head for each selected gem on a Settings layer, `halo`, a ring of stones and its frame about one gem, and `pave`, stones, seats and beads over a region of a solid; File > Export for Printing, reporting the metal's weight cast; booleans, cutters, heads, rows of gems, halos, pavés, imports and the print export run on one worker thread, the document busy meanwhile, with progress and Cancel in the status bar; the other modeling tools to come |
 | render | — | — | — | Not started (M5) |
 
 ## Capabilities
@@ -353,9 +354,10 @@ and stable in real use).
       or on the view's construction plane; the fillet's edge picking is the
       same waiting state; an Osnap row over the command line turns each
       snap kind on or off, remembered between sessions
-- [x] File menu: Import (STEP or STL), as one undo step that adds the
-      layers a STEP file names and the document lacks, and Export Selected
-      and Export All (STEP, or binary STL at the display deflection);
+- [x] File menu: Import (STEP or STL), as a job that Esc cancels,
+      landing one undo step that adds the layers a STEP file names and the
+      document lacks; Export Selected and Export All (STEP, or binary STL
+      at the display deflection), refused while a job runs;
       Export for Printing, the selection or every solid, gems left out,
       its deflection and shrinkage allowance asked for each export, the
       file written as a job that Esc cancels, its refusal in the status
