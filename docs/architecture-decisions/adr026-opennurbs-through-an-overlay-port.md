@@ -284,3 +284,83 @@ space is 3.4 × 10^-6 mm, on the sphere's seam. The fuzz target runs the
 24 files of the seed corpus once under ASan and UBSan in 1.1 s. The
 whole suite under Valgrind took 38 minutes (2,264 s, four tests at a
 time), with no error or leak.
+
+## Amendment, 2026-12-21: the writer as built
+
+ROADMAP rung M4's writer, `export_3dm` (`rhino.hpp`), is built as the
+Decision planned. It runs in `rhino_writer.cpp`, which builds the model
+and writes the file. The converter, which turns a shape into openNURBS
+geometry, runs in three sources, for the reader's reason:
+`rhino_out_nurbs.cpp` makes the kernel handles a face needs and copies
+B-splines into openNURBS's, `rhino_out_face.cpp` makes a face and its
+loops, and `rhino_out.cpp` the vertices, edges and curves. It writes an archive of version 70, which Rhino 7 and
+later open, or of version 80 when asked (`RhinoExportOptions`); any other
+version is refused. The model's unit is the millimetre and its absolute
+tolerance `kModelingTolerance`.
+
+**The mapping.**
+
+| In the design | Written as |
+|---|---|
+| A shape with faces | one `ON_Brep`, from `BRepBuilderAPI_NurbsConvert` |
+| A shape of edges only | one curve per wire: an `ON_NurbsCurve` for an edge, an `ON_PolyCurve` for several; then one per loose edge |
+| A shape of faces and loose edges | refused: no one Rhino object holds both |
+| The object's name | the object's name, cleaned (below); none if empty |
+| Its layer path | one Rhino layer per level, each under the one above |
+| Its colour | the layer's, where it is the layer's colour; its own otherwise |
+
+A brep is built on the shape converted to NURBS. Each vertex and each
+edge is added once, with the kernel's tolerance. An edge's curve is its
+curve in space, made a non-periodic B-spline, placed, and moved at its
+ends onto its vertices. Each face's surface is a non-periodic B-spline,
+placed, with the face's orientation kept as `m_bRev`; the outer wire
+comes first. Each edge of a wire becomes a trim on the edge's parameter
+curve, turned as the edge runs in the wire, and a degenerated edge
+becomes a singular trim, which must lie along a side of the surface. A
+seam's two parameter curves become two trims of one edge.
+
+openNURBS holds a loop to stricter terms than the kernel does. Its trims
+must meet end to start within about 10^-10 in the surface's parameters,
+while the kernel lets two parameter curves stop anywhere within their
+vertex's tolerance. So the writer first checks that each trim ends at
+the vertex the next one starts at, refusing the shape where it does not,
+and then moves each pair of ends to their midpoint. This must happen
+before the trims are made: `NewTrim` sets each trim's box from its curve
+as it stands, and a curve moved afterwards leaves its start outside its
+box, which `IsValid` refuses. A test of a plate whose first edge sits
+10^-7 mm off its vertices, within their 10^-3 mm tolerance, keeps this.
+
+Every brep is then checked with `ON_Brep::IsValid`. A shape openNURBS
+refuses refuses the export: the object is named, with the first lines of
+openNURBS's account, and no file is written. One such shape is a seam in
+an inner loop, which the kernel takes and openNURBS allows only in an
+outer one: a plate with a slit, an inner wire of one edge and its
+reverse.
+
+**Names.** openNURBS refuses a component name that starts with a bracket,
+a space or a control character, and trims spaces. An object's name is
+cleaned as for a `.lilivy` file, and it and each level of a layer path
+are trimmed; one that starts with a bracket gains a `^`, the repair
+openNURBS's own `ON_3dmObjectAttributes::SetName` makes. An empty level
+is dropped, and a path with no level left is "Default". A layer is added
+once per level, under its parent, with the colour of the first object
+written on or below it. Rhino's layer names
+ignore case among siblings, and `AddModelComponent` renames a sibling
+that differs only in case: a layer "gold" beside "Gold" comes back as
+"gold 02".
+
+**Writing.** The model is written to memory (`ON_Write3dmBufferArchive`),
+then to the target's name with `.tmp` added, closed and checked, and
+renamed over the target, as the `.lilivy` and print writers do; a failure
+on the way, a refusal or a cancel leaves the file that was there whole.
+The cancel is polled between objects. The ui runs the export as a job on
+isolated copies of the shapes (ADR024), into a staging folder beside the
+target that the landing moves into place.
+
+**Measured** (debug build, WSL2, 2026-12-21). Each of a box, a sphere, a
+capped cylinder, a cube less a cylinder, a box filleted on all twelve
+edges and a round brilliant of 6.5 mm is written, read back by
+`import_3dm`, and found `IsValid` and solid. Its volume comes back within
+2.2 × 10^-7 of the original, relatively, on the sphere, and within 4 ×
+10^-16 on the planar ones; the tests allow 10^-6 and 10^-4. A line, a
+circle and a closed polyline come back as wires of equal length.
