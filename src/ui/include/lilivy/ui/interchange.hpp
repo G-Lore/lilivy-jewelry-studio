@@ -14,6 +14,7 @@
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/print.hpp"
@@ -79,6 +80,13 @@ struct Import {
 [[nodiscard]] std::expected<void, QString> export_file(const geometry::Document& document,
                                                        std::span<const geometry::ObjectId> ids,
                                                        const QString& path);
+
+/// What an export of the objects `ids` writes for each, in their order:
+/// its name, its layer's name and its layer's colour, which every object
+/// is drawn in (ADR016), and its shape, the document's own. Returns why
+/// not, in words for the user, if `ids` is empty or one names no object.
+[[nodiscard]] std::expected<std::vector<geometry::ExportObject>, QString> export_objects(
+    const geometry::Document& document, std::span<const geometry::ObjectId> ids);
 
 /// What File > Export for Printing wrote: the file's report, what its metal
 /// objects weigh cast, and how many gems it left out.

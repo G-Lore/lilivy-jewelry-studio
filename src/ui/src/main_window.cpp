@@ -135,14 +135,26 @@ QList<QKeySequence> redo_keys() {
     return keys;
 }
 
-/// Why a print job's file did not reach `path`, if it did not: the job's
-/// own refusal, or the move of the file it wrote at `staged` over `path`
-/// failing. What Export for Printing's landing runs, on the UI thread.
-std::optional<QString> place_print(
-    const std::expected<PrintExport, geometry::GeometryError>& printed, const QString& staged,
-    const QString& path) {
-    if (!printed) {
-        return QString::fromStdString(printed.error().message);
+/// A new folder beside `path`, removed with everything in it when the last
+/// owner drops it, for a job to write the file in before its landing moves
+/// it over `path`; null if none can be made. Its name is short and of one
+/// length, so that the file's path grows by 15 characters only, whatever
+/// the file is called.
+std::unique_ptr<QTemporaryDir> staging_beside(const QString& path) {
+    auto staging =
+        std::make_unique<QTemporaryDir>(QFileInfo(path).absolutePath() + u"/.lilivy-XXXXXX"_s);
+    return staging->isValid() ? std::move(staging) : nullptr;
+}
+
+/// Why a job's file did not reach `path`, if it did not: the job's own
+/// refusal, or the move of the file it wrote at `staged` over `path`
+/// failing. What the landing of a job that writes a file runs, on the UI
+/// thread.
+template <typename Written>
+std::optional<QString> place_file(const std::expected<Written, geometry::GeometryError>& written,
+                                  const QString& staged, const QString& path) {
+    if (!written) {
+        return QString::fromStdString(written.error().message);
     }
     std::error_code error;
     std::filesystem::rename(to_path(staged), to_path(path), error);
@@ -735,12 +747,9 @@ bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& opt
     // The job writes the file under its own name in a folder of its own
     // beside it, and only the landing moves it over `path`: a cancel, which
     // drops the landing however late it comes, then leaves the file that
-    // was there, and the folder goes with whatever holds it last. Its name
-    // is short and of one length, so that the file's path grows by 15
-    // characters only, whatever the file is called.
-    auto staging =
-        std::make_unique<QTemporaryDir>(QFileInfo(path).absolutePath() + u"/.lilivy-XXXXXX"_s);
-    if (!staging->isValid()) {
+    // was there, and the folder goes with whatever holds it last.
+    auto staging = staging_beside(path);
+    if (staging == nullptr) {
         report(tr("%1: the file cannot be written").arg(file));
         return false;
     }
@@ -762,7 +771,7 @@ bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& opt
             }
             return Landing{[window, file, path, staged, staging = std::move(staging),
                             printed = std::move(printed), landed = std::move(landed)]() mutable {
-                const std::optional<QString> failure = place_print(printed, staged, path);
+                const std::optional<QString> failure = place_file(printed, staged, path);
                 staging.reset();
                 if (!window) {
                     return;
