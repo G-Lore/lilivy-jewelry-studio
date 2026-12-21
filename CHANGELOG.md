@@ -366,3 +366,10 @@ Headings within a section, in this order, omitting any that are empty:
   Meanwhile **File > Export Selected** and **Export All** are refused, as
   New, Open and Import already were while something runs, and so is a
   second import until the first ends.
+
+### Fixed
+
+- **An import can no longer give a design more than it can save.** An
+  import that would give the design more than 1,000 layers or 100,000
+  objects, more than a design file holds, is refused, and the status bar
+  says why; before, it was added, and every Save after it was refused.

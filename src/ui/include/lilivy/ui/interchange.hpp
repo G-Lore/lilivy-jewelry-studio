@@ -32,6 +32,13 @@ struct Import {
     QStringList notes;
 };
 
+/// Why a design of `objects` objects on `layers` layers could not be saved,
+/// in words for the user, if it could not: it would hold more than a
+/// `.lilivy` file does (`geometry::kNativeObjectCap`, `kNativeLayerCap`).
+/// An import that would leave the document so is refused, rather than
+/// leave every later Save refused.
+[[nodiscard]] std::optional<QString> unsaveable(std::size_t objects, std::size_t layers);
+
 /// Why File > Import refuses `path` before anything is read, in words for
 /// the user, if it does: its name's extension is not one `import_file`
 /// reads, or it is an STL file and the current layer of `layers`, which it
@@ -56,7 +63,8 @@ struct Import {
 /// layer's colour (ADR016). An STL file is one object, named for the file,
 /// on the current layer. Returns why not, in words for the user, if the
 /// file cannot be read or meshed, if a layer it would add objects to is
-/// locked, or if `interrupt` stopped ("Cancelled").
+/// locked, if the layers it would add would leave the document more than
+/// `unsaveable` allows, or if `interrupt` stopped ("Cancelled").
 [[nodiscard]] std::expected<Import, QString> import_file(const core::LayerTable& layers,
                                                          const QString& path,
                                                          const geometry::Interrupt& interrupt);

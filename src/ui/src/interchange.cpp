@@ -31,6 +31,7 @@
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/mesh_import.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/native.hpp"
 #include "lilivy/geometry/print.hpp"
 #include "lilivy/geometry/rhino.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -132,6 +133,9 @@ std::expected<geometry::Edit, QString> add_all(const core::LayerTable& layers,
         parts.push_back(geometry::Edit::add_layer(object.layer, object.colour));
         placed.push_back(id);
     }
+    if (auto refusal = unsaveable(0, layers.layers().size() + added.size())) {
+        return std::unexpected{*std::move(refusal)};
+    }
     for (std::size_t index = 0; index < objects.size(); ++index) {
         if (interrupt.stopped()) {
             return std::unexpected{cancelled()};
@@ -218,6 +222,20 @@ std::expected<Import, QString> import_rhino_file(const core::LayerTable& layers,
 }
 
 }  // namespace
+
+std::optional<QString> unsaveable(std::size_t objects, std::size_t layers) {
+    if (layers > geometry::kNativeLayerCap) {
+        return tr("The design would hold %1 layers, more than the %2 a design file can save")
+            .arg(layers)
+            .arg(geometry::kNativeLayerCap);
+    }
+    if (objects > geometry::kNativeObjectCap) {
+        return tr("The design would hold %1 objects, more than the %2 a design file can save")
+            .arg(objects)
+            .arg(geometry::kNativeObjectCap);
+    }
+    return std::nullopt;
+}
 
 std::optional<QString> unimportable(const core::LayerTable& layers, const QString& path) {
     auto kind = importable(layers, path);
