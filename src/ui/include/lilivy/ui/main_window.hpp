@@ -49,7 +49,7 @@ class Gumball;
 /// (`open`, Ctrl+O), Save (`save`, Ctrl+S) and Save As… (`save_as`,
 /// Shift+Ctrl+S), which keep the design in a `.lilivy` file
 /// (`geometry::save_document`, `load_document`); then Import (`import`),
-/// which reads a STEP or STL file into the document as a job on the
+/// which reads a STEP, STL or Rhino file into the document as a job on the
 /// document's worker, and Export Selected and
 /// Export All (`export_selected`, `export_all`), which write objects to one;
 /// and Export for Printing… (`export_for_printing`), which asks for the
@@ -131,13 +131,13 @@ public:
     /// The viewport grid in the central area.
     [[nodiscard]] ViewportGrid& viewports() const noexcept { return *grid_; }
 
-    /// Starts adding the objects of the STEP or STL file at `path` to
+    /// Starts adding the objects of the STEP, STL or Rhino file at `path` to
     /// the document, as a job on the document's worker (ADR024): the layer
     /// table is copied here, and the file read, its objects made and meshed
     /// for display, by `ui::import_file` on the worker. When the job lands,
     /// it pushes them as one undo step and the status bar says how many,
     /// with what was left out or done to them ("Imported 1 object from
-    /// ring.stl (1 body united with one it overlaps)"); or the
+    /// ring.3dm (left out: 12 annotations, which are never imported)"); or the
     /// status bar says why not, and nothing was added. A cancel
     /// (`GeometryJobs::cancel`, Esc) adds nothing, however late, and the
     /// runner says so. What File > Import does once its dialog has a file.

@@ -23,8 +23,9 @@ namespace lilivy::ui {
 
 /// What reading a file gives the document: the edit that adds its objects,
 /// how many it adds, and what the user should be told besides, one phrase
-/// each: what was done to an STL file's mesh ("3 triangles with no area,
-/// or met twice, left out").
+/// each: what was left out of a Rhino file ("left out: 12 annotations,
+/// which are never imported"), and what was done to an STL file's mesh
+/// ("3 triangles with no area, or met twice, left out").
 struct Import {
     geometry::Edit edit;
     std::size_t objects = 0;
@@ -39,21 +40,23 @@ struct Import {
 [[nodiscard]] std::optional<QString> unimportable(const core::LayerTable& layers,
                                                   const QString& path);
 
-/// Reads the STEP or STL file at `path`, by its name's extension (`.step`,
-/// `.stp` or `.stl`, in any case), and makes the edit that adds what it
-/// holds to a document whose layers are `layers`: one undo step, meshed
-/// for display to within `kDisplayDeflection`, applied only when pushed.
-/// What File > Import runs as a job (ADR024): `layers` is a copy made on
-/// the UI thread, every shape is made here, and `interrupt` is polled by
-/// the STL reader and between the steps.
+/// Reads the STEP, STL or Rhino file at `path`, by its name's extension
+/// (`.step`, `.stp`, `.stl` or `.3dm`, in any case), and makes the edit that
+/// adds what it holds to a document whose layers are `layers`: one undo
+/// step, meshed for display to within `kDisplayDeflection`, applied only
+/// when pushed. What File > Import runs as a job (ADR024): `layers` is a
+/// copy made on the UI thread, every shape is made here, and `interrupt`
+/// is polled by the readers that take one (STL and Rhino) and between the
+/// steps.
 ///
-/// A STEP file's objects keep their names and go on the layers the file
-/// names, matched to the document's by exact name; a layer the document
-/// lacks is added, in the colour of the first object on it, since objects
-/// are drawn in their layer's colour (ADR016). An STL file is one object,
-/// named for the file, on the current layer. Returns why not, in words for
-/// the user, if the file cannot be read or meshed, if a layer it would add
-/// objects to is locked, or if `interrupt` stopped ("Cancelled").
+/// A STEP or Rhino file's objects keep their names and go on the layers the
+/// file names (a Rhino layer by its full path, "Metal::Shank"), matched to
+/// the document's by exact name; a layer the document lacks is added, in
+/// the colour of the first object on it, since objects are drawn in their
+/// layer's colour (ADR016). An STL file is one object, named for the file,
+/// on the current layer. Returns why not, in words for the user, if the
+/// file cannot be read or meshed, if a layer it would add objects to is
+/// locked, or if `interrupt` stopped ("Cancelled").
 [[nodiscard]] std::expected<Import, QString> import_file(const core::LayerTable& layers,
                                                          const QString& path,
                                                          const geometry::Interrupt& interrupt);
@@ -62,8 +65,9 @@ struct Import {
 /// extension. STEP keeps each object's name,
 /// layer and its layer's colour; STL is binary, meshed to within
 /// `kDisplayDeflection`, and leaves out objects with no face, such as
-/// curves. Returns why not, in words for the user, if `ids` is empty, if one
-/// names no object, or if the file cannot be written.
+/// curves. Returns why not, in words for the user, if the name's extension
+/// is another (a `.3dm` file is read, not yet written), if `ids` is empty,
+/// if one names no object, or if the file cannot be written.
 [[nodiscard]] std::expected<void, QString> export_file(const geometry::Document& document,
                                                        std::span<const geometry::ObjectId> ids,
                                                        const QString& path);

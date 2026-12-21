@@ -780,7 +780,7 @@ void MainWindow::choose_import() {
         return;
     }
     const QString path = QFileDialog::getOpenFileName(
-        this, tr("Import"), {}, tr("STEP or STL (*.step *.stp *.stl);;All files (*)"));
+        this, tr("Import"), {}, tr("STEP, STL or Rhino (*.step *.stp *.stl *.3dm);;All files (*)"));
     if (!path.isEmpty()) {
         import_from(path);
     }

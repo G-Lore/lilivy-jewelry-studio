@@ -550,15 +550,16 @@ An import takes the same path, from a job (ADR024's amendment): the main
 window refuses at once a file of a kind it does not read, or an STL file
 bound for a locked current layer (`ui::unimportable`), copies the layer
 table, and starts the job "Import". On the worker, `ui::import_file`
-reads the file through `geometry::import_step` or `import_stl`, then
-builds one `Edit::group` that adds each layer the file names and the document lacks
+reads the file through `geometry::import_step`, `import_stl` or
+`import_3dm` (openNURBS, called only there), then builds one
+`Edit::group` that adds each layer the file names and the document lacks
 (in the colour of its first object, since objects are drawn in their
 layer's colour), then each object on its layer, meshed for display there;
 the ids the new layers will get are known before the group is applied
 (`LayerTable::next_id`), and the document, busy meanwhile, keeps the
 table the job was given. The landing pushes the group, so one Ctrl+Z
 takes the objects and the layers away, and says in the status bar what
-was done to an STL mesh (`Import::notes`). An
+was left out of a Rhino file or done to an STL mesh (`Import::notes`). An
 export reads the model and writes the file; it changes nothing.
 
 Reading a `.lilivy` file (`geometry::load_document`) takes the edit path
