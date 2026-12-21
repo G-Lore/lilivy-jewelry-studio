@@ -177,3 +177,108 @@ again, since files saved by Rhino 9 may then be what users send.
   `/W4 /WX /permissive-`. They come in as SYSTEM includes, as OCCT's do.
   `tests/geometry/rhino_archive_test.cpp` writes and reads an archive to
   prove it.
+
+## Amendment, 2026-12-20: the reader as built
+
+ROADMAP rung M4's reader, `import_3dm` (`rhino.hpp`), is built as the
+Decision planned. It runs in `rhino_reader.cpp`. The B-rep converter
+runs in three sources of its own: `rhino_nurbs.cpp` makes each face's
+surface, its parameter curves and its vertices, `rhino_brep.cpp` builds
+the face's edges and wires on them, and `rhino_sew.cpp` sews the faces.
+clang's analyzer, inlining kernel code into its caller, reports a release
+in `Standard_Transient` that never happens wherever a kernel handle is
+dropped. It does not follow a call into another source, and no handle
+crosses between these three.
+
+**Reading.** The reader does not call `ONX_Model::Read`. In 8.35 that
+function reads the object table only when the table filter leaves the
+object table *out* (`if (0 == (object_table & table_filter))`). It also
+goes on when `IncrementalReadBegin` fails, so bytes with no start section
+read as an empty model. The reader calls the incremental steps itself,
+with a filter of the settings, layer, block and object tables. It refuses
+the file when any step fails, or when the archive counts a critical error
+or a bad CRC.
+
+**The caps.**
+
+| What | Cap | Name |
+|---|---|---|
+| A `.3dm` file | 512 MiB, refused unread | `kRhinoFileCap` |
+| A STEP file (#44) | 256 MiB, refused unread | `kStepFileCap` |
+| Objects that block instances place, at every depth | 10,000 | `kRhinoInstanceCap` |
+| Their geometry, as openNURBS holds it, once for every placement | 512 MiB | `kRhinoPlacedCap` |
+| How deep blocks nest | 32 | `kRhinoNestingCap` |
+| Objects and layers | as for a `.lilivy` file | `kNativeObjectCap`, `kNativeLayerCap` |
+| The sewing tolerance | the file's absolute tolerance, at least `kModelingTolerance`, at most 0.1 mm | `kSewingCeiling` |
+| A vertex's own tolerance | placed with the brep, at least the sewing tolerance, at most 0.1 mm | `kSewingCeiling` |
+
+The instances are counted before anything is converted. Each block's
+count (how many objects it places and how deep it goes) is found once and
+kept, by a walk that keeps its own stack rather than recursing. A block of
+two blocks of two..., however deep, so costs one visit per block, not one
+per placement, and a count past the cap stops growing. A block met again
+while it is being walked is a cycle, and the file is refused. An instance
+of a linked block, or of a block the file does not hold, is left out and
+named. A block linked and embedded is read from the copy the file keeps.
+
+Ten thousand placements are few, but not when each is a large mesh: a
+file of under a megabyte can place a 3,600-quad mesh 10,000 times. So the
+objects instances place are also summed by their size in memory
+(`ON_Object::SizeOf`), each once for every placement, and the file is
+refused past 512 MiB, the most a file the reader takes could hold without
+instances. An instance whose map, times those above it, is not an
+invertible affine one (a coefficient not a number, a perspective, or a
+volume ratio under 10^-12) is left out and named, since the converter
+relies on an affine map for exactness and a solid for its volume. The
+ratio is the instances' own: the file's unit is left out of it, or a file
+in nanometres would lose every instance. A vertex keeps the tolerance
+the file gives it, scaled as its instance scales it and held between the
+sewing tolerance and 0.1 mm.
+
+**The mapping.**
+
+| In the file | Imported as |
+|---|---|
+| `ON_Brep` | its faces, sewn; solids, one per closed shell, where the brep is solid |
+| `ON_Extrusion`, `ON_Surface`, `ON_SubD` | its `BrepForm()`, then as a brep |
+| `ON_Mesh` | `shape_from_mesh` (ADR027), its quads split |
+| `ON_Curve` | its NURBS form, a wire of one edge |
+| `ON_InstanceRef` | what its block holds, placed, at every depth |
+| anything else (points, annotations, hatches...) | left out, counted by kind |
+
+A brep is built face by face, on each surface's NURBS form. The
+placement (the instances' transforms, times the unit scale) is applied
+to the control points, which is exact for any affine map. openNURBS
+stores `order + count − 2` knots, and OpenCASCADE wants the first and
+last added back. A plane stays a `Geom_Plane` when the placement keeps
+angles. Each trim becomes the face's parameter curve for an edge of the
+face's own. A seam's two trims become one edge with two parameter curves,
+and a singular trim becomes a degenerated edge. A seam built as two edges
+would still import, because sewing joins them. A test of the face alone,
+before sewing, holds the seam to one edge. The edges' curves in space
+are then built from the parameter curves (`BRepLib::BuildCurve3d`, every
+edge but the degenerated ones, which it refuses). Sewing joins the faces,
+and a mirror placement turns every face over (and a mesh's winding).
+
+Where a face's NURBS form is parameterised otherwise than the face,
+`GetNurbForm` returns 2: a surface of revolution, whose form does not
+follow its angle. There a trim's own curve cannot be used. Instead, 32
+points per span of it (at most 1,024) are mapped through
+`GetNurbFormParameterFromSurfaceParameter`, and a C2 cubic is passed
+through them at the trim's own parameters (`Geom2dAPI_Interpolate`). A
+least-squares fit through the same points (`Geom2dAPI_PointsToBSpline`)
+was tried first. On a cylinder's rim it diverged, to parameters near
+10^14.
+
+**Measured** (debug build, WSL2, 2026-12-20). Every fixture of
+`tests/fuzz/rhino_fixtures.cpp` imports valid by `BRepCheck`, which
+`import_refusal` requires. openNURBS writes each one at test time: a box,
+a box in inches, a sphere, a capped cylinder, a plate with a hole, a
+patch of a cylinder cut by a diagonal trim, a capped extrusion, a mesh, a
+curve, nested and mirrored instances, a layer tree, a spoofed name, and
+files to refuse or to import in part. On the sphere and the cylinder, the
+farthest a converted edge's parameter curve strays from its curve in
+space is 3.4 × 10^-6 mm, on the sphere's seam. The fuzz target runs the
+24 files of the seed corpus once under ASan and UBSan in 1.1 s. The
+whole suite under Valgrind took 38 minutes (2,264 s, four tests at a
+time), with no error or leak.

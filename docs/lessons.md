@@ -6,6 +6,58 @@
 > transfers" companion. One entry per incident: Symptom / Root cause / Fix /
 > Lesson. Newest first.
 
+## 2026-12-21 — A debug-only sanity check can destroy the data it guards
+
+**Symptom.** The Rhino reader's pull request was green on Linux and
+failed six tests on the `msvc` job alone. Every name came back as
+openNURBS's default ("Layer 01", "InstanceDefinition 01") or as none.
+Setting a name and adding the component to a model kept it; the bytes
+openNURBS wrote held no name at all.
+
+**Root cause.** In a Debug build on 64-bit Windows, `ON_wString::IsValid`
+treats a string stored above 8 TiB as corrupt memory and empties it, and
+the archive writer calls it on every string before writing it. That bound
+dates from Windows' old 8 TiB user address space; since Windows 8.1 it is
+128 TiB, and Windows 11 put our heap at about 18 TiB. The check emptied
+every real string, then reported "crash prevented" through `ON_ERROR`,
+which no test checks.
+
+**Fix.** A third patch in the overlay port raises the bound to 128 TiB
+(ADR026). The six tests pass on MSVC Debug again.
+
+**Lesson.** A library's debug-only checks are compiled into fewer builds
+than the rest of it, and can rest on assumptions about the platform that
+have gone stale. When one platform's Debug build loses data that another
+platform keeps, test the library's own write and read before suspecting
+our conversion: write the bytes out and look for the value in them. Here
+two probes found it, where reading our own code would have found nothing.
+
+## 2026-12-20 — A narrowed read can succeed and read nothing
+
+**Symptom.** The first run of the Rhino reader's tests (track
+m4-interchange, I3) failed 18 of 23. Every fixture "holds no object that
+can be imported", and bytes that are no `.3dm` file at all were not
+refused. The openNURBS archive test written a milestone earlier passed,
+on the same library and the same kind of file.
+
+**Root cause.** The reader called `ONX_Model::Read` with a table filter,
+to read only the settings, layer, block and object tables. In openNURBS
+8.35 that function reads the object table only when the filter leaves
+the object table *out*, an inverted test, and it carries on when the
+first step fails, so garbage reads as an empty model. Both calls returned
+success. The archive test had called `Read` with no filter, the one path
+the library's own users take.
+
+**Fix.** The reader runs the incremental steps itself and checks each
+one's result (ADR026's amendment). Every reader test now imports objects,
+and garbage is refused.
+
+**Lesson.** A library's default call is the one its users have tested
+for you. Its narrowing parameters (filters, options, modes) are not. When
+code narrows a call, test the narrowed call on a fixture whose result is
+known, and test from the start that the reader refuses garbage. A reader
+that returns success and nothing looks the same as an empty file.
+
 ## 2026-12-07 — A file reader does more than read the file
 
 **Symptom.** A security review of STEP and STL import (track
