@@ -32,9 +32,13 @@ add_library(lilivy_geometry STATIC
     src/progress.cpp
     src/rhino_brep.cpp
     src/rhino_nurbs.cpp
+    src/rhino_out.cpp
+    src/rhino_out_face.cpp
+    src/rhino_out_nurbs.cpp
     src/rhino_sew.cpp
     src/rhino_reader.cpp
     src/rhino_session.cpp
+    src/rhino_writer.cpp
     src/ring.cpp
     src/setting.cpp
     src/shape.cpp

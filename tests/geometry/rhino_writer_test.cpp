@@ -1,0 +1,485 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepGProp.hxx>
+#include <BRep_Builder.hxx>
+#include <GProp_GProps.hxx>
+#include <Geom2d_Curve.hxx>
+#include <Geom2d_Line.hxx>
+#include <Geom_Curve.hxx>
+#include <Geom_Line.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Wire.hxx>
+#include <gp.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Dir2d.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <ios>
+#include <iterator>
+#include <random>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "lilivy/core/colour.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
+#include "lilivy/core/units.hpp"
+#include "lilivy/geometry/boolean.hpp"
+#include "lilivy/geometry/box.hpp"
+#include "lilivy/geometry/curves.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/fillet.hpp"
+#include "lilivy/geometry/gem.hpp"
+#include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/interrupt.hpp"
+#include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/rhino.hpp"
+#include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tolerance.hpp"
+#include "make_handle.hpp"
+#include "rhino_include.hpp"
+#include "shape_access.hpp"
+
+namespace lilivy::geometry {
+namespace {
+
+using core::Millimetres;
+using core::Point3;
+using core::Rgb;
+using core::Vector3;
+
+// Volumes back from the file, against the shape's own: a shape of planes
+// alone to `kExact` of it, a curved one, its faces' NURBS forms
+// integrated, to `kCurved`.
+constexpr double kExact = 1e-6;
+constexpr double kCurved = 1e-4;
+
+constexpr Rgb kGold{.red = 212, .green = 175, .blue = 55};
+constexpr Rgb kSilver{.red = 192, .green = 192, .blue = 192};
+
+constexpr Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
+constexpr Point3 kOrigin{.x = 0.0, .y = 0.0, .z = 0.0};
+
+Shape made(std::expected<Shape, GeometryError> shape) {
+    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    return shape.has_value() ? std::move(shape).value() : detail::ShapeAccess::wrap(TopoDS_Shape{});
+}
+
+Shape cube() { return made(make_box(Millimetres{10.0}, Millimetres{10.0}, Millimetres{10.0})); }
+
+Shape ball() { return made(make_sphere(kOrigin, Millimetres{5.0})); }
+
+Shape rod() { return made(make_cylinder(kOrigin, kUp, Millimetres{3.0}, Millimetres{8.0})); }
+
+/// A cube with a hole through it.
+Shape pierced() {
+    const std::array tools{made(make_cylinder(Point3{.x = 5.0, .y = 5.0, .z = -1.0}, kUp,
+                                              Millimetres{2.0}, Millimetres{12.0}))};
+    return made(boolean_difference(cube(), tools));
+}
+
+/// A cube with every edge rounded.
+Shape rounded() {
+    std::vector<EdgeId> edges;
+    constexpr std::uint32_t kCubeEdges = 12;
+    for (std::uint32_t edge = 0; edge < kCubeEdges; ++edge) {
+        edges.emplace_back(edge);
+    }
+    return made(fillet(cube(), edges, Millimetres{1.0}));
+}
+
+Shape gem() {
+    const auto size = core::GemSize::diameter(Millimetres{6.5});
+    EXPECT_TRUE(size.has_value());
+    const auto stone = core::Gem::make(core::Cut::RoundBrilliant, size.value(),
+                                       core::GemMaterial::Diamond, core::Frame::world());
+    EXPECT_TRUE(stone.has_value());
+    return made(make_gem(stone.value()));
+}
+
+double volume_of(const Shape& shape) {
+    const auto enclosed = volume(shape);
+    EXPECT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    return enclosed.value_or(0.0);
+}
+
+double length_of(const Shape& shape) {
+    GProp_GProps properties;
+    BRepGProp::LinearProperties(detail::ShapeAccess::occt(shape), properties);
+    return properties.Mass();
+}
+
+ExportObject object(std::string name, std::string layer, Rgb colour, Shape shape) {
+    return ExportObject{
+        .name = std::move(name), .layer = std::move(layer), .colour = colour, .shape = shape};
+}
+
+/// Each test's own directory, removed after it.
+class RhinoExport : public ::testing::Test {
+protected:
+    void SetUp() override {
+        const auto* const test = ::testing::UnitTest::GetInstance()->current_test_info();
+        std::random_device random;
+        directory_ = std::filesystem::temp_directory_path() /
+                     std::format("lilivy-{}-{}", test->name(), random());
+        std::filesystem::create_directories(directory_);
+    }
+
+    void TearDown() override {
+        std::error_code ignored;
+        std::filesystem::remove_all(directory_, ignored);
+    }
+
+    [[nodiscard]] std::filesystem::path file(std::string_view name) const {
+        return directory_ / name;
+    }
+
+    /// The files in the test's directory.
+    [[nodiscard]] std::size_t files() const {
+        return static_cast<std::size_t>(
+            std::distance(std::filesystem::directory_iterator{directory_},
+                          std::filesystem::directory_iterator{}));
+    }
+
+    /// `objects` written to `name` and read back, failing the test if
+    /// either is refused.
+    RhinoImport round_trip(std::span<const ExportObject> objects,
+                           std::string_view name = "design.3dm") {
+        const auto path = file(name);
+        const auto written = export_3dm(path, objects, RhinoExportOptions{}, Interrupt::never());
+        EXPECT_TRUE(written.has_value()) << written.error().message;
+        auto read = import_3dm(path, Interrupt::never());
+        EXPECT_TRUE(read.has_value()) << read.error().message;
+        return read.has_value() ? std::move(read).value() : RhinoImport{};
+    }
+
+    /// That one `shape` comes back a solid of its volume, to `relative`,
+    /// with its name, layer and colour, and nothing left out.
+    void expect_round_trip(const Shape& shape, double relative) {
+        const std::array written{object("Piece", "Metal", kGold, shape)};
+        const RhinoImport read = round_trip(written);
+        ASSERT_EQ(read.objects.size(), 1U);
+        const ImportedObject& back = read.objects.front();
+        EXPECT_TRUE(is_solids(back.shape));
+        const double expected = volume_of(shape);
+        EXPECT_NEAR(volume_of(back.shape), expected, expected * relative);
+        EXPECT_EQ(back.name, "Piece");
+        EXPECT_EQ(back.layer, "Metal");
+        EXPECT_EQ(back.colour, kGold);
+        EXPECT_TRUE(read.report.left_out.empty())
+            << (read.report.left_out.empty() ? "" : read.report.left_out.front());
+        EXPECT_EQ(read.report.unit_scale, 1.0);
+    }
+
+    /// That `written`, exported over a file `name` that was there, is
+    /// refused, naming the file and saying `what`, and that the file is
+    /// left as it was, alone in the directory.
+    void expect_refused_leaving(std::string_view name, std::span<const ExportObject> written,
+                                std::string_view what) {
+        const auto path = file(name);
+        std::ofstream{path} << "kept";
+        const auto refused = export_3dm(path, written, RhinoExportOptions{}, Interrupt::never());
+        ASSERT_FALSE(refused.has_value());
+        EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument)
+            << refused.error().message;
+        EXPECT_NE(refused.error().message.find(name), std::string::npos) << refused.error().message;
+        EXPECT_NE(refused.error().message.find(what), std::string::npos) << refused.error().message;
+        std::ifstream in{path};
+        const std::string kept{std::istreambuf_iterator<char>{in},
+                               std::istreambuf_iterator<char>{}};
+        EXPECT_EQ(kept, "kept");
+        EXPECT_EQ(files(), 1U);
+    }
+
+private:
+    std::filesystem::path directory_;
+};
+
+/// The model in the file at `path`, read whole by openNURBS.
+bool model_of(const std::filesystem::path& path, ONX_Model& model) {
+    std::ifstream in{path, std::ios::binary};
+    const std::vector<char> bytes{std::istreambuf_iterator<char>{in},
+                                  std::istreambuf_iterator<char>{}};
+    ON_Read3dmBufferArchive archive{bytes.size(), bytes.data(), false, 0, 0};
+    return !bytes.empty() && model.Read(archive);
+}
+
+// --- Round trips --------------------------------------------------------------
+
+TEST_F(RhinoExport, RoundTripsABox) { expect_round_trip(cube(), kExact); }
+
+TEST_F(RhinoExport, RoundTripsASphereThroughItsSeamAndPoles) { expect_round_trip(ball(), kCurved); }
+
+TEST_F(RhinoExport, RoundTripsACylinder) { expect_round_trip(rod(), kCurved); }
+
+TEST_F(RhinoExport, RoundTripsABooleanDifference) { expect_round_trip(pierced(), kCurved); }
+
+TEST_F(RhinoExport, RoundTripsAFilletedBox) { expect_round_trip(rounded(), kCurved); }
+
+TEST_F(RhinoExport, RoundTripsAGem) { expect_round_trip(gem(), kExact); }
+
+TEST_F(RhinoExport, WritesBrepsOpenNurbsFindsValidAndSolid) {
+    const std::array written{
+        object("Box", "A", kGold, cube()),        object("Ball", "A", kGold, ball()),
+        object("Rod", "A", kGold, rod()),         object("Pierced", "A", kGold, pierced()),
+        object("Rounded", "A", kGold, rounded()), object("Gem", "A", kGold, gem())};
+    const auto path = file("all.3dm");
+    const auto exported = export_3dm(path, written, RhinoExportOptions{}, Interrupt::never());
+    ASSERT_TRUE(exported.has_value()) << exported.error().message;
+    ONX_Model model;
+    ASSERT_TRUE(model_of(path, model));
+    std::size_t breps = 0;
+    ONX_ModelComponentIterator each{model, ON_ModelComponent::Type::ModelGeometry};
+    for (const ON_ModelComponent* component = each.FirstComponent(); component != nullptr;
+         component = each.NextComponent()) {
+        const auto* const geometry = ON_ModelGeometryComponent::Cast(component);
+        ASSERT_NE(geometry, nullptr);
+        const ON_Brep* const brep = ON_Brep::Cast(geometry->Geometry(nullptr));
+        ASSERT_NE(brep, nullptr);
+        ON_wString log_text;
+        ON_TextLog log{log_text};
+        EXPECT_TRUE(brep->IsValid(&log)) << ON_String{log_text}.Array();
+        EXPECT_TRUE(brep->IsSolid());
+        ++breps;
+    }
+    EXPECT_EQ(breps, written.size());
+}
+
+TEST_F(RhinoExport, JoinsTrimsTheKernelHoldsMeetingOnlyWithinItsTolerance) {
+    // A square plate whose first edge runs 1e-7 off its corners, in space
+    // and on the face: within the kernel's tolerance, but past the 1e-10
+    // openNURBS asks for between one trim's end and the next one's start.
+    BRepBuilderAPI_MakePolygon square{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{10.0, 0.0, 0.0},
+                                      gp_Pnt{10.0, 10.0, 0.0}, gp_Pnt{0.0, 10.0, 0.0}, true};
+    BRepBuilderAPI_MakeFace plate{gp_Pln{gp::XOY()}, square.Wire(), true};
+    ASSERT_TRUE(plate.IsDone());
+    const TopoDS_Face face = plate.Face();
+    constexpr double kOff = 1e-7;
+    const TopoDS_Edge first = TopoDS::Edge(TopExp_Explorer{face, TopAbs_EDGE}.Current());
+    const double tolerance = kModelingTolerance.value();
+    const BRep_Builder builder;
+    builder.UpdateEdge(first,
+                       detail::make_handle_as<Geom_Curve, Geom_Line>(gp_Pnt{0.0, kOff, 0.0},
+                                                                     gp_Dir{1.0, 0.0, 0.0}),
+                       tolerance);
+    builder.UpdateEdge(
+        first,
+        detail::make_handle_as<Geom2d_Curve, Geom2d_Line>(gp_Pnt2d{0.0, kOff}, gp_Dir2d{1.0, 0.0}),
+        face, tolerance);
+    for (TopExp_Explorer corner{first, TopAbs_VERTEX}; corner.More(); corner.Next()) {
+        builder.UpdateVertex(TopoDS::Vertex(corner.Current()), tolerance);
+    }
+    const std::array written{object("Plate", "Metal", kGold, detail::ShapeAccess::wrap(face))};
+    const RhinoImport read = round_trip(written);
+    ASSERT_EQ(read.objects.size(), 1U);
+    EXPECT_EQ(read.objects.front().name, "Plate");
+}
+
+TEST_F(RhinoExport, WritesCurvesThatComeBackAsWiresOfEqualLength) {
+    const std::array corners{Point3{.x = 0.0, .y = 0.0, .z = 0.0},
+                             Point3{.x = 10.0, .y = 0.0, .z = 0.0},
+                             Point3{.x = 10.0, .y = 5.0, .z = 2.0}};
+    const std::array written{
+        object("Line", "Curves", kGold, made(make_line(corners[0], corners[1]))),
+        object("Circle", "Curves", kGold, made(make_circle(kOrigin, kUp, Millimetres{4.0}))),
+        object("Polyline", "Curves", kGold, made(make_polyline(corners, true)))};
+    const RhinoImport read = round_trip(written);
+    ASSERT_EQ(read.objects.size(), written.size());
+    for (std::size_t index = 0; index < written.size(); ++index) {
+        const Shape& back = read.objects[index].shape;
+        EXPECT_EQ(read.objects[index].name, written[index].name);
+        EXPECT_TRUE((TopExp_Explorer{detail::ShapeAccess::occt(back), TopAbs_WIRE}.More()));
+        const double expected = length_of(written[index].shape);
+        EXPECT_NEAR(length_of(back), expected, expected * kExact) << written[index].name;
+    }
+    EXPECT_EQ(read.report.curves, written.size());
+}
+
+// --- The file -----------------------------------------------------------------
+
+TEST_F(RhinoExport, WritesARhino7ArchiveInMillimetres) {
+    const std::array written{object("Box", "Metal", kGold, cube())};
+    const auto path = file("box.3dm");
+    ASSERT_TRUE(export_3dm(path, written, RhinoExportOptions{}, Interrupt::never()).has_value());
+    ONX_Model model;
+    ASSERT_TRUE(model_of(path, model));
+    EXPECT_EQ(model.m_3dm_file_version, kRhino7Archive);
+    const ON_3dmUnitsAndTolerances& units = model.m_settings.m_ModelUnitsAndTolerances;
+    EXPECT_EQ(units.m_unit_system.UnitSystem(), ON::LengthUnitSystem::Millimeters);
+    EXPECT_EQ(units.m_absolute_tolerance, kModelingTolerance.value());
+}
+
+TEST_F(RhinoExport, WritesARhino8ArchiveWhenAsked) {
+    const std::array written{object("Box", "Metal", kGold, cube())};
+    const auto path = file("box.3dm");
+    ASSERT_TRUE(export_3dm(path, written, RhinoExportOptions{.archive_version = kRhino8Archive},
+                           Interrupt::never())
+                    .has_value());
+    ONX_Model model;
+    ASSERT_TRUE(model_of(path, model));
+    EXPECT_EQ(model.m_3dm_file_version, kRhino8Archive);
+}
+
+TEST_F(RhinoExport, RefusesAnotherArchiveVersion) {
+    const std::array written{object("Box", "Metal", kGold, cube())};
+    const auto path = file("box.3dm");
+    const auto refused =
+        export_3dm(path, written, RhinoExportOptions{.archive_version = 60}, Interrupt::never());
+    ASSERT_FALSE(refused.has_value());
+    EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument);
+    EXPECT_NE(refused.error().message.find("box.3dm"), std::string::npos);
+    EXPECT_EQ(files(), 0U);
+}
+
+TEST_F(RhinoExport, ReplacesAFileThere) {
+    const auto path = file("box.3dm");
+    std::ofstream{path} << "not a model";
+    const std::array written{object("Box", "Metal", kGold, cube())};
+    ASSERT_TRUE(export_3dm(path, written, RhinoExportOptions{}, Interrupt::never()).has_value());
+    EXPECT_TRUE(import_3dm(path, Interrupt::never()).has_value());
+    EXPECT_EQ(files(), 1U);  // No staged file left beside it.
+}
+
+// --- Layers, names and colours ------------------------------------------------
+
+TEST_F(RhinoExport, NestsALayerPathAndKeepsAnObjectsOwnColour) {
+    const std::array written{object("Shank", "Metal::Shank", kGold, cube()),
+                             object("Head", "Metal::Shank", kSilver, ball()),
+                             object("Bail", "Metal", kGold, rod())};
+    const RhinoImport read = round_trip(written);
+    ASSERT_EQ(read.objects.size(), written.size());
+    for (std::size_t index = 0; index < written.size(); ++index) {
+        EXPECT_EQ(read.objects[index].name, written[index].name);
+        EXPECT_EQ(read.objects[index].layer, written[index].layer);
+        EXPECT_EQ(read.objects[index].colour, written[index].colour) << written[index].name;
+    }
+}
+
+TEST_F(RhinoExport, WritesOneLayerForEachLevelUnderTheOneAbove) {
+    const std::array written{object("Shank", "Metal::Shank", kGold, cube()),
+                             object("Bail", "Metal", kSilver, rod())};
+    const auto path = file("layers.3dm");
+    ASSERT_TRUE(export_3dm(path, written, RhinoExportOptions{}, Interrupt::never()).has_value());
+    ONX_Model model;
+    ASSERT_TRUE(model_of(path, model));
+    std::vector<std::string> names;
+    ON_UUID metal = ON_nil_uuid;
+    ON_UUID above_shank = ON_nil_uuid;
+    ONX_ModelComponentIterator each{model, ON_ModelComponent::Type::Layer};
+    for (const ON_ModelComponent* component = each.FirstComponent(); component != nullptr;
+         component = each.NextComponent()) {
+        const ON_Layer* const layer = ON_Layer::Cast(component);
+        ASSERT_NE(layer, nullptr);
+        const std::string name{ON_String{layer->Name()}.Array()};
+        names.push_back(name);
+        if (name == "Metal") {
+            metal = layer->Id();
+            // The colour of the first object on it or below it.
+            EXPECT_EQ(layer->Color(), ON_Color(kGold.red, kGold.green, kGold.blue));
+        }
+        if (name == "Shank") {
+            above_shank = layer->ParentLayerId();
+        }
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"Metal", "Shank"}));
+    EXPECT_EQ(ON_UuidCompare(&metal, &above_shank), 0);
+}
+
+TEST_F(RhinoExport, MakesNamesRhinoTakes) {
+    const std::array written{object("[old] ring ", "  Gems ::::Pave", kGold, cube()),
+                             object("", "", kGold, rod())};
+    const RhinoImport read = round_trip(written, "names.3dm");
+    ASSERT_EQ(read.objects.size(), written.size());
+    EXPECT_EQ(read.objects[0].name, "^[old] ring");
+    EXPECT_EQ(read.objects[0].layer, "Gems::Pave");
+    // Unnamed, as the reader names an object the file leaves unnamed.
+    EXPECT_EQ(read.objects[1].name, "names 2");
+    EXPECT_EQ(read.objects[1].layer, "Default");
+}
+
+// --- Refusals -----------------------------------------------------------------
+
+TEST_F(RhinoExport, RefusesNothingToWrite) {
+    const auto refused =
+        export_3dm(file("empty.3dm"), {}, RhinoExportOptions{}, Interrupt::never());
+    ASSERT_FALSE(refused.has_value());
+    EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument);
+    EXPECT_NE(refused.error().message.find("empty.3dm"), std::string::npos);
+    EXPECT_EQ(files(), 0U);
+}
+
+TEST_F(RhinoExport, RefusesAnObjectOfFacesAndLooseCurvesAndWritesNothing) {
+    TopoDS_Compound both;
+    const BRep_Builder builder;
+    builder.MakeCompound(both);
+    builder.Add(both, detail::ShapeAccess::occt(cube()));
+    builder.Add(both,
+                detail::ShapeAccess::occt(made(make_line(Point3{.x = 20.0, .y = 0.0, .z = 0.0},
+                                                         Point3{.x = 30.0, .y = 0.0, .z = 0.0}))));
+    const std::array written{object("Box", "Metal", kGold, cube()),
+                             object("Mixed", "Metal", kGold, detail::ShapeAccess::wrap(both))};
+    expect_refused_leaving("mixed.3dm", written, "'Mixed' holds faces and curves");
+}
+
+TEST_F(RhinoExport, RefusesAShapeOpenNurbsFindsInvalidAndWritesNothing) {
+    // A square plate with a slit in it: a hole whose wire runs along one
+    // edge and back. The kernel holds it; openNURBS takes an edge met twice
+    // in one loop for a seam, which it allows on a face's outer boundary
+    // only. No shape of ours is made so: it stands in for what openNURBS
+    // finds wrong in a shape the kernel takes.
+    BRepBuilderAPI_MakePolygon square{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{10.0, 0.0, 0.0},
+                                      gp_Pnt{10.0, 10.0, 0.0}, gp_Pnt{0.0, 10.0, 0.0}, true};
+    BRepBuilderAPI_MakeFace plate{square.Wire(), true};
+    ASSERT_TRUE(plate.IsDone());
+    const TopoDS_Edge slit =
+        BRepBuilderAPI_MakeEdge{gp_Pnt{3.0, 5.0, 0.0}, gp_Pnt{7.0, 5.0, 0.0}}.Edge();
+    TopoDS_Wire there_and_back;
+    const BRep_Builder builder;
+    builder.MakeWire(there_and_back);
+    builder.Add(there_and_back, slit);
+    builder.Add(there_and_back, slit.Reversed());
+    BRepBuilderAPI_MakeFace slit_plate{plate.Face(), there_and_back};
+    ASSERT_TRUE(slit_plate.IsDone());
+    const std::array written{
+        object("Slit", "Metal", kGold, detail::ShapeAccess::wrap(slit_plate.Face()))};
+    expect_refused_leaving("slit.3dm", written, "'Slit' is not valid in Rhino's terms");
+}
+
+TEST_F(RhinoExport, StopsWhenAskedToAndWritesNothing) {
+    std::stop_source source;
+    source.request_stop();
+    const Interrupt stopped{source.get_token()};
+    const std::array written{object("Box", "Metal", kGold, cube())};
+    const auto refused = export_3dm(file("box.3dm"), written, RhinoExportOptions{}, stopped);
+    ASSERT_FALSE(refused.has_value());
+    EXPECT_EQ(refused.error().kind, GeometryErrorKind::Cancelled) << refused.error().message;
+    EXPECT_EQ(files(), 0U);
+}
+
+}  // namespace
+}  // namespace lilivy::geometry

@@ -146,7 +146,12 @@ from a `.lilivy` file.
   points, and sewn within the
   file's tolerance; an extrusion, surface or SubD through its B-rep form,
   a mesh through `shape_from_mesh`, a curve as a wire; every shape checked
-  as a STEP part is, and an object that fails left out and named:
+  as a STEP part is, and an object that fails left out and named; and its
+  Rhino export, `export_3dm`: an archive of version 70 or 80 in
+  millimetres, each shape with faces one brep of its NURBS form, a shape
+  of edges its curves, each object on its layer path with its name and
+  colour, every brep checked by openNURBS and a refusal naming the object,
+  written beside the file and renamed over it:
   ADR026), the print
   export of `print.hpp` (`export_print_stl`: an STL file a printer or a
   casting house can use, or a refusal with the reason and nothing

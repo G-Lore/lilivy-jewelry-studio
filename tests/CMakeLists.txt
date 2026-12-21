@@ -104,6 +104,7 @@ add_executable(lilivy_geometry_tests
     geometry/print_test.cpp
     geometry/rhino_archive_test.cpp
     geometry/rhino_test.cpp
+    geometry/rhino_writer_test.cpp
     fuzz/rhino_fixtures.cpp
     geometry/ring_test.cpp
     geometry/setting_test.cpp

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,7 @@
 
 namespace lilivy::geometry {
 
-// Rhino `.3dm` files, read through openNURBS (ADR026). No openNURBS type
+// Rhino `.3dm` files, read and written through openNURBS (ADR026). No openNURBS type
 // appears here: the library is linked to the geometry layer alone.
 
 /// The largest `.3dm` file read, in bytes: 512 MiB, as for a `.lilivy`
@@ -105,5 +106,51 @@ struct RhinoImport {
 /// reader is not hardened: a fault inside it ends the process (ADR026).
 [[nodiscard]] std::expected<RhinoImport, GeometryError> import_3dm(
     const std::filesystem::path& path, const Interrupt& interrupt) noexcept;
+
+/// The `.3dm` archive version that Rhino 7 opens, and every Rhino after it.
+inline constexpr int kRhino7Archive = 70;
+
+/// The `.3dm` archive version that only Rhino 8 opens, and after it.
+inline constexpr int kRhino8Archive = 80;
+
+/// How `export_3dm` writes a file.
+struct RhinoExportOptions {
+    /// The archive version: `kRhino7Archive` or `kRhino8Archive`.
+    int archive_version = kRhino7Archive;
+};
+
+/// Writes `objects` to `path` as a Rhino `.3dm` archive of
+/// `options.archive_version`, in millimetres, with an absolute tolerance
+/// of `kModelingTolerance`, through openNURBS (ADR026). The file is
+/// written beside `path` and renamed over it, so that a failure on the way
+/// leaves the file that was there whole.
+///
+/// An object whose shape has faces is one B-rep, which `import_3dm` reads
+/// back as it was: its faces made NURBS surfaces (a plane, a cylinder or a
+/// sphere exactly, as a rational one), its edges NURBS curves, each face's
+/// boundaries trims of its parameter curves, a seam two trims of one edge
+/// and a pole a singular trim; a solid is a closed B-rep. An object with
+/// no face is one curve for each of its wires, and for each edge outside a
+/// wire: a NURBS curve for one edge, a poly curve for several.
+///
+/// Each object keeps its name, and goes on the layer whose full path is
+/// its `layer`: split at `::` into one layer for each level, an empty
+/// level left out ("Default" if none is left). A layer takes the colour of
+/// the first object on it or below it, and an object of its layer's colour
+/// takes it from the layer, any other its own. Every name is cleaned as
+/// `import_3dm` cleans one read, then made one Rhino takes: trimmed of
+/// white space at its ends, with `^` before a first character that is a
+/// bracket, as Rhino itself writes one; an empty object name is none.
+///
+/// Refused, nothing written: no object, an archive version that is
+/// another, an object with faces and edges outside any face too, or with
+/// neither, a shape openNURBS finds invalid once converted (named, with
+/// openNURBS's account of why), and a file that cannot be written; every
+/// error's message names the file. `Cancelled` once `interrupt` is
+/// stopped, which is polled between objects, with nothing written.
+[[nodiscard]] std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
+                                                            std::span<const ExportObject> objects,
+                                                            const RhinoExportOptions& options,
+                                                            const Interrupt& interrupt) noexcept;
 
 }  // namespace lilivy::geometry
