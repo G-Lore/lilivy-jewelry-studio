@@ -37,6 +37,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -582,6 +583,96 @@ private Q_SLOTS:
         QVERIFY2(last_logged(*panel).startsWith(u"leftovers.3dm: left out: block "_s),
                  qPrintable(last_logged(*panel)));  // Every note, in the Command log.
         QCOMPARE(current.model().objects().size(), 2U);
+    }
+
+    // Export All to a .3dm file is a job, which ends a waiting command and
+    // refuses another export while it runs; imported into a new design,
+    // the file gives back the same objects, on the same layers, in their
+    // colours.
+    void rhino_export_round_trips_through_import() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"design.3dm"_s);
+        const core::Rgb gold{.red = 212, .green = 175, .blue = 55};
+        DocumentController document;
+        // Closed before the design is read back: no two windows at once.
+        auto writer = std::make_unique<MainWindow>(document);
+        MainWindow& window = *writer;
+        QVERIFY(menu_action(window, u"file"_s, u"export_all"_s) != nullptr);
+        QVERIFY(document.push(geometry::Edit::add_layer("Metal::Shank", gold)));
+        const auto metal = document.document().layers().id_of("Metal::Shank");
+        QVERIFY(metal.has_value());
+        auto shank =
+            geometry::Edit::add_object("Shank", *metal, us7_shank(), core::Millimetres{0.1});
+        QVERIFY(shank.has_value());
+        QVERIFY(document.push(*std::move(shank)));
+        add_cube(document, 2.0);
+
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        panel->run(u"box"_s);  // Waits for its arguments.
+        QVERIFY(window.export_to(path, false));
+        QVERIFY(!panel->waiting());
+        QVERIFY(document.busy());
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exporting to design.3dm… (Esc cancels)"_s);
+        QVERIFY(!window.export_to(directory.filePath(u"again.3dm"_s), false));
+        QCOMPARE(window.statusBar()->currentMessage(), busy_refusal(u"Export"_s));
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exported to design.3dm"_s);
+        // Only the file: the folder it was written in went with the landing.
+        QCOMPARE(QDir{directory.path()}.entryList(QDir::AllEntries | QDir::NoDotAndDotDot |
+                                                  QDir::Hidden),
+                 QStringList{u"design.3dm"_s});
+
+        writer.reset();
+        DocumentController other;
+        MainWindow reader(other);
+        QVERIFY(imported_from(reader, other, path));
+        QCOMPARE(reader.statusBar()->currentMessage(), u"Imported 2 objects from design.3dm"_s);
+        const auto before = document.document().model().objects();
+        const auto after = other.document().model().objects();
+        QCOMPARE(after.size(), before.size());
+        for (std::size_t index = 0; index < before.size(); ++index) {
+            QCOMPARE(after[index].name, before[index].name);
+            const auto& was = document.document().layers().layer(before[index].layer)->get();
+            const auto& is = other.document().layers().layer(after[index].layer)->get();
+            QCOMPARE(is.name, was.name);
+            QCOMPARE(is.colour, was.colour);
+            QVERIFY(geometry::is_solids(after[index].shape));
+            const auto expected = geometry::volume(before[index].shape);
+            const auto landed = geometry::volume(after[index].shape);
+            QVERIFY(expected.has_value() && landed.has_value());
+            QVERIFY2(std::abs(*landed - *expected) <= *expected * 1e-4,
+                     qPrintable(u"%1 against %2"_s.arg(*landed).arg(*expected)));
+        }
+    }
+
+    // A cancelled .3dm export leaves the file that was there, and the
+    // runner says so.
+    void a_cancelled_rhino_export_leaves_the_file_there() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"design.3dm"_s);
+        {
+            QFile kept(path);
+            QVERIFY(kept.open(QIODevice::WriteOnly));
+            kept.write("kept");
+        }
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 2.0);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        QVERIFY(window.export_to(path, false));
+        document.jobs().cancel();
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(last_logged(*panel), u"Cancelled"_s);
+        QFile kept(path);
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), QByteArray{"kept"});
+        QCOMPARE(QDir{directory.path()}.entryList(QDir::AllEntries | QDir::NoDotAndDotDot |
+                                                  QDir::Hidden),
+                 QStringList{u"design.3dm"_s});
     }
 
     // An import that would leave the design more layers than a design file

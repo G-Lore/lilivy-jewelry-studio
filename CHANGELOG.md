@@ -343,6 +343,15 @@ Headings within a section, in this order, omitting any that are empty:
   are left out, and the status bar says what was. A block linked to
   another file is left out too: that file is never read. A file larger
   than 512 MiB is refused.
+- **Rhino export.** **File > Export Selected** and **Export All** also
+  write Rhino `.3dm` files, which Rhino 7 and later open, in millimetres.
+  Solids and surfaces go out as surfaces and polysurfaces, curves as
+  curves, each object with its name and colour and on its layer, nested
+  as its path says (`Metal::Shank`). The file is written while the window
+  stays live, with progress in the status bar, and Esc cancels it. An
+  object Rhino
+  would find invalid is named in the status bar and nothing is written; a
+  file already there is replaced only once the new one is whole.
 
 ### Changed
 

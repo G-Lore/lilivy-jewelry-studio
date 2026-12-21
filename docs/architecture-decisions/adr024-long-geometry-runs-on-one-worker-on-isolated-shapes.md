@@ -173,3 +173,20 @@ New, Open and Save stay there.
   All stay on the UI thread, now refused while a job runs, as Import is:
   what they would write is the document without the edit about to land.
   `.3dm` export joins the job list when it is written (I5).
+
+## Amendment: `.3dm` export is a job (2026-12-21)
+
+*Amended 2026-12-21 (track `m4-interchange`, I5), as the amendment above
+said it would be:* Export Selected and Export All to a `.3dm` file run as
+the job "Export", since openNURBS is called only inside a job. STEP and
+STL export stay on the UI thread.
+
+- **What the job is given.** Each object to write, its shape
+  `geometry::isolated` on the UI thread, with its name, layer path and
+  colour as values; nothing the job reads is reachable from the document.
+  A command waiting for input is ended first.
+- **Where it writes.** Into a folder of its own beside the file, which
+  the landing moves into place, as Export for Printing does: a cancel,
+  however late, or a refusal leaves the file that was there.
+- **What it lands.** No edit: the landing only moves the file and says,
+  in the status bar, that it was written or why it was not.
