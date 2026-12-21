@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <numbers>
 #include <span>
 #include <string>
@@ -42,6 +43,7 @@
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "print_checks.hpp"
 #include "progress.hpp"
 #include "shape_access.hpp"
 #include "topology.hpp"
@@ -78,6 +80,36 @@ constexpr double kVolumePrecision = 1e-9;
 constexpr double kMaxAngle = 90.0;
 
 using detail::file_error;
+using detail::PrintCheck;
+
+/// What an export polls for a stop, and the probe it tells each place it
+/// looks (print_checks.hpp).
+class Watch {
+public:
+    Watch(const Interrupt& interrupt, const detail::PrintProbe& probe) noexcept
+        : interrupt_{interrupt}, probe_{probe} {}
+
+    /// Tells the probe that the export is at `check`.
+    void at(PrintCheck check) const {
+        if (const detail::PrintProbe& probe = probe_.get(); probe) {
+            probe(check);
+        }
+    }
+
+    /// Whether a stop has been requested, once the probe is told that the
+    /// export looks at `check`.
+    [[nodiscard]] bool stopped_at(PrintCheck check) const {
+        at(check);
+        return interrupt().stopped();
+    }
+
+    /// The interrupt itself: what the kernel polls and reports to.
+    [[nodiscard]] const Interrupt& interrupt() const noexcept { return interrupt_.get(); }
+
+private:
+    std::reference_wrapper<const Interrupt> interrupt_;
+    std::reference_wrapper<const detail::PrintProbe> probe_;
+};
 
 std::expected<void, GeometryError> check_options(const PrintOptions& options) {
     if (auto checked = detail::check_deflection(options.deflection); !checked) {
@@ -106,9 +138,9 @@ std::unexpected<GeometryError> cancelled() {
 
 /// The solids of `shapes`, each a copy with no triangulation, so meshing it
 /// leaves the caller's shapes as they were; refuses a shape that is not
-/// solids. Looks for a stop of `interrupt` before each solid.
+/// solids. Looks for a stop before each solid.
 std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape> shapes,
-                                                           const Interrupt& interrupt) {
+                                                           const Watch& watch) {
     std::vector<Solid> solids;
     for (std::size_t index = 0; index < shapes.size(); ++index) {
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(shapes[index]);
@@ -119,7 +151,7 @@ std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape
                                             index + 1));
         }
         for (TopExp_Explorer found{occt, TopAbs_SOLID}; found.More(); found.Next()) {
-            if (interrupt.stopped()) {
+            if (watch.stopped_at(PrintCheck::Copy)) {
                 return cancelled();
             }
             BRepBuilderAPI_Copy copy{found.Current(), true, false};
@@ -141,9 +173,9 @@ std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape
 
 /// The volume `first` and `second` share, measured as the booleans see
 /// it, with the modeling tolerance as their fuzzy value. The kernel polls
-/// `interrupt` and reports to it.
+/// the interrupt and reports to it.
 std::expected<double, GeometryError> common_volume(const Solid& first, const Solid& second,
-                                                   const Interrupt& interrupt) {
+                                                   const Watch& watch) {
     BRepAlgoAPI_Common maker;
     ShapeList arguments;
     arguments.Append(first.shape);
@@ -154,9 +186,10 @@ std::expected<double, GeometryError> common_volume(const Solid& first, const Sol
     maker.SetRunParallel(false);  // One thread of ours, not the kernel's (ADR024).
     maker.SetNonDestructive(true);
     maker.SetFuzzyValue(kModelingTolerance.value());
-    detail::Progress progress{interrupt};
+    detail::Progress progress{watch.interrupt()};
+    watch.at(PrintCheck::Boolean);
     maker.Build(progress.start());
-    if (interrupt.stopped()) {
+    if (watch.interrupt().stopped()) {
         return cancelled();
     }
     if (maker.HasErrors()) {
@@ -178,14 +211,15 @@ std::expected<double, GeometryError> common_volume(const Solid& first, const Sol
 /// spares most pairs the boolean. The kernel finds a solid that lies
 /// wholly inside the other by its vertices, and gives them no distance;
 /// a pair it cannot measure is not apart, so that the boolean decides.
-/// The kernel polls `interrupt` and reports to it.
+/// The kernel polls the interrupt and reports to it.
 std::expected<bool, GeometryError> stand_apart(const Solid& first, const Solid& second,
-                                               const Interrupt& interrupt) {
-    detail::Progress progress{interrupt};
+                                               const Watch& watch) {
+    detail::Progress progress{watch.interrupt()};
+    watch.at(PrintCheck::Distance);
     // One thread of ours, not the kernel's (ADR024): the default.
     const BRepExtrema_DistShapeShape distance{first.shape, second.shape, Extrema_ExtFlag_MIN,
                                               Extrema_ExtAlgo_Grad, progress.start()};
-    if (interrupt.stopped()) {
+    if (watch.interrupt().stopped()) {
         return cancelled();
     }
     return distance.IsDone() && !distance.InnerSolution() &&
@@ -214,23 +248,22 @@ std::vector<Pair> meeting(const std::vector<Solid>& solids) {
 
 /// Refuses solids that overlap among `pairs`: of those that do not stand
 /// apart (`stand_apart`), by their common volume. Each pair is one of
-/// `steps` stages of `interrupt`, from the first. How many pairs the
+/// `steps` stages of the interrupt, from the first. How many pairs the
 /// boolean measured.
 std::expected<std::size_t, GeometryError> check_apart(const std::vector<Solid>& solids,
                                                       const std::vector<Pair>& pairs,
-                                                      std::size_t steps,
-                                                      const Interrupt& interrupt) {
+                                                      std::size_t steps, const Watch& watch) {
     const double tolerance = kModelingTolerance.value();
     const double least = tolerance * tolerance * tolerance;
     std::size_t measured = 0;
     for (std::size_t step = 0; step < pairs.size(); ++step) {
-        if (interrupt.stopped()) {
+        if (watch.stopped_at(PrintCheck::Pair)) {
             return cancelled();
         }
-        interrupt.stage(step, steps);
+        watch.interrupt().stage(step, steps);
         const Solid& a = solids.at(pairs.at(step).first);
         const Solid& b = solids.at(pairs.at(step).second);
-        const auto apart = stand_apart(a, b, interrupt);
+        const auto apart = stand_apart(a, b, watch);
         if (!apart) {
             return std::unexpected{apart.error()};
         }
@@ -238,7 +271,7 @@ std::expected<std::size_t, GeometryError> check_apart(const std::vector<Solid>& 
             continue;
         }
         ++measured;
-        const auto shared = common_volume(a, b, interrupt);
+        const auto shared = common_volume(a, b, watch);
         if (!shared) {
             return std::unexpected{shared.error()};
         }
@@ -258,20 +291,19 @@ std::expected<std::size_t, GeometryError> check_apart(const std::vector<Solid>& 
 
 /// Meshes every solid for the file, welded, and refuses one whose mesh is
 /// not closed and manifold, or more triangles than the cap. Each solid is
-/// one of `steps` stages of `interrupt`, the last ones.
+/// one of `steps` stages of the interrupt, the last ones.
 std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Solid>& solids,
                                                            const PrintOptions& options,
-                                                           std::size_t steps,
-                                                           const Interrupt& interrupt) {
+                                                           std::size_t steps, const Watch& watch) {
     const double angular = options.angular_deflection.value() * std::numbers::pi / 180.0;
     std::vector<Shell> shells;
     shells.reserve(solids.size());
     std::size_t triangles = 0;
     for (std::size_t index = 0; index < solids.size(); ++index) {
-        if (interrupt.stopped()) {
+        if (watch.stopped_at(PrintCheck::Mesh)) {
             return cancelled();
         }
-        interrupt.stage(steps - solids.size() + index, steps);
+        watch.interrupt().stage(steps - solids.size() + index, steps);
         const Solid& solid = solids.at(index);
         auto mesh = detail::triangulate(solid.shape, options.deflection, angular);
         if (!mesh) {
@@ -299,7 +331,7 @@ std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Sol
                             kPrintTriangleCap));
         }
         shells.push_back(std::move(shell));
-        interrupt.report(1.0);
+        watch.interrupt().report(1.0);
     }
     return shells;
 }
@@ -463,14 +495,25 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
                                                            std::span<const Shape> shapes,
                                                            const PrintOptions& options,
                                                            const Interrupt& interrupt) noexcept {
-    return detail::guarded([&]() -> std::expected<PrintReport, GeometryError> {
+    return detail::export_print_stl(path, shapes, options, interrupt, detail::PrintProbe{});
+}
+
+namespace detail {
+
+std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem::path& path,
+                                                           std::span<const Shape> shapes,
+                                                           const PrintOptions& options,
+                                                           const Interrupt& interrupt,
+                                                           const PrintProbe& probe) noexcept {
+    const Watch watch{interrupt, probe};
+    return guarded([&]() -> std::expected<PrintReport, GeometryError> {
         if (auto checked = check_options(options); !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         if (shapes.empty()) {
             return file_error(path, GeometryErrorKind::InvalidArgument, "nothing to print");
         }
-        auto solids = solids_of(shapes, interrupt);
+        auto solids = solids_of(shapes, watch);
         if (!solids) {
             return std::unexpected{std::move(solids).error()};
         }
@@ -478,16 +521,16 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
         // progress: one kernel run each.
         const std::vector<Pair> pairs = meeting(*solids);
         const std::size_t steps = pairs.size() + solids->size();
-        const auto measured = check_apart(*solids, pairs, steps, interrupt);
+        const auto measured = check_apart(*solids, pairs, steps, watch);
         if (!measured) {
             return std::unexpected{measured.error()};
         }
-        auto shells = shells_of(*solids, options, steps, interrupt);
+        auto shells = shells_of(*solids, options, steps, watch);
         if (!shells) {
             return std::unexpected{std::move(shells).error()};
         }
         // The last chance to stop: past it, the file is written.
-        if (interrupt.stopped()) {
+        if (watch.stopped_at(PrintCheck::Write)) {
             return cancelled();
         }
 
@@ -508,5 +551,7 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
         return report;
     });
 }
+
+}  // namespace detail
 
 }  // namespace lilivy::geometry
