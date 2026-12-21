@@ -49,6 +49,7 @@
 #include "lilivy/geometry/ring.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/transform.hpp"
+#include "print_checks.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -420,9 +421,8 @@ TEST_F(Print, BadOptionsAreRefused) {
 
 // An export stopped before it starts is cancelled and writes nothing,
 // with solids apart and with solids whose boxes meet: either way the stop
-// is seen before the first solid is copied. (The later checks, between
-// pairs, solids meshed and before the write, need a stop in mid-export,
-// which no test makes yet: #122.)
+// is seen before the first solid is copied. A stop in mid-export is
+// `StopAtEachCheckWritesNothing`'s.
 TEST_F(Print, StoppedExportWritesNothing) {
     std::stop_source source;
     source.request_stop();
@@ -435,6 +435,56 @@ TEST_F(Print, StoppedExportWritesNothing) {
     const std::filesystem::path second = file("touching.stl");
     expect_refused(export_print_stl(second, touching, PrintOptions{}, interrupt),
                    GeometryErrorKind::Cancelled, "cancelled", second);
+}
+
+using detail::PrintCheck;
+
+/// The places `export_print_stl` of `shapes` with `options` looks for a
+/// stop, in order, when none comes; or none if it fails.
+std::vector<PrintCheck> checks_of(const std::filesystem::path& path, std::span<const Shape> shapes,
+                                  const PrintOptions& options) {
+    std::vector<PrintCheck> checks;
+    const auto report =
+        detail::export_print_stl(path, shapes, options, Interrupt::never(),
+                                 [&checks](PrintCheck check) { checks.push_back(check); });
+    EXPECT_TRUE(report.has_value()) << report.error().message;
+    return report ? checks : std::vector<PrintCheck>{};
+}
+
+/// That a stop requested at each of the `count` places the export of
+/// `shapes` with `options` looks for one is seen there: the export is
+/// cancelled, writes nothing, leaves no staging file, and looks nowhere
+/// after (#122).
+void expect_stopped_at_each(const std::filesystem::path& path, std::span<const Shape> shapes,
+                            const PrintOptions& options, std::size_t count) {
+    for (std::size_t at = 0; at < count; ++at) {
+        SCOPED_TRACE(at);
+        std::stop_source source;
+        const Interrupt interrupt{source.get_token()};
+        std::size_t seen = 0;
+        const auto stopped = detail::export_print_stl(path, shapes, options, interrupt,
+                                                      [&seen, &source, at](PrintCheck) {
+                                                          if (seen++ == at) {
+                                                              source.request_stop();
+                                                          }
+                                                      });
+        expect_refused(stopped, GeometryErrorKind::Cancelled, "cancelled", path);
+        EXPECT_EQ(seen, at + 1);
+    }
+}
+
+// A stop requested in mid-export, at any of the places it looks for one,
+// cancels it there and writes nothing (#122): two cubes face to face are
+// two solids copied, one pair whose distance and common volume are
+// measured, two solids meshed and the write.
+TEST_F(Print, StopAtEachCheckWritesNothing) {
+    const std::array touching{cube(10.0), cube(10.0, 10.0)};
+    const auto path = file("touching.stl");
+    const std::vector<PrintCheck> checks = checks_of(path, touching, PrintOptions{});
+    using enum PrintCheck;
+    ASSERT_EQ(checks, (std::vector{Copy, Copy, Pair, Distance, Boolean, Mesh, Mesh, Write}));
+    std::filesystem::remove(path);
+    expect_stopped_at_each(path, touching, PrintOptions{}, checks.size());
 }
 
 // An export not stopped reports its progress through to the whole: two
