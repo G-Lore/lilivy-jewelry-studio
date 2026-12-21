@@ -331,6 +331,18 @@ Headings within a section, in this order, omitting any that are empty:
   view's two axes. A snap to an object always wins over Grid Snap and
   Ortho. Beside them, the status bar shows where a click under the cursor
   would put a point, and the current layer. Lilivy remembers each switch.
+- **Rhino files.** **File > Import** also reads Rhino `.3dm` files, from
+  Rhino 2 to 8, in millimetres whatever the file's unit. Polysurfaces,
+  surfaces, extrusions and SubD objects come in as solids where they
+  close, meshes as an STL file's do, and curves as curves; blocks are
+  taken apart, each object placed where its block puts it. Objects keep
+  their names, and go on the layers the file names, by their
+  full path (`Metal::Shank`); a layer the document lacks is added in the
+  colour of its first object. What is never imported (points,
+  annotations, hatches and the like) and an object that cannot be read
+  are left out, and the status bar says what was. A block linked to
+  another file is left out too: that file is never read. A file larger
+  than 512 MiB is refused.
 
 ### Changed
 
@@ -348,8 +360,8 @@ Headings within a section, in this order, omitting any that are empty:
   objects and layers are cleaned: what is not valid text shows as �,
   control characters and right-to-left overrides are dropped, so that no
   name in a list reads as another, and a name is cut at 1,024 bytes.
-- **Import runs in the background.** **File > Import** reads a STEP or STL
-  file while the window stays live: the status bar shows the
+- **Import runs in the background.** **File > Import** reads a STEP, STL
+  or Rhino file while the window stays live: the status bar shows the
   import with a Cancel button, and Esc cancels it too, adding nothing.
   Meanwhile **File > Export Selected** and **Export All** are refused, as
   New, Open and Import already were while something runs, and so is a

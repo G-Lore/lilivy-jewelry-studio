@@ -227,9 +227,12 @@ endif()
 set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
 lilivy_set_warnings(lilivy_ui_tests)
-# The golden document files, which File > Open reads too (ADR021).
+# The golden document files, which File > Open reads too (ADR021), and the
+# Rhino fixtures File > Import reads, which the main window suite needs
+# written first (`rhino_corpus`, below).
 target_compile_definitions(lilivy_ui_tests PRIVATE
-    LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
+    LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
+    LILIVY_RHINO_CORPUS_DIR="${lilivy_rhino_corpus_dir}")
 # The same qt.conf as the application (cmake/QtRuntime.cmake), so the msvc
 # job's run of these tests is also the check that the program finds its
 # plugins.
@@ -292,3 +295,5 @@ foreach(suite IN LISTS lilivy_ui_suites)
         set_tests_properties(${test} PROPERTIES RESOURCE_LOCK desktop)
     endif()
 endforeach()
+# File > Import's tests read the Rhino fixtures as files.
+set_tests_properties(lilivy_ui_tests.main_window PROPERTIES FIXTURES_REQUIRED rhino_corpus)

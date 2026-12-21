@@ -32,6 +32,7 @@
 #include "lilivy/geometry/mesh_import.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/print.hpp"
+#include "lilivy/geometry/rhino.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
@@ -39,14 +40,14 @@
 namespace lilivy::ui {
 namespace {
 
-enum class FileKind : std::uint8_t { Step, Stl };
+enum class FileKind : std::uint8_t { Step, Stl, Rhino };
 
 QString tr(const char* text) {
     return QCoreApplication::translate("lilivy::ui::interchange", text);
 }
 
 /// The kind of file `path` names, by its extension, or the reason it names
-/// none the application reads and writes.
+/// none the application reads.
 std::expected<FileKind, QString> kind_of(const QString& path) {
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == u"step" || suffix == u"stp") {
@@ -55,8 +56,11 @@ std::expected<FileKind, QString> kind_of(const QString& path) {
     if (suffix == u"stl") {
         return FileKind::Stl;
     }
+    if (suffix == u"3dm") {
+        return FileKind::Rhino;
+    }
     return std::unexpected{
-        tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
+        tr("%1: choose a .step, .stp, .stl or .3dm file").arg(QFileInfo(path).fileName())};
 }
 
 QString cancelled() { return tr("Cancelled"); }
@@ -194,6 +198,25 @@ std::expected<Import, QString> import_step_file(const core::LayerTable& layers, 
     return Import{.edit = *std::move(edit), .objects = count, .notes = {}};
 }
 
+std::expected<Import, QString> import_rhino_file(const core::LayerTable& layers,
+                                                 const QString& path,
+                                                 const geometry::Interrupt& interrupt) {
+    auto read = geometry::import_3dm(to_path(path), interrupt);
+    if (!read) {
+        return std::unexpected{reason(read.error())};
+    }
+    QStringList notes;
+    for (const std::string& line : read->report.left_out) {
+        notes.append(tr("left out: %1").arg(QString::fromStdString(line)));
+    }
+    const std::size_t count = read->objects.size();
+    auto edit = add_all(layers, std::move(read->objects), interrupt);
+    if (!edit) {
+        return std::unexpected{edit.error()};
+    }
+    return Import{.edit = *std::move(edit), .objects = count, .notes = std::move(notes)};
+}
+
 }  // namespace
 
 std::optional<QString> unimportable(const core::LayerTable& layers, const QString& path) {
@@ -213,15 +236,19 @@ std::expected<Import, QString> import_file(const core::LayerTable& layers, const
     if (*kind == FileKind::Stl) {
         return import_stl_file(layers, path, interrupt);
     }
-    return import_step_file(layers, path, interrupt);
+    if (*kind == FileKind::Step) {
+        return import_step_file(layers, path, interrupt);
+    }
+    return import_rhino_file(layers, path, interrupt);
 }
 
 std::expected<void, QString> export_file(const geometry::Document& document,
                                          std::span<const geometry::ObjectId> ids,
                                          const QString& path) {
     const auto kind = kind_of(path);
-    if (!kind) {
-        return std::unexpected{kind.error()};
+    if (!kind || *kind == FileKind::Rhino) {
+        return std::unexpected{
+            tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
     }
     if (ids.empty()) {
         return std::unexpected{tr("Nothing to export")};

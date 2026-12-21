@@ -124,7 +124,9 @@ It is still vcpkg in manifest mode (ADR011).
     `std::call_once`. `ON::End` is never called: it does nothing, and a job
     could still be running at exit.
   - Every `.3dm` read and write will run as a job on the one worker
-    (ADR024), so openNURBS's statics never see two threads.
+    (ADR024), so openNURBS's statics never see two threads. File > Import
+    is that job for a read, for every format (ADR024's amendment of
+    2026-12-21).
 - **A `.3dm` file is untrusted input, as a `.lilivy` file is (ADR021).**
   The reader, still to be written in this rung, will check the file's
   size before opening it. It will read only the settings, layers, instance

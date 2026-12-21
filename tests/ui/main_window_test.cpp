@@ -221,6 +221,12 @@ bool imported_from(MainWindow& window, DocumentController& document, const QStri
     return true;
 }
 
+// The Rhino fixture `name`, written by openNURBS when the tests run (the
+// `rhino_corpus` CTest fixture; no .3dm is committed, ADR026).
+QString rhino_fixture(const char* name) {
+    return QString::fromUtf8(LILIVY_RHINO_CORPUS_DIR "/") + QString::fromUtf8(name);
+}
+
 // `count` balls 1 mm across in a row along X, 2 mm apart: separate
 // solids, the shape a pavé's loose beads have before they are united.
 void add_beads(DocumentController& document, int count) {
@@ -526,7 +532,7 @@ private Q_SLOTS:
         QVERIFY(!window.import_from(directory.filePath(u"ring.obj"_s)));
         QVERIFY(!document.busy());
         QCOMPARE(window.statusBar()->currentMessage(),
-                 u"ring.obj: choose a .step, .stp or .stl file"_s);
+                 u"ring.obj: choose a .step, .stp, .stl or .3dm file"_s);
         QVERIFY(document.document().model().objects().empty());
         QVERIFY(!document.document().can_undo());
     }
@@ -539,6 +545,43 @@ private Q_SLOTS:
                  u"Imported 2 objects from ring.step (a; b)"_s);
         QCOMPARE(import_summary(1, {u"a"_s, u"b"_s, u"c"_s, u"d"_s, u"e"_s}, u"ring.3dm"_s),
                  u"Imported 1 object from ring.3dm (a; b; c; and 2 more in the Command log)"_s);
+    }
+
+    // File > Import reads a Rhino file: one object on the layer the file
+    // names by its full path, added in its colour, as one undo step. What a
+    // file holds that is never imported is said, and the rest imported.
+    void rhino_import_adds_its_layer_in_its_colour() {
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 1.0);
+        QVERIFY(imported_from(window, document, rhino_fixture("layered.3dm")));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Imported 1 object from layered.3dm"_s);
+
+        const geometry::Document& current = document.document();
+        QCOMPARE(current.layers().layers().size(), 2U);
+        const auto shank = current.layers().id_of("Metal::Shank");
+        QVERIFY(shank.has_value());
+        const core::Rgb red{.red = 255, .green = 0, .blue = 0};
+        QCOMPARE(current.layers().layer(*shank)->get().colour, red);
+        const auto objects = current.model().objects();
+        QCOMPARE(objects.size(), 2U);
+        QCOMPARE(objects[1].layer, *shank);
+        QVERIFY(geometry::is_solids(objects[1].shape));
+
+        menu_action(window, u"edit"_s, u"undo"_s)->trigger();
+        QCOMPARE(current.model().objects().size(), 1U);
+        QCOMPARE(current.layers().layers().size(), 1U);
+
+        QVERIFY(imported_from(window, document, rhino_fixture("leftovers.3dm")));
+        const QString said = window.statusBar()->currentMessage();
+        QVERIFY2(said.startsWith(u"Imported 1 object from leftovers.3dm (left out: "_s),
+                 qPrintable(said));
+        QVERIFY2(said.count(u"left out: "_s) == 2, qPrintable(said));  // A point, a linked block.
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        QVERIFY2(last_logged(*panel).startsWith(u"leftovers.3dm: left out: block "_s),
+                 qPrintable(last_logged(*panel)));  // Every note, in the Command log.
+        QCOMPARE(current.model().objects().size(), 2U);
     }
 
     // A cancelled import adds nothing, and the runner says so: a cancel
