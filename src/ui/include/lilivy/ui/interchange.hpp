@@ -10,6 +10,7 @@
 #include <span>
 #include <vector>
 
+#include "lilivy/core/alloy.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
@@ -109,8 +110,16 @@ struct PrintExport {
     /// The objects cast in a metal among those printed.
     std::size_t metal_objects = 0;
     /// What they weigh cast, summed (`core::casting_weight` of each one's
-    /// volume as designed, the shrinkage allowance aside).
+    /// volume as designed, the shrinkage allowance aside). Once
+    /// overlapping parts are united, the weight of the file's volume
+    /// (unscaled) when every part printed is metal of one alloy; otherwise
+    /// the sum still, the parts weighed one by one (`metal_approximate`).
     double metal_grams = 0.0;
+    /// That parts were united and `metal_grams` is still the metal parts
+    /// weighed one by one: an overlap between two of them counts twice,
+    /// and a plain part united into one of them is not weighed, so the
+    /// cast piece may weigh more or less.
+    bool metal_approximate = false;
     /// The gems among the objects asked for: stones are set in a cast
     /// piece, not printed with it, so they are left out of the file.
     std::size_t gems_left_out = 0;
@@ -134,6 +143,9 @@ enum class PrintScope : std::uint8_t { Chosen, Everything };
 struct PrintOrder {
     std::vector<geometry::ObjectId> ids;
     QStringList names;
+    /// The alloy of every object printed, when each is metal of that one
+    /// alloy: what a union of them weighs by its volume alone.
+    std::optional<core::Alloy> sole_alloy;
     /// Its `report` and `shrinkage` are set once the file is written.
     PrintExport tally;
 };
@@ -153,7 +165,8 @@ struct PrintOrder {
 /// STL file at `path` for a printer or a casting house
 /// (`geometry::export_print_stl`, with `options`, polling `interrupt`):
 /// what Export for Printing's job runs on the worker. The export is the
-/// order's tally with the file's report and the shrinkage; or the
+/// order's tally with the file's report and the shrinkage, its metal
+/// weighed again when parts were united (`PrintExport::metal_grams`); or the
 /// geometry's error, nothing written, its message in words for the user:
 /// that layer counts its inputs ("inputs 1 and 2 overlap"), so with more
 /// than one object printed, the message ends with the objects by number.
@@ -162,8 +175,10 @@ struct PrintOrder {
     std::span<const geometry::Shape> shapes, const PrintOrder& order, const QString& path,
     const geometry::PrintOptions& options, const geometry::Interrupt& interrupt);
 
-/// What `print` wrote, in lines for a person: solids and triangles, volume,
-/// size, the metal's weight cast (or that no object is metal), the scale
+/// What `print` wrote, in lines for a person: solids and triangles, the
+/// overlapping parts united (if any), volume,
+/// size, the metal's weight cast (or that no object is metal, or that it
+/// is about that when united parts were weighed one by one), the scale
 /// for a shrinkage allowance, and the gems and the other objects left out.
 [[nodiscard]] QString print_summary(const PrintExport& print);
 

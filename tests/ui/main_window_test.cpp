@@ -7,8 +7,12 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QCheckBox>
+#include <QCoreApplication>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
@@ -19,6 +23,7 @@
 #include <QObject>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStatusBar>
 #include <QString>
@@ -38,6 +43,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -895,6 +901,154 @@ private Q_SLOTS:
         QCOMPARE(window.statusBar()->currentMessage(), u"Exported for printing to beads.stl"_s);
         QCOMPARE(printed->report.solids, 10U);
         QVERIFY(QFileInfo::exists(path));
+    }
+
+    // Export for Printing's dialog offers "Unite overlapping parts", off:
+    // left off, two overlapping balls are refused; ticked, they print as
+    // one solid, and the report says two parts were united. Qt's own file
+    // dialog stands in for the system's, which a test cannot answer.
+    void print_dialog_unites_overlapping_parts() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        for (const double x : {0.0, 1.0}) {
+            auto ball = geometry::make_sphere(core::Point3{.x = x, .y = 0.0, .z = 0.0},
+                                              core::Millimetres{1.0});
+            QVERIFY(ball.has_value());
+            auto add = geometry::Edit::add_object("Ball", core::LayerTable::kDefaultLayer,
+                                                  *std::move(ball), core::Millimetres{0.1});
+            QVERIFY(add.has_value());
+            QVERIFY(document.push(*std::move(add)));
+        }
+        QAction* action = menu_action(window, u"file"_s, u"export_for_printing"_s);
+        QVERIFY(action != nullptr);
+        const QString path = directory.filePath(u"balls.stl"_s);
+        const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+        const auto restore = qScopeGuard(
+            [native] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+
+        for (const bool unite : {false, true}) {
+            // Ticks the box or leaves it, then names the file, as each
+            // dialog comes up: both are modal, and each `exec` runs the
+            // event loop that runs the timer.
+            bool offered_off = false;
+            bool named = false;
+            QTimer answer;
+            answer.setInterval(0);
+            QObject::connect(&answer, &QTimer::timeout, &answer, [&] {
+                QWidget* modal = QApplication::activeModalWidget();
+                if (auto* files = qobject_cast<QFileDialog*>(modal); files != nullptr) {
+                    files->selectFile(path);
+                    QDialog& dialog = *files;  // Its `accept` is protected, QDialog's not.
+                    dialog.accept();
+                    named = true;
+                    answer.stop();
+                } else if (auto* options = qobject_cast<QDialog*>(modal);
+                           options != nullptr && options->objectName() == u"print_options"_s) {
+                    auto* box = options->findChild<QCheckBox*>(u"print_unite"_s);
+                    if (box == nullptr) {
+                        options->reject();
+                        answer.stop();
+                        return;
+                    }
+                    offered_off = !box->isChecked();
+                    box->setChecked(unite);
+                    options->accept();
+                }
+            });
+            answer.start();
+            action->trigger();
+            answer.stop();
+            QVERIFY(offered_off);
+            QVERIFY(named);
+            QVERIFY(wait_for_job(document));
+            auto* shown = window.findChild<QMessageBox*>(u"print_report"_s);
+            if (!unite) {
+                QVERIFY(shown == nullptr);
+                QVERIFY2(window.statusBar()->currentMessage().contains(u"overlap"_s),
+                         qPrintable(window.statusBar()->currentMessage()));
+                QVERIFY(!QFileInfo::exists(path));
+                continue;
+            }
+            QVERIFY2(shown != nullptr, qPrintable(window.statusBar()->currentMessage()));
+            const QString summary = shown->text();
+            QVERIFY2(summary.startsWith(u"1 solid, "_s), qPrintable(summary));
+            QVERIFY2(summary.contains(u"2 overlapping parts united"_s), qPrintable(summary));
+            QVERIFY(QFileInfo::exists(path));
+            shown->close();
+        }
+    }
+
+    // Two 18k balls that overlap, united for printing, weigh what their
+    // union does, from the file's volume less the shrinkage allowance, not
+    // the two balls whole. With the second ball plain, no alloy weighs the
+    // union, and the message says the weight, of the parts one by one, is
+    // only about what the piece weighs.
+    void united_print_weighs_the_union() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        const core::Metal gold{.alloy = core::Alloy::Gold18kYellow};
+        for (const double x : {0.0, 1.0}) {
+            auto ball = geometry::make_sphere(core::Point3{.x = x, .y = 0.0, .z = 0.0},
+                                              core::Millimetres{1.0});
+            QVERIFY(ball.has_value());
+            auto add = geometry::Edit::add_object("Ball", core::LayerTable::kDefaultLayer,
+                                                  *std::move(ball), core::Millimetres{0.1}, gold);
+            QVERIFY(add.has_value());
+            QVERIFY(document.push(*std::move(add)));
+        }
+        const QString path = directory.filePath(u"balls.stl"_s);
+        geometry::PrintOptions options;
+        options.unite_overlaps = true;
+        options.shrinkage = 0.02;
+        const auto print = [&document, &path, &options]() -> std::optional<PrintExport> {
+            std::vector<geometry::ObjectId> ids;
+            std::vector<geometry::Shape> shapes;
+            for (const geometry::Object& object : document.document().model().objects()) {
+                ids.push_back(object.id);
+                shapes.push_back(object.shape);
+            }
+            const auto order = print_order(document.document(), ids, PrintScope::Chosen, path);
+            if (!order) {
+                return std::nullopt;
+            }
+            auto printed =
+                print_shapes(shapes, *order, path, options, geometry::Interrupt::never());
+            if (!printed) {
+                return std::nullopt;
+            }
+            return *std::move(printed);
+        };
+
+        const auto united = print();
+        QVERIFY(united.has_value());
+        QCOMPARE(united->report.united, 2U);
+        QVERIFY(!united->metal_approximate);
+        const double scale = united->report.scale;
+        const double grams = core::casting_weight(united->report.volume / (scale * scale * scale),
+                                                  core::Alloy::Gold18kYellow)
+                                 .value();
+        QCOMPARE(united->metal_grams, grams);
+        const double whole =
+            2.0 *
+            core::casting_weight(4.0 * std::numbers::pi / 3.0, core::Alloy::Gold18kYellow).value();
+        // The lens the balls share is about a sixth of the two.
+        QVERIFY2(united->metal_grams < whole * 0.9, qPrintable(print_summary(*united)));
+        QVERIFY2(print_summary(*united).contains(u"Metal: "_s) &&
+                     !print_summary(*united).contains(u"about"_s),
+                 qPrintable(print_summary(*united)));
+
+        const geometry::ObjectId second = document.document().model().objects().back().id;
+        QVERIFY(document.push(geometry::Edit::set_metal(second, std::nullopt)));
+        const auto mixed = print();
+        QVERIFY(mixed.has_value());
+        QVERIFY(mixed->metal_approximate);
+        QCOMPARE(mixed->metal_objects, 1U);
+        QVERIFY2(print_summary(*mixed).contains(u"Metal: about "_s),
+                 qPrintable(print_summary(*mixed)));
     }
 
     // A cancelled print lands nothing and the runner says so; a print

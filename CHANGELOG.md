@@ -269,8 +269,14 @@ Headings within a section, in this order, omitting any that are empty:
   1/0.98 for 2 %). Gems
   are left out: they are set, not cast. The file is written only when
   every object selected is a closed solid and no solid overlaps another
-  (union them, or leave one out); otherwise the status bar says why. A
-  message then gives the triangles, the volume, the size and what the metal weighs cast.
+  (union them, or leave one out); otherwise the status bar says why.
+  Tick **Unite overlapping parts** in its dialog (off by default) and
+  solids that overlap are written instead as one closed part each, their
+  union, while the design stays as it is; solids that only touch stay
+  apart. A message then gives the triangles, how many overlapping parts
+  were united, the volume, the size and what the metal weighs cast: once
+  parts are united, the union's weight when they are all one alloy, and
+  otherwise about what the metal parts weigh one by one.
   The file is written in the background while Lilivy stays free; Esc
   cancels it.
 - **Moving, rotating and scaling.** Select objects and type `move <x,y,z>`
