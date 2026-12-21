@@ -39,6 +39,7 @@
 #include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/cutter.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -48,6 +49,7 @@
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/ring.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "lilivy/geometry/transform.hpp"
 #include "print_checks.hpp"
 #include "shape_access.hpp"
@@ -91,11 +93,12 @@ std::uint32_t word_at(const std::vector<char>& bytes, std::size_t at) {
     return word;
 }
 
-/// The box holding every corner of the binary STL file `bytes`, as read.
-core::Aabb corners_box(const std::vector<char>& bytes) {
+/// The triangles of the binary STL file `bytes`, as read: three corners
+/// each, unwelded.
+core::Mesh triangles_of(const std::vector<char>& bytes) {
     const std::uint32_t count = word_at(bytes, kHeaderBytes);
     core::Mesh corners;
-    for (std::size_t triangle = 0; triangle < count; ++triangle) {
+    for (std::uint32_t triangle = 0; triangle < count; ++triangle) {
         const std::size_t start = kHeaderBytes + kCountBytes + (triangle * kTriangleBytes);
         for (std::size_t corner = 1; corner <= 3; ++corner) {
             const auto at = [&](std::size_t axis) {
@@ -104,8 +107,24 @@ core::Aabb corners_box(const std::vector<char>& bytes) {
             };
             corners.positions.push_back({.x = at(0), .y = at(1), .z = at(2)});
         }
+        corners.triangles.push_back({triangle * 3, (triangle * 3) + 1, (triangle * 3) + 2});
     }
-    return core::bounds(corners).value_or(core::Aabb{});
+    return corners;
+}
+
+/// The box holding every corner of the binary STL file `bytes`, as read.
+core::Aabb corners_box(const std::vector<char>& bytes) {
+    return core::bounds(triangles_of(bytes)).value_or(core::Aabb{});
+}
+
+/// That the binary STL file at `path` is closed and manifold, welded as
+/// the export welds.
+void expect_closed(const std::filesystem::path& path) {
+    const core::Mesh welded = core::weld(triangles_of(bytes_of(path)), kModelingTolerance.value());
+    ASSERT_FALSE(welded.triangles.empty());
+    const core::MeshClosure closure = core::mesh_closure(welded);
+    EXPECT_EQ(closure.boundary_edges, 0U);
+    EXPECT_EQ(closure.non_manifold_edges, 0U);
 }
 
 /// Each test's own directory, removed after it.
@@ -297,6 +316,115 @@ TEST_F(Print, OverlappingSolidsAreRefused) {
     }
 }
 
+/// `PrintOptions` that unite overlapping solids.
+PrintOptions uniting() {
+    PrintOptions options;
+    options.unite_overlaps = true;
+    return options;
+}
+
+// Asked to, the export unites overlapping solids instead of refusing them:
+// two cubes that overlap by half become one closed mesh of their union's
+// volume, reporting its progress to the whole. A cube that only touches
+// them stays a solid of its own, and so does one apart; solids joined by a
+// chain of overlaps are one union, and solids that overlap within one
+// input are united too.
+TEST_F(Print, OverlappingSolidsAreUnitedWhenAsked) {
+    const auto path = file("cubes.stl");
+    const std::array overlapping{cube(10.0), cube(10.0, 5.0)};
+    expect_refused(export_print_stl(path, overlapping, PrintOptions{}),
+                   GeometryErrorKind::InvalidArgument, "inputs 1 and 2 overlap", path);
+    const std::stop_source source;
+    const Interrupt interrupt{source.get_token()};
+    const auto united = export_print_stl(path, overlapping, uniting(), interrupt);
+    ASSERT_TRUE(united.has_value()) << united.error().message;
+    EXPECT_EQ(united->solids, 1U);
+    EXPECT_EQ(united->united, 2U);
+    EXPECT_NEAR(united->volume, 1500.0, 1e-9);
+    EXPECT_NEAR(united->bounds.max.x - united->bounds.min.x, 15.0, 1e-6);
+    EXPECT_DOUBLE_EQ(interrupt.fraction(), 1.0);
+    expect_closed(path);
+
+    const std::array four{cube(10.0), cube(10.0, 5.0), cube(10.0, 15.0), cube(10.0, 40.0)};
+    const auto beside = export_print_stl(path, four, uniting());
+    ASSERT_TRUE(beside.has_value()) << beside.error().message;
+    EXPECT_EQ(beside->solids, 3U);
+    EXPECT_EQ(beside->united, 2U);
+    EXPECT_NEAR(beside->volume, 3500.0, 1e-9);
+
+    // The first two stand apart, and the third overlaps both: one chain.
+    const std::array chain{cube(10.0), cube(10.0, 14.0), cube(10.0, 8.0)};
+    const auto chained = export_print_stl(path, chain, uniting());
+    ASSERT_TRUE(chained.has_value()) << chained.error().message;
+    EXPECT_EQ(chained->solids, 1U);
+    EXPECT_EQ(chained->united, 3U);
+    EXPECT_NEAR(chained->volume, 2400.0, 1e-9);
+    expect_closed(path);
+
+    TopoDS_Compound both;
+    const BRep_Builder builder;
+    builder.MakeCompound(both);
+    builder.Add(both, detail::ShapeAccess::occt(overlapping[0]));
+    builder.Add(both, detail::ShapeAccess::occt(overlapping[1]));
+    const std::array one{detail::ShapeAccess::wrap(both)};
+    const auto inside = export_print_stl(path, one, uniting());
+    ASSERT_TRUE(inside.has_value()) << inside.error().message;
+    EXPECT_EQ(inside->solids, 1U);
+    EXPECT_EQ(inside->united, 2U);
+    EXPECT_NEAR(inside->volume, 1500.0, 1e-9);
+
+    const std::array apart{cube(10.0), cube(10.0, 10.0)};
+    const auto none = export_print_stl(path, apart, uniting());
+    ASSERT_TRUE(none.has_value()) << none.error().message;
+    EXPECT_EQ(none->solids, 2U);
+    EXPECT_EQ(none->united, 0U);
+}
+
+// A union counts the solids it holds, not its shells: two balls 1.998 mm
+// apart overlap by less than the print deflection, so they are united but
+// their meshes stay apart, two solids in one mesh; a hollow ball united
+// with a cube is one solid, its cavity none.
+TEST_F(Print, AUnionCountsTheSolidsItHolds) {
+    const auto path = file("pieces.stl");
+    const std::array balls{made(make_sphere({.x = 0, .y = 0, .z = 0}, Millimetres{1.0})),
+                           made(make_sphere({.x = 1.998, .y = 0, .z = 0}, Millimetres{1.0}))};
+    const auto apart = export_print_stl(path, balls, uniting());
+    ASSERT_TRUE(apart.has_value()) << apart.error().message;
+    EXPECT_EQ(apart->united, 2U);
+    EXPECT_EQ(apart->solids, 2U);
+
+    const Shape inner = made(make_sphere({.x = 0, .y = 0, .z = 0}, Millimetres{3.0}));
+    const std::array hollow{
+        made(boolean_difference(made(make_sphere({.x = 0, .y = 0, .z = 0}, Millimetres{5.0})),
+                                std::span{&inner, 1})),
+        cube(4.0, 4.0)};
+    const auto one = export_print_stl(path, hollow, uniting());
+    ASSERT_TRUE(one.has_value()) << one.error().message;
+    EXPECT_EQ(one->united, 2U);
+    EXPECT_EQ(one->solids, 1U);
+    expect_closed(path);
+}
+
+// Curved solids unite closed too: a cylinder through a torus's tube is one
+// mesh, whose volume is the kernel's union's less what meshing at the
+// print deflection loses: chords within 5 µm of a circle of 0.8 mm cut off
+// under (4/3)(0.005/0.8), about 0.8 %, of its area.
+TEST_F(Print, CylinderThroughATorusUnitesClosed) {
+    const std::array parts{made(make_torus({.x = 0, .y = 0, .z = 0}, {.x = 0, .y = 0, .z = 1},
+                                           Millimetres{5.0}, Millimetres{1.0})),
+                           made(make_cylinder({.x = 5, .y = 0, .z = -3}, {.x = 0, .y = 0, .z = 1},
+                                              Millimetres{0.8}, Millimetres{6.0}))};
+    const auto path = file("torus.stl");
+    const auto united = export_print_stl(path, parts, uniting());
+    ASSERT_TRUE(united.has_value()) << united.error().message;
+    EXPECT_EQ(united->solids, 1U);
+    EXPECT_EQ(united->united, 2U);
+    expect_closed(path);
+    const double kernel = volume(made(boolean_union(parts))).value_or(0.0);
+    EXPECT_LT(united->volume, kernel);
+    EXPECT_GT(united->volume, kernel * (1.0 - 1e-2));
+}
+
 // The cheap test before the boolean (#116): two balls whose boxes meet but
 // that stand 1.3 mm apart are told apart by their distance, and no boolean
 // measures them; two cubes face to face come within the tolerance, and the
@@ -485,6 +613,21 @@ TEST_F(Print, StopAtEachCheckWritesNothing) {
     ASSERT_EQ(checks, (std::vector{Copy, Copy, Pair, Distance, Boolean, Mesh, Mesh, Write}));
     std::filesystem::remove(path);
     expect_stopped_at_each(path, touching, PrintOptions{}, checks.size());
+}
+
+// A stop requested in mid-union writes nothing, nor one at any other
+// place an export that unites looks for it: two cubes that overlap, and a
+// third that touches the second, are three solids copied, two pairs
+// measured, three solids meshed, one union and the write.
+TEST_F(Print, StopInMidUnionWritesNothing) {
+    const std::array three{cube(10.0), cube(10.0, 5.0), cube(10.0, 15.0)};
+    const auto path = file("united.stl");
+    const std::vector<PrintCheck> checks = checks_of(path, three, uniting());
+    using enum PrintCheck;
+    ASSERT_EQ(checks, (std::vector{Copy, Copy, Copy, Pair, Distance, Boolean, Pair, Distance,
+                                   Boolean, Mesh, Mesh, Mesh, Unite, Write}));
+    std::filesystem::remove(path);
+    expect_stopped_at_each(path, three, uniting(), checks.size());
 }
 
 // An export not stopped reports its progress through to the whole: two

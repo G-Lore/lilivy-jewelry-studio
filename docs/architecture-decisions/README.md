@@ -32,7 +32,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR024](adr024-long-geometry-runs-on-one-worker-on-isolated-shapes.md) | Long geometry runs on one worker, on isolated shapes; `geometry` gives an interrupt and a deep copy, and starts no thread | Accepted |
 | [ADR025](adr025-settings-are-bodies-made-from-a-gem-at-command-time.md) | Settings are plain bodies made from a gem when the command runs, on a Settings layer, with no role and no link | Accepted |
 | [ADR026](adr026-opennurbs-through-an-overlay-port.md) | openNURBS comes through an overlay vcpkg port, static, and stays in `geometry`; a `.3dm` file is untrusted input | Accepted |
-| [ADR027](adr027-mesh-repair-with-manifold.md) | An imported mesh is welded, checked and united with Manifold, and built without sewing; sewn only where it does not close | Accepted |
+| [ADR027](adr027-mesh-repair-with-manifold.md) | An imported mesh is welded, checked and united with Manifold, and built without sewing; sewn only where it does not close (amended: overlapping parts united for printing, on request) | Accepted |
 
 ## When to write one
 
