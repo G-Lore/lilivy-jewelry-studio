@@ -268,6 +268,29 @@ std::expected<void, QString> export_file(const geometry::Document& document,
         return std::unexpected{
             tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
     }
+    auto found = export_objects(document, ids);
+    if (!found) {
+        return std::unexpected{std::move(found).error()};
+    }
+    const std::vector<geometry::ExportObject>& objects = *found;
+    if (*kind == FileKind::Step) {
+        if (auto written = geometry::export_step(to_path(path), objects); !written) {
+            return std::unexpected{reason(written.error())};
+        }
+        return {};
+    }
+    std::vector<geometry::Shape> shapes;
+    shapes.reserve(objects.size());
+    std::ranges::transform(objects, std::back_inserter(shapes), &geometry::ExportObject::shape);
+    if (auto written = geometry::export_stl(to_path(path), shapes, kDisplayDeflection, true);
+        !written) {
+        return std::unexpected{reason(written.error())};
+    }
+    return {};
+}
+
+std::expected<std::vector<geometry::ExportObject>, QString> export_objects(
+    const geometry::Document& document, std::span<const geometry::ObjectId> ids) {
     if (ids.empty()) {
         return std::unexpected{tr("Nothing to export")};
     }
@@ -288,20 +311,7 @@ std::expected<void, QString> export_file(const geometry::Document& document,
                                                  .colour = layer->get().colour,
                                                  .shape = found.shape});
     }
-    if (*kind == FileKind::Step) {
-        if (auto written = geometry::export_step(to_path(path), objects); !written) {
-            return std::unexpected{reason(written.error())};
-        }
-        return {};
-    }
-    std::vector<geometry::Shape> shapes;
-    shapes.reserve(objects.size());
-    std::ranges::transform(objects, std::back_inserter(shapes), &geometry::ExportObject::shape);
-    if (auto written = geometry::export_stl(to_path(path), shapes, kDisplayDeflection, true);
-        !written) {
-        return std::unexpected{reason(written.error())};
-    }
-    return {};
+    return objects;
 }
 
 std::expected<PrintOrder, QString> print_order(const geometry::Document& document,
