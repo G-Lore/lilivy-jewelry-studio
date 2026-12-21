@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "lilivy/geometry/model.hpp"
@@ -153,9 +154,17 @@ public:
 
     /// Writes the selected objects, or all the document's objects, to the
     /// STEP or STL file at `path` (`ui::export_file`), and says what happened
-    /// in the status bar. What File > Export Selected and File > Export All
-    /// do once their dialog has a file; returns whether it was written.
-    /// Refused, with the reason in the status bar, while a job runs.
+    /// in the status bar; returns whether it was written. A `.3dm` file is
+    /// written as a job on the document's worker instead (ADR026,
+    /// `ui::exports_as_job`): what it writes is read here
+    /// (`ui::export_objects`), its shapes isolated, the file written on the
+    /// worker (`ui::export_rhino`) in a folder of its own beside `path`, and
+    /// moved into place by the landing, as `print_to` writes; a cancel
+    /// leaves the file that was there. A command that waits is ended before
+    /// that job starts, as Esc ends it; returns whether the job started.
+    /// What File > Export Selected and File > Export All do once their
+    /// dialog has a file. Refused, with the reason in the status bar, while
+    /// a job runs.
     bool export_to(const QString& path, bool selected_only);
 
     /// What Export for Printing hands what it wrote to, when its job lands.
@@ -217,6 +226,9 @@ private:
     /// returns whether it was written.
     bool save();
     bool choose_save_as();
+    /// `export_to` for a `.3dm` name: the export of the objects `ids` as a
+    /// job. Returns whether it started.
+    bool export_in_job(const QString& path, std::span<const geometry::ObjectId> ids);
     void choose_import();
     void choose_export(bool selected_only);
     void choose_print();

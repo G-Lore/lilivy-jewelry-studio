@@ -686,12 +686,86 @@ bool MainWindow::export_to(const QString& path, bool selected_only) {
         report(selected_only ? tr("Nothing is selected") : tr("The document is empty"));
         return false;
     }
+    if (exports_as_job(path)) {
+        return export_in_job(path, ids);
+    }
     if (auto written = export_file(document, ids, path); !written) {
         report(written.error());
         return false;
     }
     report(tr("Exported to %1").arg(QFileInfo(path).fileName()));
     return true;
+}
+
+bool MainWindow::export_in_job(const QString& path, std::span<const geometry::ObjectId> ids) {
+    auto objects = export_objects(document_->document(), ids);
+    if (!objects) {
+        report(objects.error());
+        return false;
+    }
+    // Copied here, on the UI thread, so that the job shares no kernel
+    // object with the document (ADR024): each shape isolated in its input,
+    // and the rest of each object, its name, layer and colour, held apart.
+    std::vector<JobInput> inputs;
+    inputs.reserve(objects->size());
+    std::vector<geometry::ExportObject> labels;
+    labels.reserve(objects->size());
+    for (std::size_t index = 0; index < objects->size(); ++index) {
+        geometry::ExportObject& object = (*objects)[index];
+        auto shape = geometry::isolated(object.shape);
+        if (!shape) {
+            report(QString::fromStdString(shape.error().message));
+            return false;
+        }
+        inputs.push_back({.id = ids[index], .shape = *shape, .mesh = {}});
+        // Its shape the isolated one too, never the document's, which the
+        // job must not hold; replaced on the worker by its input's own.
+        object.shape = *std::move(shape);
+        labels.push_back(std::move(object));
+    }
+    // A command that waits could finish no edit while the export runs: it
+    // ends first, as Esc ends it.
+    if (commands_->waiting()) {
+        commands_->escape();
+    }
+    const QPointer<MainWindow> window{this};
+    const QString file = QFileInfo(path).fileName();
+    // Written in a folder of its own beside `path` and moved into place by
+    // the landing, as Export for Printing writes (`print_to`): a cancel
+    // leaves the file that was there.
+    auto staging = staging_beside(path);
+    if (staging == nullptr) {
+        report(tr("%1: the file cannot be written").arg(file));
+        return false;
+    }
+    const QString staged = staging->filePath(file);
+    const bool started = document_->jobs().start(
+        tr("Export"), std::move(inputs),
+        [labels = std::move(labels), path, staged, staging = std::move(staging), window, file](
+            std::span<const JobInput> given, const geometry::Interrupt& interrupt) mutable
+            -> std::expected<Landing, geometry::GeometryError> {
+            for (std::size_t index = 0; index < labels.size() && index < given.size(); ++index) {
+                labels[index].shape = given[index].shape;
+            }
+            auto written = export_rhino(labels, staged, interrupt);
+            // A cancel is the runner's to say; a refusal, the status bar's.
+            if (!written && written.error().kind == geometry::GeometryErrorKind::Cancelled) {
+                return std::unexpected{written.error()};
+            }
+            return Landing{[window, file, path, staged, staging = std::move(staging),
+                            written = std::move(written)]() mutable {
+                const std::optional<QString> failure = place_file(written, staged, path);
+                staging.reset();
+                if (!window) {
+                    return;
+                }
+                window->report(failure ? *failure : tr("Exported to %1").arg(file));
+            }};
+        });
+    if (started) {
+        report(tr("Exporting to %1… (Esc cancels)").arg(file));
+    }
+    return started;
 }
 
 bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& options,
@@ -809,17 +883,25 @@ void MainWindow::choose_export(bool selected_only) {
     }
     const QString step = tr("STEP (*.step *.stp)");
     const QString stl = tr("STL (*.stl)");
+    const QString rhino = tr("Rhino 3DM (*.3dm)");
     QFileDialog dialog(this, selected_only ? tr("Export Selected") : tr("Export All"));
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setNameFilters({step, stl});
+    dialog.setNameFilters({step, stl, rhino});
     // The dialog appends the chosen filter's extension to a name typed
     // without one before it asks about overwriting, so the question is
     // asked about the file that will really be written.
     dialog.setDefaultSuffix(u"step"_s);
-    connect(&dialog, &QFileDialog::filterSelected, &dialog, [&dialog, stl](const QString& filter) {
-        dialog.setDefaultSuffix(filter == stl ? u"stl"_s : u"step"_s);
-    });
+    connect(&dialog, &QFileDialog::filterSelected, &dialog,
+            [&dialog, stl, rhino](const QString& filter) {
+                QString suffix = u"step"_s;
+                if (filter == stl) {
+                    suffix = u"stl"_s;
+                } else if (filter == rhino) {
+                    suffix = u"3dm"_s;
+                }
+                dialog.setDefaultSuffix(suffix);
+            });
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) {
         return;
     }

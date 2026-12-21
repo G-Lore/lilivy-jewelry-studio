@@ -75,11 +75,17 @@ struct Import {
 /// layer and its layer's colour; STL is binary, meshed to within
 /// `kDisplayDeflection`, and leaves out objects with no face, such as
 /// curves. Returns why not, in words for the user, if the name's extension
-/// is another (a `.3dm` file is read, not yet written), if `ids` is empty,
-/// if one names no object, or if the file cannot be written.
+/// is another (a `.3dm` file is written as a job: `exports_as_job`), if
+/// `ids` is empty, if one names no object, or if the file cannot be
+/// written.
 [[nodiscard]] std::expected<void, QString> export_file(const geometry::Document& document,
                                                        std::span<const geometry::ObjectId> ids,
                                                        const QString& path);
+
+/// Whether File > Export writes `path` as a job, on the document's worker
+/// rather than at once: a `.3dm` name, in any case, since openNURBS runs
+/// in a job only (ADR026).
+[[nodiscard]] bool exports_as_job(const QString& path);
 
 /// What an export of the objects `ids` writes for each, in their order:
 /// its name, its layer's name and its layer's colour, which every object
@@ -87,6 +93,14 @@ struct Import {
 /// not, in words for the user, if `ids` is empty or one names no object.
 [[nodiscard]] std::expected<std::vector<geometry::ExportObject>, QString> export_objects(
     const geometry::Document& document, std::span<const geometry::ObjectId> ids);
+
+/// Writes `objects` to the `.3dm` file at `path`, as a Rhino 7 archive
+/// (`geometry::export_3dm`, polling `interrupt`): what Export's job runs on
+/// the worker for a `.3dm` name. The geometry's error, nothing written, its
+/// message in words for the user; a stop is `Cancelled`.
+[[nodiscard]] std::expected<void, geometry::GeometryError> export_rhino(
+    std::span<const geometry::ExportObject> objects, const QString& path,
+    const geometry::Interrupt& interrupt);
 
 /// What File > Export for Printing wrote: the file's report, what its metal
 /// objects weigh cast, and how many gems it left out.

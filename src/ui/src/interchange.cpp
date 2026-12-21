@@ -289,6 +289,11 @@ std::expected<void, QString> export_file(const geometry::Document& document,
     return {};
 }
 
+bool exports_as_job(const QString& path) {
+    const auto kind = kind_of(path);
+    return kind && *kind == FileKind::Rhino;
+}
+
 std::expected<std::vector<geometry::ExportObject>, QString> export_objects(
     const geometry::Document& document, std::span<const geometry::ObjectId> ids) {
     if (ids.empty()) {
@@ -312,6 +317,12 @@ std::expected<std::vector<geometry::ExportObject>, QString> export_objects(
                                                  .shape = found.shape});
     }
     return objects;
+}
+
+std::expected<void, geometry::GeometryError> export_rhino(
+    std::span<const geometry::ExportObject> objects, const QString& path,
+    const geometry::Interrupt& interrupt) {
+    return geometry::export_3dm(to_path(path), objects, geometry::RhinoExportOptions{}, interrupt);
 }
 
 std::expected<PrintOrder, QString> print_order(const geometry::Document& document,

@@ -264,6 +264,8 @@ from a `.lilivy` file.
   `print_order` and `print_shapes` (`interchange.hpp`), what the File menu
   runs once its dialog has a file: Import reads the file in a job on the
   document's worker, given a copy of the layer table, and lands one edit;
+  Export Selected and Export All write STEP and STL on the UI thread and
+  `.3dm` in a job (`exports_as_job`, `export_objects`, `export_rhino`);
   Export for Printing reads its order
   (gems left out, the metal objects weighed cast) on the UI thread and
   writes the file in a job on the document's worker, which Esc cancels:
@@ -416,7 +418,8 @@ from a `.lilivy` file.
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
   time on a `std::jthread`; `union`, `difference`, `intersection`,
   `cutter`, `cut gems`, `head`, `gems along`, `halo` and `pave` are jobs, and
-  so are File > Import and File > Export for Printing. A command checks its selection on the UI thread, then
+  so are File > Import, File > Export for Printing and an export to
+  `.3dm`. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result
@@ -565,7 +568,11 @@ the ids the new layers will get are known before the group is applied
 table the job was given. The landing pushes the group, so one Ctrl+Z
 takes the objects and the layers away, and says in the status bar what
 was left out of a Rhino file or done to an STL mesh (`Import::notes`). An
-export reads the model and writes the file; it changes nothing.
+export reads the model and writes the file; it changes nothing. A STEP or
+STL export runs on the UI thread; a `.3dm` export (`ui::exports_as_job`)
+runs as the job "Export", on isolated copies of the shapes
+(`ui::export_objects`), into a folder beside the file that the landing
+moves into place, so that a cancel leaves the file that was there.
 
 Reading a `.lilivy` file (`geometry::load_document`) takes the edit path
 too, on a new `Document`: the reader checks the container and the
