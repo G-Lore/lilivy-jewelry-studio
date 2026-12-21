@@ -47,12 +47,21 @@ struct PrintOptions {
     double shrinkage = 0.0;
     /// Binary STL, else ASCII.
     bool binary = true;
+    /// Unite solids that overlap into one closed mesh each, rather than
+    /// refuse them. Off unless asked for: a union changes the part, and
+    /// overlapping solids are as often a design's mistake as its intent.
+    bool unite_overlaps = false;
 };
 
 /// What `export_print_stl` wrote.
 struct PrintReport {
-    /// The solids in the file, every shape's together.
+    /// The solids in the file, every shape's together: a union of solids
+    /// that overlap counts as one, unless solids that overlap by less than
+    /// the deflection mesh apart, which stay two.
     std::size_t solids = 0;
+    /// The solids that went into a union (`PrintOptions::unite_overlaps`):
+    /// 0 when none overlap, or when they are refused.
+    std::size_t united = 0;
     /// Its triangles.
     std::size_t triangles = 0;
     /// The volume its triangles enclose, in cubic millimetres, as written:
@@ -85,8 +94,15 @@ struct PrintReport {
 /// cube of `kModelingTolerance`; solids that only touch do not. The volume
 /// is measured by a boolean, the costly part of the check, only for solids
 /// that come within the tolerance of each other or lie one inside the
-/// other: their least distance is found first (`overlap_booleans`). More than
-/// `kPrintTriangleCap` triangles are refused.
+/// other: their least distance is found first (`overlap_booleans`).
+///
+/// With `unite_overlaps`, solids that overlap are united instead: once
+/// each is meshed, welded and found closed, the solids joined by a chain
+/// of overlapping pairs become one mesh, their union on the mesh (Manifold,
+/// ADR027), which must be closed and manifold too, written at the place of
+/// the group's first solid (`united`). Solids that only touch stay apart.
+/// More than `kPrintTriangleCap` triangles are refused, before a union and
+/// after it.
 ///
 /// Everything is then scaled by `1 / (1 − shrinkage)` about the centre of
 /// the solids' bounding box, and written in millimetres, one shell per
@@ -98,11 +114,12 @@ struct PrintReport {
     const PrintOptions& options) noexcept;
 
 /// `export_print_stl`, polling `interrupt` for a stop between two solids
-/// checked for overlap and two solids meshed, and from inside each overlap
-/// check (its distance and its boolean), and reporting its progress to it:
-/// every pair checked and every
-/// solid meshed is one stage. Stopped, it is `Cancelled`, and writes
-/// nothing: no stop is seen once the file is being written.
+/// checked for overlap, two solids meshed and two unions, from inside each
+/// overlap check (its distance and its boolean) and between a union's
+/// steps, and reporting its progress to it: every pair checked and every
+/// solid meshed is one stage, and so is uniting them all. Stopped, it is
+/// `Cancelled`, and writes nothing: no stop is seen once the file is being
+/// written.
 [[nodiscard]] std::expected<PrintReport, GeometryError> export_print_stl(
     const std::filesystem::path& path, std::span<const Shape> shapes, const PrintOptions& options,
     const Interrupt& interrupt) noexcept;

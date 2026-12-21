@@ -139,3 +139,52 @@ Not provided, and rejected for now:
   libraries; on Windows, Manifold is a DLL with Clipper2 linked into it.
 - `polyhedron_solid` is unchanged for gems and cutters: their faces are
   made as before, and only a mesh's triangles store their edges' lines.
+
+## Amendment, 2026-12-21: overlapping parts united for printing
+
+Export for Printing refused solids that overlap, "union them, or leave
+one out", since a slicer reads two overlapping shells as one part or as
+none. Uniting them first is a boolean in the document, which changes the
+design to make one file. The file is a mesh anyway, so the export can
+unite on the mesh instead, with the library this record already brings.
+
+**Decision.** `PrintOptions::unite_overlaps`, off by default (the owner's
+answer of 2026-12-19, Q6). When it is set:
+
+1. Overlap is found as before: a pair whose boxes meet, then its least
+   distance, then its common volume by the kernel's boolean, past the
+   cube of the modelling tolerance. One definition of "overlap" serves
+   the refusal and the union, and solids that only touch stay apart.
+2. Each solid is meshed, welded and checked closed, as before.
+3. The solids joined by a chain of overlapping pairs form a group, and
+   each group is united with `detail::unite` (Manifold's `BatchBoolean`,
+   serial). The union must be closed and manifold (`core::mesh_closure`),
+   and it takes the place of the group's first solid in the file.
+4. `PrintReport::united` counts the solids that went into a union, and
+   the triangle cap is checked again after it. `PrintReport::solids`
+   counts a union's pieces that enclose a volume: two solids that overlap
+   by less than the print deflection can mesh apart (two balls of 1 mm
+   1.998 mm apart do), and stay two; a cavity is no solid.
+
+The union is one more stage of the progress. `unite` polls the
+`Interrupt` before each body and before the union. The export looks for
+a stop at every one of its places, and a test can ask for one at any of
+them through the internal `detail::export_print_stl` with a probe
+(`print_checks.hpp`, #122).
+
+Rejected:
+
+- **On by default.** A union changes the part: overlapping solids are as
+  often a mistake to fix as a join that was meant.
+- **Unite every solid, overlapping or not.** One `BatchBoolean` of all
+  shells would merge parts that only touch, which the export writes
+  apart today, and pay for solids that need nothing.
+- **Find overlap with Manifold (`shared_volumes`).** Faster on the mesh,
+  but then the refusal and the union would disagree near the tolerance.
+
+**Consequences.** A design whose parts overlap prints in one step,
+without a boolean in the document. The union's volume is the meshed
+solids' union: under the kernel's by what meshing at the print
+deflection loses (0.4 % for a cylinder through a torus's tube of 1 mm,
+at 5 µm). Where the surfaces cross, the union cuts new triangles, so a
+file can hold more than its solids' meshes did.

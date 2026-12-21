@@ -27,6 +27,7 @@
 #include <fstream>
 #include <functional>
 #include <numbers>
+#include <numeric>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,6 +44,7 @@
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "manifold_mesh.hpp"
 #include "print_checks.hpp"
 #include "progress.hpp"
 #include "shape_access.hpp"
@@ -246,16 +248,23 @@ std::vector<Pair> meeting(const std::vector<Solid>& solids) {
     return pairs;
 }
 
-/// Refuses solids that overlap among `pairs`: of those that do not stand
-/// apart (`stand_apart`), by their common volume. Each pair is one of
-/// `steps` stages of the interrupt, from the first. How many pairs the
-/// boolean measured.
-std::expected<std::size_t, GeometryError> check_apart(const std::vector<Solid>& solids,
-                                                      const std::vector<Pair>& pairs,
-                                                      std::size_t steps, const Watch& watch) {
+/// What the overlap check found: how many pairs the boolean measured, and
+/// the pairs that overlap, when they are to be united rather than refused.
+struct Overlaps {
+    std::size_t measured = 0;
+    std::vector<Pair> pairs;
+};
+
+/// Finds the solids that overlap among `pairs`: of those that do not stand
+/// apart (`stand_apart`), by their common volume. Refuses the first pair
+/// that overlaps, unless `uniting` is set, when each is kept. Each pair is
+/// one of `steps` stages of the interrupt, from the first.
+std::expected<Overlaps, GeometryError> check_apart(const std::vector<Solid>& solids,
+                                                   const std::vector<Pair>& pairs, bool uniting,
+                                                   std::size_t steps, const Watch& watch) {
     const double tolerance = kModelingTolerance.value();
     const double least = tolerance * tolerance * tolerance;
-    std::size_t measured = 0;
+    Overlaps found;
     for (std::size_t step = 0; step < pairs.size(); ++step) {
         if (watch.stopped_at(PrintCheck::Pair)) {
             return cancelled();
@@ -270,12 +279,16 @@ std::expected<std::size_t, GeometryError> check_apart(const std::vector<Solid>& 
         if (*apart) {
             continue;
         }
-        ++measured;
+        ++found.measured;
         const auto shared = common_volume(a, b, watch);
         if (!shared) {
             return std::unexpected{shared.error()};
         }
         if (*shared <= least) {
+            continue;
+        }
+        if (uniting) {
+            found.pairs.push_back(pairs.at(step));
             continue;
         }
         return detail::fail(
@@ -286,14 +299,28 @@ std::expected<std::size_t, GeometryError> check_apart(const std::vector<Solid>& 
                 : std::format("inputs {} and {} overlap: union them, or leave one out", a.input,
                               b.input));
     }
-    return measured;
+    return found;
+}
+
+/// The refusal of a file of more than `kPrintTriangleCap` triangles.
+std::unexpected<GeometryError> too_many_triangles() {
+    return detail::fail(
+        GeometryErrorKind::InvalidArgument,
+        std::format("the file would hold more than {} triangles: print at a coarser deflection",
+                    kPrintTriangleCap));
+}
+
+/// Whether a mesh's `closure` is that of a closed and manifold mesh.
+bool closed(const core::MeshClosure& closure) {
+    return closure.boundary_edges == 0 && closure.non_manifold_edges == 0;
 }
 
 /// Meshes every solid for the file, welded, and refuses one whose mesh is
 /// not closed and manifold, or more triangles than the cap. Each solid is
-/// one of `steps` stages of the interrupt, the last ones.
+/// one of `steps` stages of the interrupt, from `first_stage`.
 std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Solid>& solids,
                                                            const PrintOptions& options,
+                                                           std::size_t first_stage,
                                                            std::size_t steps, const Watch& watch) {
     const double angular = options.angular_deflection.value() * std::numbers::pi / 180.0;
     std::vector<Shell> shells;
@@ -303,7 +330,7 @@ std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Sol
         if (watch.stopped_at(PrintCheck::Mesh)) {
             return cancelled();
         }
-        watch.interrupt().stage(steps - solids.size() + index, steps);
+        watch.interrupt().stage(first_stage + index, steps);
         const Solid& solid = solids.at(index);
         auto mesh = detail::triangulate(solid.shape, options.deflection, angular);
         if (!mesh) {
@@ -315,7 +342,7 @@ std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Sol
                                 std::format("input {} meshes into no triangle", solid.input));
         }
         const core::MeshClosure closure = core::mesh_closure(shell);
-        if (closure.boundary_edges != 0 || closure.non_manifold_edges != 0) {
+        if (!closed(closure)) {
             return detail::fail(
                 GeometryErrorKind::KernelFailure,
                 std::format("input {} does not mesh closed: {} open edges and {} edges of more "
@@ -324,16 +351,169 @@ std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Sol
         }
         triangles += shell.triangles.size();
         if (triangles > kPrintTriangleCap) {
-            return detail::fail(
-                GeometryErrorKind::InvalidArgument,
-                std::format("the file would hold more than {} triangles: print at a coarser "
-                            "deflection",
-                            kPrintTriangleCap));
+            return too_many_triangles();
         }
         shells.push_back(std::move(shell));
         watch.interrupt().report(1.0);
     }
     return shells;
+}
+
+/// The solids that overlap, in groups, by their places in the list: two
+/// solids are in one group when a chain of overlapping pairs joins them.
+/// Each group holds two or more, in order, and the groups come in the
+/// order of their first solids.
+std::vector<std::vector<std::size_t>> groups_of(std::size_t count,
+                                                const std::vector<Pair>& overlapping) {
+    // Each solid's group is named by its first solid.
+    std::vector<std::size_t> group(count);
+    std::ranges::iota(group, std::size_t{0});
+    for (const Pair& pair : overlapping) {
+        const std::size_t one = group.at(pair.first);
+        const std::size_t other = group.at(pair.second);
+        std::ranges::replace(group, std::max(one, other), std::min(one, other));
+    }
+    std::vector<std::vector<std::size_t>> groups;
+    for (std::size_t first = 0; first < count; ++first) {
+        std::vector<std::size_t> members;
+        for (std::size_t index = first; index < count; ++index) {
+            if (group.at(index) == first) {
+                members.push_back(index);
+            }
+        }
+        if (members.size() > 1) {
+            groups.push_back(std::move(members));
+        }
+    }
+    return groups;
+}
+
+/// The inputs `members`' solids came from, in words: "input 2", "inputs 1
+/// and 2", "inputs 1, 2 and 4".
+std::string inputs_of(const std::vector<Solid>& solids, const std::vector<std::size_t>& members) {
+    std::vector<std::size_t> inputs(members.size());
+    std::ranges::transform(members, inputs.begin(),
+                           [&solids](std::size_t member) { return solids.at(member).input; });
+    std::ranges::sort(inputs);
+    const auto [last, end] = std::ranges::unique(inputs);
+    inputs.erase(last, end);
+    if (inputs.size() == 1) {
+        return std::format("input {}", inputs.front());
+    }
+    std::string named = "inputs ";
+    for (std::size_t index = 0; index < inputs.size(); ++index) {
+        if (index + 1 == inputs.size()) {
+            named += " and ";
+        } else if (index > 0) {
+            named += ", ";
+        }
+        named += std::format("{}", inputs.at(index));
+    }
+    return named;
+}
+
+/// What uniting the overlapping solids left: the shells for the file, in
+/// order, the solids they hold, and how many solids went into a union.
+struct United {
+    std::vector<Shell> shells;
+    std::size_t solids = 0;
+    std::size_t united = 0;
+};
+
+/// How many solids `mesh`, a union, holds: its pieces of triangles joined
+/// by their corners that enclose a volume wound outward. Solids found to
+/// overlap by less than the print deflection can mesh apart and stay two
+/// pieces; a cavity is a piece of its own, wound inward, and not a solid.
+std::size_t solids_in(const core::Mesh& mesh) {
+    // Each corner's piece, named by one corner of it.
+    std::vector<std::uint32_t> piece(mesh.positions.size());
+    std::ranges::iota(piece, std::uint32_t{0});
+    const auto root = [&piece](std::uint32_t corner) {
+        while (piece.at(corner) != corner) {
+            piece.at(corner) = piece.at(piece.at(corner));
+            corner = piece.at(corner);
+        }
+        return corner;
+    };
+    for (const auto& [a, b, c] : mesh.triangles) {
+        piece.at(root(b)) = root(a);
+        piece.at(root(c)) = root(a);
+    }
+    // Six times the signed volume each piece encloses, as `core::volume`
+    // sums it: the tetrahedra its triangles make with the origin.
+    std::vector<double> enclosed(mesh.positions.size(), 0.0);
+    for (const auto& [a, b, c] : mesh.triangles) {
+        const core::Point3& p = mesh.positions.at(a);
+        const core::Point3& q = mesh.positions.at(b);
+        const core::Point3& r = mesh.positions.at(c);
+        enclosed.at(root(a)) += (p.x * ((q.y * r.z) - (q.z * r.y))) -
+                                (p.y * ((q.x * r.z) - (q.z * r.x))) +
+                                (p.z * ((q.x * r.y) - (q.y * r.x)));
+    }
+    return static_cast<std::size_t>(
+        std::ranges::count_if(enclosed, [](double volume) { return volume > 0.0; }));
+}
+
+/// Unites each group of overlapping solids' `shells` (`detail::unite`)
+/// into one mesh, put at the place of the group's first solid, and checks
+/// that it is closed and manifold. The union is the last of `steps` stages
+/// of the interrupt; each group is a share of it.
+std::expected<United, GeometryError> unite_overlapping(
+    std::vector<Shell> shells, const std::vector<Solid>& solids,
+    const std::vector<std::vector<std::size_t>>& groups, std::size_t steps, const Watch& watch) {
+    watch.interrupt().stage(steps - 1, steps);
+    std::vector<bool> taken(shells.size(), false);
+    std::size_t united = 0;
+    std::size_t pieces = 0;  // The solids the unions hold.
+    for (std::size_t at = 0; at < groups.size(); ++at) {
+        // The union looks for a stop before each solid and before it unites
+        // them.
+        watch.at(PrintCheck::Unite);
+        const std::vector<std::size_t>& members = groups.at(at);
+        std::vector<core::Mesh> bodies;
+        bodies.reserve(members.size());
+        for (const std::size_t member : members) {
+            bodies.push_back(std::move(shells.at(member)));
+            taken.at(member) = true;
+        }
+        auto mesh = detail::unite(bodies, watch.interrupt());
+        if (!mesh) {
+            GeometryError error = std::move(mesh).error();
+            if (error.kind == GeometryErrorKind::Cancelled) {
+                return cancelled();
+            }
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                error.kind == GeometryErrorKind::InvalidArgument
+                                    ? std::format("{} cannot be united: the mesh of one {}",
+                                                  inputs_of(solids, members), error.message)
+                                    : std::format("{} cannot be united: {}",
+                                                  inputs_of(solids, members), error.message));
+        }
+        const core::MeshClosure closure = core::mesh_closure(*mesh);
+        if (mesh->triangles.empty() || !closed(closure)) {
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                std::format("the union of {} is not closed: {} open edges and {} edges of more "
+                            "than two triangles",
+                            inputs_of(solids, members), closure.boundary_edges,
+                            closure.non_manifold_edges));
+        }
+        pieces += solids_in(*mesh);
+        shells.at(members.front()) = *std::move(mesh);
+        taken.at(members.front()) = false;
+        united += members.size();
+        watch.interrupt().report(static_cast<double>(at + 1) / static_cast<double>(groups.size()));
+    }
+    United done{.shells = {}, .solids = 0, .united = united};
+    for (std::size_t index = 0; index < shells.size(); ++index) {
+        if (!taken.at(index)) {
+            done.shells.push_back(std::move(shells.at(index)));
+        }
+    }
+    // A union's shell holds `pieces` solids among them; any other, one.
+    done.solids = done.shells.size() - groups.size() + pieces;
+    watch.interrupt().report(1.0);
+    return done;
 }
 
 /// Scales every shell by `scale` about the centre of their common bounding
@@ -518,16 +698,29 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
             return std::unexpected{std::move(solids).error()};
         }
         // Every pair checked and every solid meshed is one stage of the
-        // progress: one kernel run each.
+        // progress, one kernel run each; uniting the solids that overlap,
+        // when asked, is the last.
+        const bool uniting = options.unite_overlaps;
         const std::vector<Pair> pairs = meeting(*solids);
-        const std::size_t steps = pairs.size() + solids->size();
-        const auto measured = check_apart(*solids, pairs, steps, watch);
-        if (!measured) {
-            return std::unexpected{measured.error()};
+        const std::size_t steps = pairs.size() + solids->size() + (uniting ? 1 : 0);
+        const auto overlaps = check_apart(*solids, pairs, uniting, steps, watch);
+        if (!overlaps) {
+            return std::unexpected{overlaps.error()};
         }
-        auto shells = shells_of(*solids, options, steps, watch);
-        if (!shells) {
-            return std::unexpected{std::move(shells).error()};
+        auto meshed = shells_of(*solids, options, pairs.size(), steps, watch);
+        if (!meshed) {
+            return std::unexpected{std::move(meshed).error()};
+        }
+        const std::size_t count = meshed->size();
+        United shells{.shells = *std::move(meshed), .solids = count, .united = 0};
+        if (uniting) {
+            auto united =
+                unite_overlapping(std::move(shells.shells), *solids,
+                                  groups_of(solids->size(), overlaps->pairs), steps, watch);
+            if (!united) {
+                return std::unexpected{std::move(united).error()};
+            }
+            shells = *std::move(united);
         }
         // The last chance to stop: past it, the file is written.
         if (watch.stopped_at(PrintCheck::Write)) {
@@ -535,16 +728,22 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
         }
 
         PrintReport report;
-        report.solids = shells->size();
-        report.overlap_booleans = *measured;
+        report.solids = shells.solids;
+        report.united = shells.united;
+        report.overlap_booleans = overlaps->measured;
         report.scale = 1.0 / (1.0 - options.shrinkage);
-        report.bounds = scale_about_centre(*shells, report.scale);
-        for (const Shell& shell : *shells) {
+        report.bounds = scale_about_centre(shells.shells, report.scale);
+        for (const Shell& shell : shells.shells) {
             report.triangles += shell.triangles.size();
             report.volume += core::volume(shell);
         }
+        // A union can cut more triangles than its solids had, where their
+        // surfaces cross.
+        if (report.triangles > kPrintTriangleCap) {
+            return too_many_triangles();
+        }
         if (auto written =
-                write_file(path, *shells, report.triangles, report.scale, options.binary);
+                write_file(path, shells.shells, report.triangles, report.scale, options.binary);
             !written) {
             return std::unexpected{std::move(written).error()};
         }

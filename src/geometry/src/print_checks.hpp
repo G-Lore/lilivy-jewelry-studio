@@ -32,6 +32,10 @@ enum class PrintCheck : std::uint8_t {
     Boolean,
     /// Before each solid is meshed.
     Mesh,
+    /// Before each group of overlapping solids is united
+    /// (`PrintOptions::unite_overlaps`): the union polls for the stop
+    /// between its steps.
+    Unite,
     /// The last place, before the file is written.
     Write,
 };

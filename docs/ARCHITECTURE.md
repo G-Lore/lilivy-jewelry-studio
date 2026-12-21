@@ -159,7 +159,11 @@ from a `.lilivy` file.
   share a volume are refused, "union them, or leave one out", a pair
   whose least distance is past the modelling tolerance, neither inside
   the other, needing no boolean to tell (`PrintReport::overlap_booleans`
-  counts the pairs that did); each solid,
+  counts the pairs that did), unless `PrintOptions::unite_overlaps` asks
+  for them to be united: once meshed, each group of solids joined by
+  overlaps becomes one mesh, their union by Manifold (`detail::unite`),
+  checked closed (`PrintReport::united` counts them; ADR027, amended);
+  each solid,
   turned outward if it is inside out, is meshed on
   a copy at the print deflection (5 µm by default), welded
   (`core::weld`) and checked closed and manifold (`core::mesh_closure`)
