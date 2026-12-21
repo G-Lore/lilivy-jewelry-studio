@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/layer.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -593,22 +594,65 @@ bool MainWindow::save_to(const QString& path) {
 }
 
 bool MainWindow::import_from(const QString& path) {
-    auto imported = import_file(document_->document(), path);
-    if (!imported) {
-        report(imported.error());
+    if (refuses_while_busy()) {
         return false;
     }
-    if (!document_->push(std::move(imported->edit))) {
-        return false;  // The controller has said why (`rejected`).
+    const core::LayerTable& layers = document_->document().layers();
+    if (auto refusal = unimportable(layers, path)) {
+        report(*refusal);
+        return false;
     }
-    const QString name = QFileInfo(path).fileName();
-    report(imported->objects == 1
-               ? tr("Imported 1 object from %1").arg(name)
-               : tr("Imported %1 objects from %2").arg(imported->objects).arg(name));
-    return true;
+    // A command that waits could make no edit while the import runs: it
+    // ends first, as Esc ends it.
+    if (commands_->waiting()) {
+        commands_->escape();
+    }
+    const QPointer<MainWindow> window{this};
+    const QString file = QFileInfo(path).fileName();
+    // The layer table is copied here, on the UI thread, and the job reads
+    // nothing else of the document: every shape it lands it made itself
+    // (ADR024). No input is isolated, since none comes from the document.
+    const bool started = document_->jobs().start(
+        tr("Import"), {},
+        [layers = core::LayerTable{layers}, path, file, window](
+            std::span<const JobInput> /*inputs*/, const geometry::Interrupt& interrupt)
+            -> std::expected<Landing, geometry::GeometryError> {
+            auto imported = import_file(layers, path, interrupt);
+            // A cancel is the runner's to say; a refusal, the status bar's,
+            // as before the import was a job.
+            if (!imported && interrupt.stopped()) {
+                return std::unexpected{
+                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                            .message = "the import was cancelled"}};
+            }
+            return Landing{[window, file, imported = std::move(imported)]() mutable {
+                if (!window) {
+                    return;
+                }
+                if (!imported) {
+                    window->report(imported.error());
+                    return;
+                }
+                if (!window->document_->push(std::move(imported->edit))) {
+                    return;  // The controller has said why (`rejected`).
+                }
+                window->report(import_summary(imported->objects, imported->notes, file));
+                // All of them, where they outlast the status bar's few seconds.
+                for (const QString& note : imported->notes) {
+                    window->commands_->note(tr("%1: %2").arg(file, note));
+                }
+            }};
+        });
+    if (started) {
+        report(tr("Importing %1… (Esc cancels)").arg(file));
+    }
+    return started;
 }
 
 bool MainWindow::export_to(const QString& path, bool selected_only) {
+    if (refuses_while_busy()) {
+        return false;
+    }
     const geometry::Document& document = document_->document();
     std::vector<geometry::ObjectId> ids;
     if (selected_only) {
@@ -743,6 +787,9 @@ void MainWindow::choose_import() {
 }
 
 void MainWindow::choose_export(bool selected_only) {
+    if (refuses_while_busy()) {
+        return;
+    }
     const QString step = tr("STEP (*.step *.stp)");
     const QString stl = tr("STL (*.stl)");
     QFileDialog dialog(this, selected_only ? tr("Export Selected") : tr("Export All"));

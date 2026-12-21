@@ -317,6 +317,11 @@ public:
     /// The full names of the commands, in the order they were registered.
     [[nodiscard]] std::vector<QString> command_names() const;
 
+    /// Logs `text` as a line of its own, as a command's outcome is logged:
+    /// what the main window has to say that should outlast the status bar,
+    /// such as every note of an import.
+    void note(const QString& text);
+
     /// Whether a command waits: for picks in the views, or for an argument.
     [[nodiscard]] bool waiting() const noexcept { return prompt_.has_value(); }
 

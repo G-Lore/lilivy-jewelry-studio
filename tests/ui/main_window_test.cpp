@@ -208,6 +208,19 @@ std::optional<PrintExport> printed_to(MainWindow& window, DocumentController& do
     return printed;
 }
 
+// Runs File > Import of `path` to its end: whether its job started. Once it
+// has, its landing has run, and the status bar says what it added or why
+// it added nothing.
+bool imported_from(MainWindow& window, DocumentController& document, const QString& path) {
+    if (!window.import_from(path)) {
+        return false;
+    }
+    if (!wait_for_job(document)) {
+        qFatal("The import never ended");
+    }
+    return true;
+}
+
 // `count` balls 1 mm across in a row along X, 2 mm apart: separate
 // solids, the shape a pavé's loose beads have before they are united.
 void add_beads(DocumentController& document, int count) {
@@ -443,9 +456,10 @@ private Q_SLOTS:
         expect(4);
     }
 
-    // File > Import reads a STEP file into the document as one undo step:
-    // its objects, on the layers it names, the one the document lacks added
-    // in its object's colour. One undo takes the objects and the layer away.
+    // File > Import reads a STEP file into the document, as a job, in one undo
+    // step: its objects, on the layers it names, the one the document lacks
+    // added in its object's colour. One undo takes the objects and the layer
+    // away.
     void import_adds_objects_and_layers_in_one_step() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -463,7 +477,22 @@ private Q_SLOTS:
         QVERIFY(menu_action(window, u"file"_s, u"import"_s) != nullptr);
         QVERIFY(menu_action(window, u"file"_s, u"export_selected"_s) != nullptr);
         QVERIFY(menu_action(window, u"file"_s, u"export_all"_s) != nullptr);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        panel->run(u"box"_s);  // Waits for its arguments.
+        QVERIFY(panel->waiting());
+        // A job (ADR024): a second import and an export are refused while
+        // it runs, before anything else is checked. The command that
+        // waited could make no edit meanwhile: it has ended.
         QVERIFY(window.import_from(path));
+        QVERIFY(!panel->waiting());
+        QVERIFY(document.busy());
+        QCOMPARE(window.statusBar()->currentMessage(), u"Importing ring.step… (Esc cancels)"_s);
+        QVERIFY(!window.import_from(path));
+        QCOMPARE(window.statusBar()->currentMessage(), busy_refusal(u"Import"_s));
+        QVERIFY(!window.export_to(directory.filePath(u"all.stl"_s), false));
+        QCOMPARE(window.statusBar()->currentMessage(), busy_refusal(u"Import"_s));
+        QVERIFY(wait_for_job(document));
         QCOMPARE(window.statusBar()->currentMessage(), u"Imported 2 objects from ring.step"_s);
 
         const geometry::Document& current = document.document();
@@ -484,22 +513,61 @@ private Q_SLOTS:
         QVERIFY(!current.can_undo());
     }
 
-    // An import the file refuses changes nothing, and says why, naming it.
+    // An import the file refuses changes nothing, and says why, naming it:
+    // a kind of file Import does not read at once, a file it cannot read
+    // when its job lands.
     void refused_import_is_reported() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         DocumentController document;
         MainWindow window(document);
-        QVERIFY(!window.import_from(directory.filePath(u"missing.stl"_s)));
+        QVERIFY(imported_from(window, document, directory.filePath(u"missing.stl"_s)));
         QVERIFY(window.statusBar()->currentMessage().startsWith(u"missing.stl: "_s));
         QVERIFY(!window.import_from(directory.filePath(u"ring.obj"_s)));
-        QVERIFY(window.statusBar()->currentMessage().startsWith(u"ring.obj: "_s));
+        QVERIFY(!document.busy());
+        QCOMPARE(window.statusBar()->currentMessage(),
+                 u"ring.obj: choose a .step, .stp or .stl file"_s);
         QVERIFY(document.document().model().objects().empty());
         QVERIFY(!document.document().can_undo());
     }
 
+    // The status bar quotes an import's first three notes and counts the
+    // rest, which the Command log lists.
+    void import_summary_quotes_three_notes() {
+        QCOMPARE(import_summary(1, {}, u"ring.stl"_s), u"Imported 1 object from ring.stl"_s);
+        QCOMPARE(import_summary(2, {u"a"_s, u"b"_s}, u"ring.step"_s),
+                 u"Imported 2 objects from ring.step (a; b)"_s);
+        QCOMPARE(import_summary(1, {u"a"_s, u"b"_s, u"c"_s, u"d"_s, u"e"_s}, u"ring.3dm"_s),
+                 u"Imported 1 object from ring.3dm (a; b; c; and 2 more in the Command log)"_s);
+    }
+
+    // A cancelled import adds nothing, and the runner says so: a cancel
+    // always wins over a landing not yet run.
+    void a_cancelled_import_adds_nothing() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"ring.step"_s);
+        const std::array written{geometry::ExportObject{
+            .name = "Shank", .layer = "Metal", .colour = {}, .shape = box(2.0)}};
+        QVERIFY(geometry::export_step(to_path(path), written));
+
+        DocumentController document;
+        MainWindow window(document);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        QVERIFY(window.import_from(path));
+        document.jobs().cancel();
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(last_logged(*panel), u"Cancelled"_s);
+        QVERIFY(document.document().model().objects().empty());
+        QCOMPARE(document.document().layers().layers().size(), 1U);
+        QVERIFY(!document.document().can_undo());
+    }
+
     // An import onto a locked layer is refused whole, naming the layer: the
-    // one a STEP file names, or the current one an STL file goes to.
+    // one a STEP file names, once it is read, or the current one an STL
+    // file goes to, at once. Unlocked, the STL file imports through the job
+    // as the geometry layer reads it, one solid named for the file.
     void import_onto_a_locked_layer_names_it() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -516,12 +584,29 @@ private Q_SLOTS:
         MainWindow window(document);
         QVERIFY(
             document.push(geometry::Edit::set_layer_locked(core::LayerTable::kDefaultLayer, true)));
-        for (const QString& path : {step, stl}) {
-            QVERIFY(!window.import_from(path));
-            QCOMPARE(window.statusBar()->currentMessage(),
-                     u"Layer Default is locked: unlock it to import onto it"_s);
-        }
+        const QString refusal = u"Layer Default is locked: unlock it to import onto it"_s;
+        QVERIFY(imported_from(window, document, step));
+        QCOMPARE(window.statusBar()->currentMessage(), refusal);
+        QVERIFY(!window.import_from(stl));
+        QVERIFY(!document.busy());
+        QCOMPARE(window.statusBar()->currentMessage(), refusal);
         QVERIFY(document.document().model().objects().empty());
+
+        QVERIFY(document.push(
+            geometry::Edit::set_layer_locked(core::LayerTable::kDefaultLayer, false)));
+        QVERIFY(imported_from(window, document, stl));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Imported 1 object from ring.stl"_s);
+        const auto objects = document.document().model().objects();
+        QCOMPARE(objects.size(), 1U);
+        QCOMPARE(objects[0].name, std::string{"ring"});
+        QCOMPARE(objects[0].layer, core::LayerTable::kDefaultLayer);
+        QVERIFY(geometry::is_solids(objects[0].shape));
+        const auto read = geometry::import_stl(to_path(stl));
+        QVERIFY(read.has_value());
+        const auto expected = geometry::volume(*read);
+        const auto landed = geometry::volume(objects[0].shape);
+        QVERIFY(expected.has_value() && landed.has_value());
+        QCOMPARE(*landed, *expected);
     }
 
     // Export All writes every object; Export Selected only the selected ones,

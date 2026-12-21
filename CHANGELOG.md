@@ -348,3 +348,9 @@ Headings within a section, in this order, omitting any that are empty:
   objects and layers are cleaned: what is not valid text shows as �,
   control characters and right-to-left overrides are dropped, so that no
   name in a list reads as another, and a name is cut at 1,024 bytes.
+- **Import runs in the background.** **File > Import** reads a STEP or STL
+  file while the window stays live: the status bar shows the
+  import with a Cancel button, and Esc cancels it too, adding nothing.
+  Meanwhile **File > Export Selected** and **Export All** are refused, as
+  New, Open and Import already were while something runs, and so is a
+  second import until the first ends.

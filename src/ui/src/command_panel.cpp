@@ -2175,6 +2175,8 @@ bool CommandPanel::push(Edit edit, const QString& done) {
 
 void CommandPanel::report(const QString& text) { log_->appendPlainText(text); }
 
+void CommandPanel::note(const QString& text) { report(text); }
+
 void CommandPanel::report_error(std::size_t column, const QString& message) {
     const qsizetype indent = kPrompt.size() + static_cast<qsizetype>(column) - 1;
     report(QString(indent, u' ') + u'^');

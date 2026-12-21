@@ -257,7 +257,9 @@ from a `.lilivy` file.
   Selected, Export All and Export for Printing, and an Edit menu with Undo,
   Redo, Select All, Select None and Delete; `import_file`, `export_file`,
   `print_order` and `print_shapes` (`interchange.hpp`), what the File menu
-  runs once its dialog has a file: Export for Printing reads its order
+  runs once its dialog has a file: Import reads the file in a job on the
+  document's worker, given a copy of the layer table, and lands one edit;
+  Export for Printing reads its order
   (gems left out, the metal objects weighed cast) on the UI thread and
   writes the file in a job on the document's worker, which Esc cancels:
   into a folder of its own beside the file, which the landing moves into
@@ -409,7 +411,7 @@ from a `.lilivy` file.
   (`geometry_jobs.hpp`), owned by `DocumentController`, runs one job at a
   time on a `std::jthread`; `union`, `difference`, `intersection`,
   `cutter`, `cut gems`, `head`, `gems along`, `halo` and `pave` are jobs, and
-  so is File > Export for Printing. A command checks its selection on the UI thread, then
+  so are File > Import and File > Export for Printing. A command checks its selection on the UI thread, then
   `CommandPanel::run_job` hands the job its inputs, each shape
   `geometry::isolated` and its mesh copied there, so no kernel object is
   reachable from both threads. The job computes, and meshes its result
@@ -421,7 +423,8 @@ from a `.lilivy` file.
   a command that may change it (`Changes::Document` in `kCommands`) is
   refused at dispatch, before it asks for anything, and the controller's
   `push`, `undo`, `redo` and `replace_document` refuse as the backstop;
-  New, Open and Import refuse before any dialog, Close cancels the job and
+  New, Open, Import, Export Selected and Export All refuse before any
+  dialog, Close cancels the job and
   closes once it has ended, Undo and Redo are disabled and the gumball is
   inert, while views, camera, selection and Properties stay live. The
   status bar shows the job's title, its progress (read every 100 ms) and
@@ -543,15 +546,20 @@ objects that are new or changed; the Layers panel re-reads the table. Undo
 and redo take the same path from the stack onward. A command that changes
 several objects, `delete` among them, pushes them as one `Edit::group`.
 
-An import takes the same path: `ui::import_file` reads the file through
-`geometry::import_step` or `import_stl`, then builds one `Edit::group`
-that adds each layer the file names and the document lacks (in the colour
-of its first object, since objects are drawn in their layer's colour), then
-each object on its layer, meshed for display now; the ids the new layers
-will get are known before the group is applied (`LayerTable::next_id`).
-The main window pushes the group, so one Ctrl+Z takes the objects and
-the layers away. An export reads the model and writes the file; it
-changes nothing.
+An import takes the same path, from a job (ADR024's amendment): the main
+window refuses at once a file of a kind it does not read, or an STL file
+bound for a locked current layer (`ui::unimportable`), copies the layer
+table, and starts the job "Import". On the worker, `ui::import_file`
+reads the file through `geometry::import_step` or `import_stl`, then
+builds one `Edit::group` that adds each layer the file names and the document lacks
+(in the colour of its first object, since objects are drawn in their
+layer's colour), then each object on its layer, meshed for display there;
+the ids the new layers will get are known before the group is applied
+(`LayerTable::next_id`), and the document, busy meanwhile, keeps the
+table the job was given. The landing pushes the group, so one Ctrl+Z
+takes the objects and the layers away, and says in the status bar what
+was done to an STL mesh (`Import::notes`). An
+export reads the model and writes the file; it changes nothing.
 
 Reading a `.lilivy` file (`geometry::load_document`) takes the edit path
 too, on a new `Document`: the reader checks the container and the

@@ -6,9 +6,11 @@
 
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <span>
 #include <vector>
 
+#include "lilivy/core/layer.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -20,25 +22,41 @@
 namespace lilivy::ui {
 
 /// What reading a file gives the document: the edit that adds its objects,
-/// and how many it adds.
+/// how many it adds, and what the user should be told besides, one phrase
+/// each: what was done to an STL file's mesh ("3 triangles with no area,
+/// or met twice, left out").
 struct Import {
     geometry::Edit edit;
     std::size_t objects = 0;
+    QStringList notes;
 };
+
+/// Why File > Import refuses `path` before anything is read, in words for
+/// the user, if it does: its name's extension is not one `import_file`
+/// reads, or it is an STL file and the current layer of `layers`, which it
+/// would go on, is locked. `import_file` refuses the same; this is the part
+/// of it cheap enough for the UI thread.
+[[nodiscard]] std::optional<QString> unimportable(const core::LayerTable& layers,
+                                                  const QString& path);
 
 /// Reads the STEP or STL file at `path`, by its name's extension (`.step`,
 /// `.stp` or `.stl`, in any case), and makes the edit that adds what it
-/// holds to `document`: one undo step, meshed for display to within
-/// `kDisplayDeflection`, applied only when pushed.
+/// holds to a document whose layers are `layers`: one undo step, meshed
+/// for display to within `kDisplayDeflection`, applied only when pushed.
+/// What File > Import runs as a job (ADR024): `layers` is a copy made on
+/// the UI thread, every shape is made here, and `interrupt` is polled by
+/// the STL reader and between the steps.
 ///
 /// A STEP file's objects keep their names and go on the layers the file
 /// names, matched to the document's by exact name; a layer the document
 /// lacks is added, in the colour of the first object on it, since objects
 /// are drawn in their layer's colour (ADR016). An STL file is one object,
 /// named for the file, on the current layer. Returns why not, in words for
-/// the user, if the file cannot be read or meshed.
-[[nodiscard]] std::expected<Import, QString> import_file(const geometry::Document& document,
-                                                         const QString& path);
+/// the user, if the file cannot be read or meshed, if a layer it would add
+/// objects to is locked, or if `interrupt` stopped ("Cancelled").
+[[nodiscard]] std::expected<Import, QString> import_file(const core::LayerTable& layers,
+                                                         const QString& path,
+                                                         const geometry::Interrupt& interrupt);
 
 /// Writes the objects `ids` name to `path`, as STEP or STL by its name's
 /// extension. STEP keeps each object's name,
@@ -114,5 +132,16 @@ struct PrintOrder {
 /// size, the metal's weight cast (or that no object is metal), the scale
 /// for a shrinkage allowance, and the gems and the other objects left out.
 [[nodiscard]] QString print_summary(const PrintExport& print);
+
+/// How many of an import's notes the status bar quotes; the Command log
+/// lists them all.
+inline constexpr qsizetype kQuotedNotes = 3;
+
+/// What an import of the file named `file` added, in a line for the status
+/// bar: how many objects, then the first `kQuotedNotes` of its `notes` and
+/// how many more there are ("Imported 1 object from ring.stl (a; b; c;
+/// and 2 more in the Command log)").
+[[nodiscard]] QString import_summary(std::size_t objects, const QStringList& notes,
+                                     const QString& file);
 
 }  // namespace lilivy::ui
