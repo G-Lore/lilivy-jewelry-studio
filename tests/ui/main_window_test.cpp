@@ -584,6 +584,36 @@ private Q_SLOTS:
         QCOMPARE(current.model().objects().size(), 2U);
     }
 
+    // An import that would leave the design more layers than a design file
+    // saves is refused whole, rather than every Save after it; one that adds
+    // no layer still imports. The objects' cap is checked at its bound
+    // through `unsaveable` only: the landing's call of it would need a
+    // document of 100,000 objects.
+    void import_past_the_layer_cap_is_refused() {
+        core::LayerTable layers;
+        for (std::size_t index = layers.layers().size(); index < geometry::kNativeLayerCap;
+             ++index) {
+            QVERIFY(layers.add("Layer " + std::to_string(index), core::LayerTable::kDefaultColour)
+                        .has_value());
+        }
+        const auto refused =
+            import_file(layers, rhino_fixture("layered.3dm"), geometry::Interrupt::never());
+        QVERIFY(!refused.has_value());
+        QCOMPARE(refused.error(),
+                 u"The design would hold 1001 layers, more than the 1000 a design file can save"_s);
+        const auto taken =
+            import_file(layers, rhino_fixture("box.3dm"), geometry::Interrupt::never());
+        QVERIFY(taken.has_value());
+        QCOMPARE(taken->objects, 1U);
+
+        QVERIFY(!unsaveable(geometry::kNativeObjectCap, geometry::kNativeLayerCap).has_value());
+        const auto over = unsaveable(geometry::kNativeObjectCap + 1, 1);
+        QVERIFY(over.has_value());
+        QCOMPARE(*over,
+                 u"The design would hold 100001 objects, more than the 100000 a design file can "
+                 u"save"_s);
+    }
+
     // A cancelled import adds nothing, and the runner says so: a cancel
     // always wins over a landing not yet run.
     void a_cancelled_import_adds_nothing() {

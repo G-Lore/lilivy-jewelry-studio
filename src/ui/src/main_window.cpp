@@ -633,6 +633,14 @@ bool MainWindow::import_from(const QString& path) {
                     window->report(imported.error());
                     return;
                 }
+                // Checked here, against the document it lands on; its layers
+                // were checked on the worker, against the same table.
+                if (auto refusal = unsaveable(
+                        window->document_->document().model().objects().size() + imported->objects,
+                        0)) {
+                    window->report(*refusal);
+                    return;
+                }
                 if (!window->document_->push(std::move(imported->edit))) {
                     return;  // The controller has said why (`rejected`).
                 }
