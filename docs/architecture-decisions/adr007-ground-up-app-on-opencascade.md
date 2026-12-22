@@ -46,6 +46,11 @@ All of these libraries are compatible with the project's licence,
 - The work that a workbench would have given for free — viewport, selection,
   snaps, gumball, undo, layers, file I/O — is ours to build, and it comes
   before the jewelry tools. The roadmap orders it that way.
+- *Amended 2026-12-22 by [ADR028](adr028-blender-as-a-separate-program.md):*
+  rendering is not LuxCoreRender's but Blender's (Cycles), run as a separate
+  program. LuxCoreRender's dispersion draws a new wavelength at every
+  refraction over RGB weights, so it is not the spectral rendering this
+  record took it for.
 - OpenCASCADE throws exceptions and uses its own handle types; a `geometry`
   layer contains it, so the rest of the code follows the safe subset (ADR008).
 - The licence is fixed at GPL-3.0-or-later while KDDockWidgets is a

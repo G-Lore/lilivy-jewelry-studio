@@ -31,8 +31,9 @@ yet be modeled has nothing to render.
   printing. Depends on M2.
 - **M4 — Interchange.** Rhino `.3dm` through openNURBS; mesh repair with
   Manifold. Depends on M2.
-- **M5 — Render studio.** Metal and gem materials, LuxCoreRender with
-  dispersion, batch renders. Depends on M3.
+- **M5 — Render studio.** Metal and gem materials, Blender's Cycles
+  (5.3 or newer, run as a separate program: ADR028) with dispersion, batch
+  renders. Depends on M3.
 
 ## Current position
 

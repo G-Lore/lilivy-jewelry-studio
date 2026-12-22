@@ -60,7 +60,7 @@ Two choices shape the code more than any other.
 | Mesh booleans | Manifold | Apache-2.0 |
 | Rhino files | openNURBS | MIT-style |
 | Subdivision | OpenSubdiv | Apache-2.0 (modified) |
-| Rendering | LuxCoreRender | Apache-2.0 |
+| Rendering | Blender 5.3 or newer (Cycles), installed by the user and run as a separate program | GPL-3.0-or-later |
 
 The code is in three layers: `core`, the jewelry logic that needs neither
 a kernel nor a window; `geometry`, the boundary around OpenCASCADE; and
