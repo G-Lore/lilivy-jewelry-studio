@@ -17,10 +17,11 @@ alternative: GPL-licensed, built on the OpenCASCADE geometry kernel, and
 shaped around how a jeweler works rather than around a general-purpose
 modeler.
 
-> **Status: early.** The foundations are in place: the build, the quality
-> gates and the first piece of jewelry logic, ring sizes. There is no
-> application to run yet. [PROGRESS.md](docs/PROGRESS.md) says how far along
-> each part is, and the [roadmap](docs/ROADMAP.md) says what comes next.
+> **Status: early.** The application runs, but only when built from source:
+> it models rings, sets gems, exports for printing, and reads and writes
+> STEP, STL and Rhino files. It does not render yet, and there is no
+> release. [PROGRESS.md](docs/PROGRESS.md) says how far along each part
+> is, and the [roadmap](docs/ROADMAP.md) says what comes next.
 
 ## What it is for
 
@@ -61,9 +62,9 @@ Two choices shape the code more than any other.
 | Subdivision | OpenSubdiv | Apache-2.0 (modified) |
 | Rendering | LuxCoreRender | Apache-2.0 |
 
-The code is at its first rungs: `core`, the jewelry logic that needs neither
-a kernel nor a window; `geometry`, the boundary around OpenCASCADE; and a
-first main window with empty docks. How far each has come is in
+The code is in three layers: `core`, the jewelry logic that needs neither
+a kernel nor a window; `geometry`, the boundary around OpenCASCADE; and
+`ui`, the main window with its views and commands. How far each has come is in
 [docs/PROGRESS.md](docs/PROGRESS.md). The layers are described in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and every decision behind them
 is a short record in
