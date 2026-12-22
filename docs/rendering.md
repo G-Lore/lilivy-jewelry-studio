@@ -1,14 +1,95 @@
-# Rendering: the optical values and their sources
+# Rendering: the scene, the optical values and their sources
 
-What `lilivy_render` tells the renderer about metals and gems
-(`src/render/include/lilivy/render/optics.hpp`), and where each value comes
-from. A value with no published source is marked **the project's choice**: it
-was picked by eye and is there to be corrected. Why the renderer is Blender,
-and how it is run, is in
+What `lilivy_render` tells the renderer: the metals and gems
+(`src/render/include/lilivy/render/optics.hpp`), with where each value comes
+from, and the scene around them (`scene.hpp`). A value with no published
+source is marked **the project's choice**: it was picked by eye and is there
+to be corrected. Why the renderer is Blender, and how it is run, is in
 [ADR028](architecture-decisions/adr028-blender-as-a-separate-program.md).
 
 Colours are linear light in the sRGB primaries (Rec. 709, D65), not the
 encoded values a colour picker shows.
+
+## The studio
+
+A design is lit and framed by its own size: lengths below are in radii, the
+radius being that of the sphere around the design's bounding box, and every
+light points at the centre of that box. So a ring and a bracelet come out
+alike. +X is to the right, −Y toward the front and +Z up, as in the Front
+view. Every number is **the project's choice** (`src/render/src/studio.cpp`).
+
+| Rig | Lights (place from the centre; width × height; radiance) | Light from everywhere | Background | Floor |
+|---|---|---|---|---|
+| White studio | (−2.8, −2.2, 3.6); 2.5 × 2.5; 6<br>(3.4, 1.5, 2.7); 1.55 × 3.7; 5 | 0.25 | 0.90 | 0.80, roughness 0.35 |
+| Dark studio | (−3.0, −1.2, 2.4); 1.0 × 4.0; 13<br>(3.0, −0.4, 2.2); 1.0 × 4.0; 9<br>(0, 1.6, 4.2); 3.0 × 1.2; 8 | 0.07 | 0.015 | 0.02, roughness 0.25 |
+| Soft daylight | (−4.2, −1.8, 2.4); 3.4 × 3.4; 7, coloured 1.0, 0.90, 0.76 | 0.32, 0.38, 0.47 | 0.72, 0.78, 0.86 | 0.80, 0.79, 0.77, roughness 0.6 |
+
+- The white studio's two softboxes are those of the pictures ADR028 was
+  accepted with, put in radii of the ring they showed.
+- The lights show in the metal and in the stones, and are hidden from the
+  camera. The light from everywhere is what the design sees where there is
+  nothing; the camera sees the background there instead.
+- **Seamless floor:** a level floor 0.002 radii under the design, whole out to
+  1.5 radii and fading into the background by 8. It has no underside: a view
+  from below looks through it, and a level one meets no edge.
+- **Transparent:** no floor, and the picture is see-through around the
+  design.
+
+## The picture
+
+- **Finish**, one for every metal of a picture: polished is a roughness of
+  0.05, satin 0.32 (the project's choice).
+- **Quality:** Draft is 32 samples a pixel, Good 256 and Final 1024, in
+  batches of 32, denoised.
+- **Framing:** a picture shows what a viewport of its shape shows. The field
+  of view is the vertical one whatever the shape, so Blender's sensor fit is
+  set to vertical.
+- **Shading:** a mesh with normals is smooth, with those normals; one without
+  is flat, triangle by triangle, as a stone's facets are.
+- **Colours on the screen** go through Blender's `Khronos PBR Neutral`, not
+  its default, AgX: it keeps a metal's colour close to the one in the table
+  below. The pictures ADR028 was accepted with used it.
+- The other settings (bounces, clamps, no glossy blur) are ADR028's.
+
+## The files
+
+`write_scene` fills a folder, and
+[`render_scene.py`](../src/render/scripts/render_scene.py), put beside the
+files, renders it inside Blender. Lengths are in millimetres, one to a Blender
+unit, and every place is taken from the centre of the design's bounding box:
+the files and Blender keep them in single precision, which far from the origin
+is too coarse for a ring.
+
+- **`scene.json`**, written last:
+  - `format`: 1. The script refuses any other.
+  - `samples`, `batch`: samples a pixel, and how many at a time.
+  - `transparent`, `surroundings`, `background`, `floor` (or `null`), `lights`:
+    the studio above.
+  - `metal_roughness`.
+  - `objects`: for each, how many `positions` and `triangles` its file holds,
+    whether it holds `normals`, and either `metal`, a colour, or `gem`: its
+    `ior`, its `abbe` number, and the `colour` and `density` of Blender's
+    Volume Absorption, by which a channel falls by exp(−density × (1 − colour))
+    a millimetre.
+  - `shots`: for each, `width` and `height` in pixels, a `metal` colour for
+    every metal object in place of its own (or `null`), and its `camera`: the
+    `eye`, the directions `sight` and `up`, the clip distances `near` and
+    `far`, and either `fov`, the vertical field of view in radians, or
+    `height`, what an orthographic camera shows from top to bottom.
+- **`obj<n>.bin`**, for the object at place `n`, counted from 0: its positions
+  (three 32-bit floats each), its normals (likewise) if it has any, and its
+  triangles (three 32-bit indices each), lowest byte first.
+
+They hold no text of the design's: no name, layer or path.
+
+The script makes `shot<n>.png` for shot `n`, and rewrites it, always whole,
+with the picture so far as the batches come in, spending on that about a tenth
+of the time. On Windows a file that another program holds open cannot be
+replaced: a picture so far is then skipped, and a finished one waits as
+`finished<n>.png` until every shot is made. If the file is still held half a
+minute later, the script ends with an error and leaves it there. The lines the
+script prints for progress are described at its top. With `-- --blend` it saves
+`scene.blend` instead, showing the first shot, and renders nothing.
 
 ## Dispersion
 

@@ -14,8 +14,8 @@ reference-counted handles, and is slow to start, so everything outside
 `geometry` sees plain value types and `std::expected` results, and `core`
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
-All four layers exist. `render` has only the optics of metals and gems so
-far, which nothing calls yet. `ui` holds the main window, its docks, the Layers
+All four layers exist. `render` can describe a scene and write it for
+Blender, which nothing calls yet. `ui` holds the main window, its docks, the Layers
 panel and the four viewports, and the `lilivy` executable opens them on an
 empty document, which the File menu replaces with a new one or one read
 from a `.lilivy` file.
@@ -264,9 +264,14 @@ from a `.lilivy` file.
 - **Holds:** what a renderer must know of a metal or a gem beyond what
   `core` keeps (`optics.hpp`): a gem's Abbe number, worked out from the
   dispersion in `core`'s table; the colour an alloy reflects; the colour a
-  gem gives the light that crosses it, by depth. Each value's source is in
-  [rendering.md](rendering.md). The scene handed to Blender will live here
-  too (ADR028).
+  gem gives the light that crosses it, by depth. And the scene handed to
+  Blender (`scene.hpp`, ADR028): `RenderScene`, checked meshes with their
+  metal or gem, shots (a `core::Camera`, a size, perhaps another alloy) and
+  a look (finish, rig, backdrop, quality), and `write_scene`, which puts it
+  in a folder as `scene.json` and a binary file for each mesh.
+  `scripts/render_scene.py`, the one Python file of the project, runs inside
+  Blender and makes the pictures from them. The values, their sources and
+  the form of the files are in [rendering.md](rendering.md).
 - **Depends on:** `core` and the C++ standard library.
 - **Must never know about:** `geometry`, `ui`, Qt or OpenCASCADE, so that
   what is sent to the renderer can be tested in milliseconds, with no
@@ -553,7 +558,7 @@ want to reach.
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE, openNURBS, Manifold and nlohmann-json (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files, and imported meshes made B-reps; the native `.lilivy` document file; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, openNURBS, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 | `lilivy_native_reader_fuzz` | fuzz target (asan preset only) | `lilivy_geometry`, libFuzzer | The `.lilivy` reader on any bytes; CTest runs its seed corpus once (ADR021) |
-| `lilivy_render` | static library | `lilivy_core` | What the renderer is told of metals and gems: Abbe numbers, metal colours, absorption |
+| `lilivy_render` | static library | `lilivy_core` | What the renderer is told: the optics of metals and gems, and the scene, written as files for Blender with the script that renders them |
 | `lilivy_render_tests` | test executable | `lilivy_render`, GoogleTest | Unit tests for `render` |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
@@ -565,8 +570,8 @@ The intended main path, for orientation: a **command** in `ui` → a
 `geometry` operation returning `std::expected<Shape, GeometryError>` → the
 document stores the shape → `geometry` tessellates it to a mesh → the `ui`
 viewport draws the mesh. Rendering will take the document's meshes and materials
-to Blender, run as a separate program (ADR028); so far only the materials'
-optics exist (`render`).
+to Blender, run as a separate program (ADR028); so far `render` writes the
+scene and its script renders it, and nothing in the application calls them.
 
 The edit path, as built: a widget (the Layers panel, the Edit menu, and
 later a command) makes a `geometry::Edit` → `DocumentController::push` →

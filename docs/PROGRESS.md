@@ -97,9 +97,10 @@
 > Snap (0.1 to 1 mm) and Ortho, beside the cursor's coordinates and the
 > current layer.
 > Next: M5, the render studio, under way: Blender 5.3 or newer will render,
-> as a separate program (ADR028), and the optics of its metals and gems are
-> in. Still to be done by hand for M4: a real `.3dm` file
-> imported in the application, and an exported one opened in Rhino (#167).
+> as a separate program (ADR028); the optics of its metals and gems are in, and
+> the scene and the script that renders it. Still to be done by hand for M4: a
+> real `.3dm` file imported in the application, and an exported one opened in
+> Rhino (#167).
 
 ## How to read this
 
@@ -117,10 +118,10 @@ and stable in real use).
 
 | Component | Stage | % | Tests | Notes |
 |---|---|---|---|---|
-| core | In build | 71% | 335 | Ring sizes in four scales, shank profiles, the mesh (welded, its closure counted, for printing) and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; prong heads' numbers and placements, stones spaced in a row along a line, and a halo's stones, shared prongs and rail round any cut, and a pavé's stones and beads laid out in its region's plane, done |
+| core | In build | 71% | 337 | Ring sizes in four scales, shank profiles, the mesh (welded, its closure counted, for printing) and wireframe types, the viewport camera, picking (with the hit's point and normal) and snapping, grid snapping, ortho and the construction grid's lines, layers, the undo stack and its saved mark, similarity transforms and the gumball's handles, the command-line parser (lengths, points, counts, angles, numbers), metal alloys with their casting weight, and gem materials, the gem frame (also on a surface), and all twelve library cuts' outlines, facets (a cabochon's dome), carat estimates and cutters (a profile to turn, or sections to rule) done; prong heads' numbers and placements, stones spaced in a row along a line, and a halo's stones, shared prongs and rail round any cut, and a pavé's stones and beads laid out in its region's plane, done |
 | geometry | In build | 65% | 364 | OpenCASCADE through vcpkg, and openNURBS through an overlay port (ADR026); a box, the curved solids and six curves, checked against the modeling tolerance, a curve sampled evenly by length, and a flat closed curve read as an outline in its plane; extrude, revolve, one- and two-rail sweeps and loft; union, difference and intersection of solids, stoppable through an interrupt that also reports progress, as is the print export; a deep copy sharing nothing, what a worker thread is handed (ADR024); fillets and chamfers of picked edges; volumes, tessellation, and edges and snap points for display; a shape moved, turned or scaled; the document model and its undoable edits, grouped or one by one, and each object's role (plain, metal or a gem); every library cut as a solid that keeps its gem, a cabochon's dome a sphere stretched for an oval (ADR022); a cutter for every cut, turned or of flat faces, a plain solid with no link to its gem; a prong head for every cut, its prongs and gallery rail fused into one plain solid (ADR025), and a halo's frame, its shared prongs and rail, likewise, and a pavé's bead; a ring's rail and shank, turned, or swept round the rail to a taper; the exact point and normal of a shape near a click; STEP and STL import and export, Rhino `.3dm` export (one brep or curve per object, checked by openNURBS: ADR026) and import (blocks flattened under caps, read as untrusted: ADR026), an imported mesh built without sewing, its closed shells checked and united with Manifold (ADR027), and STL for printing (solids only, closed, manifold and apart, pairs apart told by their distance, or overlapping ones united on the mesh when asked, with a shrinkage allowance); the native `.lilivy` document file, read as untrusted (ADR021) |
 | ui | In build | 85% | 202 | The main window with its docks, the view tabs and title menus, the Properties and Recent docks, a construction grid and a status bar of modeling aids, themed dark from one token table with our own icons, every command a button on the ribbon and Quick Commands, Qt object ownership, the four viewports, the Layers panel, undo, the command line and selection; curves and solids from typed commands, and sweeps, booleans, fillets and chamfers of the selected objects; points typed or clicked, snapped to the geometry or on the view's plane, with an Osnap row; the selection moved, rotated and scaled, typed or dragged on a gumball; STEP, STL and Rhino `.3dm` import, STEP, STL and Rhino `.3dm` export, and New, Open, Save and Save As of `.lilivy` designs, from the File menu; the `metal` command, and the alloy and casting weight in Properties; the `gem` command on a Gems tab, setting stones on clicked surfaces, and a gem's cut and carat in Properties; the `cutter` command, a cutting solid for each selected gem on a Cutters layer, and `cut gems`, the seats of the selected gems cut in the metal picked first in one step, and `gems along`, a row of gems along a curve on an object; the `ring rail`, `ring profile` and `ring shank` commands on a Rings tab; the `head` command on a Settings tab, a prong head for each selected gem on a Settings layer, `halo`, a ring of stones and its frame about one gem, and `pave`, stones, seats and beads over a region of a solid; File > Export for Printing, reporting the metal's weight cast and uniting overlapping parts when asked; booleans, cutters, heads, rows of gems, halos, pavés, imports, Rhino exports and the print export run on one worker thread, the document busy meanwhile, with progress and Cancel in the status bar; the other modeling tools to come |
-| render | In build | 10% | 7 | The optics of metals and gems: each gem's Abbe number from its dispersion, a linear colour for each alloy, absorption by depth, with their sources ([rendering.md](rendering.md)). Nothing calls them yet: the scene, the run of Blender (ADR028), the Render dock and batches come next |
+| render | In build | 25% | 43 | The optics of metals and gems: each gem's Abbe number from its dispersion, a linear colour for each alloy, absorption by depth, with their sources ([rendering.md](rendering.md)). The scene: checked meshes, shots framed as the viewports are, three lighting rigs that follow the design's size, a floor or none, two finishes and three qualities, written for Blender, and the script that renders them there (ADR028). Nothing calls it yet: fine meshes, the run of Blender, the Render dock and batches come next |
 
 ## Capabilities
 
@@ -341,8 +342,9 @@ and stable in real use).
 - [x] Optics: the Abbe number of the fourteen gem materials, from the
       dispersion in `core`'s table; a linear colour for the twelve alloys;
       absorption by depth ([rendering.md](rendering.md))
-- [ ] The scene: camera, lights, meshes and materials written for Blender,
-      and the script that reads them
+- [x] The scene: camera, lights, meshes and materials written for Blender,
+      and the script that reads them, checked by hand with Blender 5.3.1 on
+      Linux and Windows ([rendering.md](rendering.md))
 - [ ] Fine meshes with the surface's own normals
 - [ ] Running Blender: found, its version checked, progress, preview, stop
 - [ ] The Render dock
