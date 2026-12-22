@@ -84,12 +84,27 @@ lilivy_set_warnings(lilivy_core_tests)
 lilivy_add_sharded_test(lilivy_core_tests 3 11.4)
 
 add_executable(lilivy_render_tests
-    render/optics_test.cpp)
+    render/optics_test.cpp
+    render/scene_files_test.cpp
+    render/scene_test.cpp
+    render/studio_test.cpp)
 
-target_link_libraries(lilivy_render_tests PRIVATE lilivy::render GTest::gtest_main)
+# The tests reach into the layer's internal headers: the text of scene.json,
+# the lights, and the write with a probe. They read the text back with
+# nlohmann-json, which the layer itself does without.
+target_include_directories(lilivy_render_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/render/src)
+target_link_libraries(lilivy_render_tests PRIVATE
+    lilivy::render nlohmann_json::nlohmann_json GTest::gtest_main)
 lilivy_set_warnings(lilivy_render_tests)
+target_compile_definitions(lilivy_render_tests PRIVATE
+    LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
+# nlohmann-json's C4702 on MSVC, as in src/geometry/CMakeLists.txt.
+if(MSVC)
+    set_source_files_properties(render/scene_files_test.cpp PROPERTIES COMPILE_OPTIONS /wd4702)
+endif()
 
-# One process: its tests are arithmetic, with no kernel, display or Blender.
+# One process: its tests are arithmetic and a few small files, with no
+# kernel, display or Blender.
 lilivy_add_sharded_test(lilivy_render_tests 1 1)
 
 add_executable(lilivy_geometry_tests

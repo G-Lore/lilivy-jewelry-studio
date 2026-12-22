@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "samples": 1024,
+  "batch": 32,
+  "transparent": false,
+  "surroundings": [0.32, 0.38, 0.47],
+  "background": [0.72, 0.78, 0.86],
+  "floor": {"centre": [0, 0, -2.009380831519647], "solid_radius": 7.035623639735144, "outer_radius": 37.52332607858744, "colour": [0.8, 0.79, 0.77], "roughness": 0.6},
+  "lights": [
+    {"position": [-19.699746191258406, -8.442748367682174, 11.256997823576231], "target": [0, 0, 0], "size": [15.94741358339966, 15.94741358339966], "radiance": 7, "colour": [1, 0.9, 0.76]}
+  ],
+  "metal_roughness": 0.05,
+  "objects": [
+    {"positions": 8, "triangles": 12, "normals": false, "gem": {"ior": 2.417, "abbe": 55.08429657750839, "colour": [1, 1, 1], "density": 0}}
+  ],
+  "shots": [
+    {"width": 300, "height": 200, "metal": null, "camera": {"eye": [37.52332607858744, 3.2803933520620295e-06, -10], "sight": [-1, -8.742278e-08, 0], "up": [0, 0, 1], "near": 0.3752332607858744, "far": 75.04665215717488, "height": 34.99314095303733}}
+  ]
+}
