@@ -1,10 +1,13 @@
 # lilivy_render: what a render needs to know of a design's materials, and
-# later the scene handed to Blender (ADR028).
+# the scene handed to Blender (ADR028).
 # Must not depend on geometry, ui, Qt or OpenCASCADE: only core and the
 # standard library.
 
 add_library(lilivy_render STATIC
-    src/optics.cpp)
+    src/optics.cpp
+    src/scene.cpp
+    src/scene_files.cpp
+    src/studio.cpp)
 add_library(lilivy::render ALIAS lilivy_render)
 
 target_include_directories(lilivy_render PUBLIC
