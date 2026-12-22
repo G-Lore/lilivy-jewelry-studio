@@ -4,7 +4,10 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-21** — M3, the jewelry tools, has landed after M2,
+> Snapshot: **2026-12-22** — M4, interchange, has landed: Rhino `.3dm`
+> files read and written, imported meshes checked and united where they
+> overlap, and overlapping parts united for printing when asked. Before it
+> came M3, the jewelry tools, and M2,
 > the modeling core: designs in files, metals, the gem library set on
 > surfaces, cutters, ring shanks, STL ready for printing, and settings
 > (heads and prongs, gems along a curve, halos, pavé) made on one worker
@@ -93,8 +96,9 @@
 > construction grid, and the status bar switches Osnap, the gumball, Grid
 > Snap (0.1 to 1 mm) and Ortho, beside the cursor's coordinates and the
 > current layer.
-> Next: M4, interchange (Rhino `.3dm` through openNURBS, mesh repair with
-> Manifold).
+> Next: M5, the render studio (metal and gem materials, LuxCoreRender with
+> dispersion). Still to be done by hand for M4: a real `.3dm` file
+> imported in the application, and an exported one opened in Rhino (#167).
 
 ## How to read this
 
@@ -483,6 +487,7 @@ and stable in real use).
 | M1 — Application shell | 2026-12-06 | OpenCASCADE, Qt and KDDockWidgets through vcpkg; the main window with its docks, four OpenGL viewports, layers, undo and redo, and the command line |
 | M2 — Modeling core | 2026-12-08 | Selection; curves and curved solids; extrude, revolve, one- and two-rail sweeps and loft; booleans; fillets and chamfers; STEP and STL import and export; object snaps and clicked points; move, rotate and scale, with a gumball |
 | M3 — Jewelry tools | 2026-12-19 | The native `.lilivy` file; metal alloys and casting weight; the twelve library cuts as gems set on surfaces, with cutters and seats cut in one step; ring sizes, profiles and shanks; STL ready for printing; long geometry on one worker thread with Cancel; prong heads, gems along a curve, halos and pavé |
+| M4 — Interchange | 2026-12-22 | Rhino `.3dm` import and export through openNURBS, from an overlay vcpkg port; imported meshes built without sewing, their closed shells checked and united with Manifold; every import, and the `.3dm` export, as a job with Cancel; overlapping parts united for printing, when asked |
 
 ## Update discipline
 
