@@ -92,13 +92,16 @@ public:
     /// Where the camera is: `distance()` from the target, against the line
     /// of sight.
     [[nodiscard]] Vec3 eye() const noexcept;
+    /// The direction that points up the picture, of unit length: square to the
+    /// line of sight, and defined at the poles too.
+    [[nodiscard]] Vec3 up() const noexcept;
+    /// The line of sight, from the eye to the target, of unit length.
+    [[nodiscard]] Vec3 forward() const noexcept;
 
 private:
     Camera(bool perspective, float yaw, float pitch) noexcept;
 
-    [[nodiscard]] Vec3 forward() const noexcept;
     [[nodiscard]] Vec3 right() const noexcept;
-    [[nodiscard]] Vec3 up() const noexcept;
     /// How far beyond the target, either way, the clip planes reach.
     [[nodiscard]] float depth_reach() const noexcept;
 

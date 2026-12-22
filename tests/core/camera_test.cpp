@@ -72,6 +72,24 @@ TEST(CameraStandardViews, PerspectiveLooksFromFrontRightAndAbove) {
     EXPECT_GT(to_ndc(camera, kUnitX).x, to_ndc(camera, kUnitY).x);
 }
 
+// The directions the camera is made of, for whoever draws by it elsewhere.
+TEST(CameraAxes, SightAndUpAreSquareAndPointWhereTheViewDoes) {
+    for (const StandardView view :
+         {StandardView::Top, StandardView::Front, StandardView::Right, StandardView::Perspective}) {
+        const Camera camera = Camera::standard(view);
+        const Vec3 forward = camera.forward();
+        const Vec3 up = camera.up();
+        EXPECT_NEAR(length(forward), 1.0F, kTolerance);
+        EXPECT_NEAR(length(up), 1.0F, kTolerance);
+        EXPECT_NEAR(dot(forward, up), 0.0F, kTolerance);
+        const Vec3 reached = camera.eye() + (forward * camera.distance());
+        EXPECT_NEAR(length(reached - camera.target()), 0.0F, kTolerance);
+        const Vec3 above = to_ndc(camera, camera.target() + up);
+        EXPECT_NEAR(above.x, 0.0F, kTolerance);
+        EXPECT_GT(above.y, kTolerance);
+    }
+}
+
 // The eight corners of `box`.
 std::array<Vec3, 8> corners(const Aabb& box) {
     std::array<Vec3, 8> result{};
