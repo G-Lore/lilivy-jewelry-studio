@@ -307,7 +307,7 @@ ellipse of its base.
 The value used for a specific gravity is the commonly quoted one, inside
 the range the source prints; a refractive index is the low end of the
 source's range. The refractive index and the dispersion are kept for
-rendering (ROADMAP M5).
+rendering; [rendering.md](rendering.md) says what becomes of the dispersion.
 
 | Material | SG | Source range | RI | Dispersion |
 |---|---|---|---|---|

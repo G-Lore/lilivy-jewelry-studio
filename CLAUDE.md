@@ -45,8 +45,10 @@ The full ordered gate list is CONTRIBUTING.md §Gates.
 
 Layers depend downward only: `ui` (Qt) → `geometry` (the only code that
 touches OpenCASCADE) → `core` (domain logic with no UI or kernel dependency).
-All three exist, with `ui` holding the main window and its four viewports so
-far; the `lilivy` executable is `src/app/main.cpp`.
+`render` (what Blender is told of metals and gems, ADR028) sits beside
+`geometry` and depends on `core` only. All four exist, with `ui` holding the
+main window and its four viewports so far; the `lilivy` executable is
+`src/app/main.cpp`.
 The full explanation, and the reasoning behind the layer boundaries, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — read it before a change that
 wants to cross one.
