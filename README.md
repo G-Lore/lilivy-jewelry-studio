@@ -62,9 +62,10 @@ Two choices shape the code more than any other.
 | Subdivision | OpenSubdiv | Apache-2.0 (modified) |
 | Rendering | Blender 5.3 or newer (Cycles), installed by the user and run as a separate program | GPL-3.0-or-later |
 
-The code is in three layers: `core`, the jewelry logic that needs neither
-a kernel nor a window; `geometry`, the boundary around OpenCASCADE; and
-`ui`, the main window with its views and commands. How far each has come is in
+The code is in four layers: `core`, the jewelry logic that needs neither
+a kernel nor a window; `geometry`, the boundary around OpenCASCADE;
+`render`, what Blender is told of metals and gems; and `ui`, the main
+window with its views and commands. How far each has come is in
 [docs/PROGRESS.md](docs/PROGRESS.md). The layers are described in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and every decision behind them
 is a short record in

@@ -2,17 +2,20 @@
 
 ## The one-paragraph version
 
-Lilivy Jewelry Studio is a desktop CAD application in three layers that depend
+Lilivy Jewelry Studio is a desktop CAD application in layers that depend
 downward only: **`ui`** (Qt 6 Widgets with KDDockWidgets) drives
 **`geometry`** (the only code that calls OpenCASCADE), which builds on
-**`core`** (domain logic: units, ring sizes, gems, settings rules). The
+**`core`** (domain logic: units, ring sizes, gems, settings rules). Beside
+`geometry`, and knowing nothing of it, **`render`** holds what the renderer
+is told, and builds on `core` too. The
 structural decision that explains most of the rest is that **the geometry
 kernel is quarantined**: OpenCASCADE throws exceptions, hands out its own
 reference-counted handles, and is slow to start, so everything outside
 `geometry` sees plain value types and `std::expected` results, and `core`
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
-All three layers exist. `ui` holds the main window, its docks, the Layers
+All four layers exist. `render` has only the optics of metals and gems so
+far, which nothing calls yet. `ui` holds the main window, its docks, the Layers
 panel and the four viewports, and the `lilivy` executable opens them on an
 empty document, which the File menu replaces with a new one or one read
 from a `.lilivy` file.
@@ -255,6 +258,21 @@ from a `.lilivy` file.
 - **Enforced by:** the `PRIVATE` link and the include layout in
   `src/geometry/CMakeLists.txt`, and the boundary tests in
   `tests/geometry/guarded_test.cpp`; convention beyond that.
+
+### render
+
+- **Holds:** what a renderer must know of a metal or a gem beyond what
+  `core` keeps (`optics.hpp`): a gem's Abbe number, worked out from the
+  dispersion in `core`'s table; the colour an alloy reflects; the colour a
+  gem gives the light that crosses it, by depth. Each value's source is in
+  [rendering.md](rendering.md). The scene handed to Blender will live here
+  too (ADR028).
+- **Depends on:** `core` and the C++ standard library.
+- **Must never know about:** `geometry`, `ui`, Qt or OpenCASCADE, so that
+  what is sent to the renderer can be tested in milliseconds, with no
+  kernel, no display and no Blender.
+- **Enforced by:** `src/render/CMakeLists.txt` linking only `lilivy::core`;
+  convention beyond that.
 
 ### ui
 
@@ -535,6 +553,8 @@ want to reach.
 | `lilivy_geometry` | static library | `lilivy_core`; OpenCASCADE, openNURBS, Manifold and nlohmann-json (private) | Shapes, their properties, their tessellation and their edges for display; STEP and STL files, and imported meshes made B-reps; the native `.lilivy` document file; the document model and its edits |
 | `lilivy_geometry_tests` | test executable | `lilivy_geometry`, OpenCASCADE, openNURBS, GoogleTest | Unit tests for `geometry`, its exception boundary included |
 | `lilivy_native_reader_fuzz` | fuzz target (asan preset only) | `lilivy_geometry`, libFuzzer | The `.lilivy` reader on any bytes; CTest runs its seed corpus once (ADR021) |
+| `lilivy_render` | static library | `lilivy_core` | What the renderer is told of metals and gems: Abbe numbers, metal colours, absorption |
+| `lilivy_render_tests` | test executable | `lilivy_render`, GoogleTest | Unit tests for `render` |
 | `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless, each on an Xvfb server it starts |
@@ -544,8 +564,9 @@ want to reach.
 The intended main path, for orientation: a **command** in `ui` → a
 `geometry` operation returning `std::expected<Shape, GeometryError>` → the
 document stores the shape → `geometry` tessellates it to a mesh → the `ui`
-viewport draws the mesh. Rendering takes the document's meshes and materials
-to LuxCoreRender.
+viewport draws the mesh. Rendering will take the document's meshes and materials
+to Blender, run as a separate program (ADR028); so far only the materials'
+optics exist (`render`).
 
 The edit path, as built: a widget (the Layers panel, the Edit menu, and
 later a command) makes a `geometry::Edit` → `DocumentController::push` →

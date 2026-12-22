@@ -83,6 +83,15 @@ lilivy_set_warnings(lilivy_core_tests)
 # proportion ranges.
 lilivy_add_sharded_test(lilivy_core_tests 3 11.4)
 
+add_executable(lilivy_render_tests
+    render/optics_test.cpp)
+
+target_link_libraries(lilivy_render_tests PRIVATE lilivy::render GTest::gtest_main)
+lilivy_set_warnings(lilivy_render_tests)
+
+# One process: its tests are arithmetic, with no kernel, display or Blender.
+lilivy_add_sharded_test(lilivy_render_tests 1 1)
+
 add_executable(lilivy_geometry_tests
     geometry/boolean_test.cpp
     geometry/box_test.cpp
