@@ -12,7 +12,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR004](adr004-pending-work-lives-in-github-issues.md) | Pending work lives only in GitHub Issues | Accepted |
 | [ADR005](adr005-sub-agent-model-families.md) | Sub-agent tiers are model families, chosen by the named agent | Accepted |
 | [ADR006](adr006-plan-drafts-stay-out-of-the-repository.md) | Plan drafts stay out of the repository | Accepted |
-| [ADR007](adr007-ground-up-app-on-opencascade.md) | A ground-up application on OpenCASCADE, not a FreeCAD workbench | Accepted |
+| [ADR007](adr007-ground-up-app-on-opencascade.md) | A ground-up application on OpenCASCADE, not a FreeCAD workbench (amended by ADR028: Blender renders, not LuxCoreRender) | Accepted |
 | [ADR008](adr008-safe-cpp-subset.md) | A safe C++ subset, checked by tools, instead of Rust | Accepted |
 | [ADR009](adr009-ai-assistance-disclosure.md) | AI assistance is disclosed with `Assisted-by:`, never credited as authorship | Accepted |
 | [ADR010](adr010-cmake-build-system.md) | CMake as the build system, not Meson | Accepted |
@@ -33,6 +33,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR025](adr025-settings-are-bodies-made-from-a-gem-at-command-time.md) | Settings are plain bodies made from a gem when the command runs, on a Settings layer, with no role and no link | Accepted |
 | [ADR026](adr026-opennurbs-through-an-overlay-port.md) | openNURBS comes through an overlay vcpkg port, static, and stays in `geometry`; a `.3dm` file is untrusted input | Accepted |
 | [ADR027](adr027-mesh-repair-with-manifold.md) | An imported mesh is welded, checked and united with Manifold, and built without sewing; sewn only where it does not close (amended: overlapping parts united for printing, on request) | Accepted |
+| [ADR028](adr028-blender-as-a-separate-program.md) | Renders are made by Blender 5.3 or newer, run as a separate program with one fixed script; nothing of it is linked | Accepted |
 
 ## When to write one
 
