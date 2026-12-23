@@ -26,6 +26,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/quick_commands_panel.hpp
     include/lilivy/ui/recent_commands_panel.hpp
     include/lilivy/ui/render_order.hpp
+    include/lilivy/ui/render_panel.hpp
     include/lilivy/ui/render_run.hpp
     include/lilivy/ui/render_studio.hpp
     include/lilivy/ui/ribbon.hpp
@@ -44,6 +45,7 @@ add_library(lilivy_ui STATIC
     src/command_panel_internal.hpp
     src/command_pave.cpp
     src/command_prompts.cpp
+    src/command_render.cpp
     src/command_rings.cpp
     src/document_controller.cpp
     src/gem_titles.cpp
@@ -61,6 +63,7 @@ add_library(lilivy_ui STATIC
     src/quick_commands_panel.cpp
     src/recent_commands_panel.cpp
     src/render_order.cpp
+    src/render_panel.cpp
     src/render_run.cpp
     src/render_studio.cpp
     src/ribbon.cpp
@@ -131,6 +134,7 @@ qt_add_resources(lilivy_ui "icons"
         icons/rectangle.svg
         icons/redo.svg
         icons/remove.svg
+        icons/render.svg
         icons/revolve.svg
         icons/ring-profile.svg
         icons/ring-rail.svg

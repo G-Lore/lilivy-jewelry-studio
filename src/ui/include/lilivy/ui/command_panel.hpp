@@ -40,6 +40,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
 class QEvent;
@@ -271,6 +272,16 @@ namespace lilivy::ui {
 /// the plane of the view the cursor was last over (the Top view's until
 /// then), unless told otherwise; `scale` scales about that centre.
 ///
+/// `render [<word>...]` asks for a picture of the design (`render_requested`)
+/// as the studio is set (`kept_studio_settings`), but for what its words say,
+/// in any order and for this picture alone: a size (`1600x1200`), a quality
+/// (`draft`), a light (`dark-studio`), `floor` or `transparent`, `polished` or
+/// `satin`, a view (`top`), the alloy for plain solids (`18k-white`, or
+/// `auto`), and the `.png` file to write it to (`take_word`). A word that says
+/// none of these, or says again what another did, is refused with a caret
+/// under it. It asks for nothing more and shows no dialog, so that it can be
+/// run with nobody there.
+///
 /// A command typed without all its arguments asks for the rest, one at a
 /// time, by name ("Centre point:", "Radius:"), in the log and as the
 /// line's placeholder; the arguments typed are checked first. The answer
@@ -358,6 +369,10 @@ Q_SIGNALS:
     /// A command is about to run or to ask for its arguments, however it
     /// was entered: `name` is its full name ("sweep one").
     void command_started(const QString& name);
+
+    /// `render` was run: a picture is wanted, made as `settings` says, and
+    /// written to `file` if that is not empty.
+    void render_requested(const lilivy::ui::StudioSettings& settings, const QString& file);
 
     /// The cursor moved over a view, or left them: `point` is where a click
     /// there would put a point (`clicked_point`, with ortho only while a
@@ -590,6 +605,8 @@ private:
     /// Places one gem of `command` at `at`: what the `gem` command's wait
     /// for points on surfaces does with each.
     bool place_gem(const core::ParsedCommand& command, const geometry::SurfacePoint& at);
+    /// `render`, in `command_render.cpp`.
+    void run_render(const core::ParsedCommand& command);
     void run_move(const core::ParsedCommand& command);
     void run_rotate(const core::ParsedCommand& command);
     void run_scale(const core::ParsedCommand& command);

@@ -15,7 +15,8 @@ reference-counted handles, and is slow to start, so everything outside
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
 All four layers exist. `render` can describe a scene and write it for
-Blender, and `ui` can run Blender on it, which no command calls yet. `ui` holds the main window, its docks, the Layers
+Blender, and `ui` runs Blender on it for the `render` command and the Render
+dock. `ui` holds the main window, its docks, the Layers
 panel and the four viewports, and the `lilivy` executable opens them on an
 empty document, which the File menu replaces with a new one or one read
 from a `.lilivy` file.
@@ -288,7 +289,7 @@ from a `.lilivy` file.
 
 - **Holds:** windows, docks, the command line, viewports, tool interactions.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
-  with the Quick Commands, Recent, Layers, Properties and Command docks and a
+  with the Quick Commands, Recent, Layers, Properties, Command and Render docks and a
   ribbon, a File menu with New, Open, Save and Save As (`.lilivy` files,
   through `geometry::save_document` and `load_document`), Import, Export
   Selected, Export All and Export for Printing, and an Edit menu with Undo,
@@ -333,8 +334,25 @@ from a `.lilivy` file.
   folder `write_scene` filled, runs Blender on it with `QProcess`, and
   signals its progress, each picture so far and each finished one. It ends
   the process on a stop, a cancel, a long silence or its own destruction,
-  and says it has ended only once the process is gone. No command uses
-  either yet.
+  and says it has ended only once the process is gone.
+- **Rendering the document:** `StudioSettings` (`studio_settings.hpp`) is what
+  a picture is set to, one word for each choice, the same on the command line
+  and in `QSettings`. `render_order` (`render_order.hpp`) reads the document
+  on the UI thread: the objects on visible layers that have faces, and the
+  metal or gem each is shown as. `RenderStudio` (`render_studio.hpp`) then
+  runs the job "Render" on the document's worker (ADR024), on copies of
+  those shapes: it finds Blender, meshes them (`geometry::render_mesh`) and
+  writes the scene. Its landing starts `RenderRun`, and from there the
+  document is free: it takes edits while Blender works, and none of them
+  reaches the picture. The studio keeps the last picture and its scene, the
+  folder of files included, which is what Save As writes from: the picture as
+  `.png`, or the scene as `.blend`, which Blender makes. `RenderPanel`
+  (`render_panel.hpp`), the Render dock, shows all of it and holds none, and
+  its Render button is the `render` command's own action.
+- **What a job or a render writes is replaced whole:** a print, a `.3dm`
+  export, a picture and a `.blend` scene are written in a folder of their own
+  beside the file and moved over it (`staged_file.hpp`), so that a failure or
+  a cancel leaves the one that was there.
 - **The theme:** `apply_theme` (`theme.hpp`) gives the whole application
   the Fusion style, the dark colour scheme, a palette and a style sheet,
   all built from one table of colour tokens named by role (`ui::Token`,
@@ -585,10 +603,12 @@ want to reach.
 The intended main path, for orientation: a **command** in `ui` → a
 `geometry` operation returning `std::expected<Shape, GeometryError>` → the
 document stores the shape → `geometry` tessellates it to a mesh → the `ui`
-viewport draws the mesh. Rendering will take the document's meshes and materials
-to Blender, run as a separate program (ADR028); so far `render` writes the
-scene, and `ui`'s `RenderRun` runs Blender on it and brings back the pictures,
-and no command calls them.
+viewport draws the mesh.
+
+The rendering path: the `render` command → `render_order` picks what the
+picture shows → a job meshes copies of those shapes and `render` writes the
+scene → `RenderRun` runs Blender on it, as a separate program (ADR028) → the
+Render dock shows each picture so far, and the finished one.
 
 The edit path, as built: a widget (the Layers panel, the Edit menu, and
 later a command) makes a `geometry::Edit` → `DocumentController::push` →

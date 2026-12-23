@@ -30,16 +30,20 @@ namespace lilivy::ui {
 
 class CommandPanel;
 class Gumball;
+class RenderStudio;
+struct StudioSettings;
 
 /// The application's main window, showing one document: a KDDockWidgets
 /// main window with the view area (`ViewArea`: the viewport grid over the
-/// view tabs) in its central area and five docks,
-/// whose object names are `quick`, `recent`, `layers`, `properties` and
-/// `command`. Quick Commands (`QuickCommandsPanel`) over Recent
+/// view tabs) in its central area and six docks,
+/// whose object names are `quick`, `recent`, `layers`, `properties`,
+/// `command` and `render`. Quick Commands (`QuickCommandsPanel`) over Recent
 /// (`RecentCommandsPanel`) take the window's full height on the left, Layers
 /// (`LayersPanel`) over Properties (`PropertiesPanel`) on the right, and the Command dock
-/// (`CommandPanel`) stands under the views only. The ribbon (`Ribbon`) is
-/// in one fixed tool bar at the top (`ribbon_bar`).
+/// (`CommandPanel`) stands under the views only. Render (`RenderPanel`) is
+/// closed at first, and made when it is first opened; it opens at the far right, the window's full
+/// height, from the View menu or when the `render` command runs, whose picture it shows. The ribbon
+/// (`Ribbon`) is in one fixed tool bar at the top (`ribbon_bar`).
 ///
 /// The ribbon's and Quick Commands' buttons show the actions of
 /// `CommandActions`, one per command, which run it through the command line;
@@ -206,11 +210,21 @@ public:
     /// is refused, with nothing written.
     bool save_to(const QString& path);
 
+    /// Opens the Render dock and starts a render (`RenderStudio::render`):
+    /// what the `render` command does once its words are read. The Command
+    /// log says what is rendered and how it ended, as the dock does. Returns
+    /// whether it started.
+    bool start_render(const StudioSettings& settings, const QString& file);
+
+    /// What renders the design for the Render dock, a child of the window.
+    [[nodiscard]] RenderStudio& render_studio() const noexcept { return *studio_; }
+
     /// The design's `.lilivy` file, or empty before it has one.
     [[nodiscard]] const QString& file_path() const noexcept { return path_; }
 
 protected:
-    /// Asks about unsaved changes first; Cancel keeps the window open.
+    /// Asks first about a render going on, which would be lost, and then about
+    /// unsaved changes; Cancel to either keeps the window open.
     void closeEvent(QCloseEvent* event) override;
 
 private:
@@ -220,6 +234,12 @@ private:
     /// Whether the open document may be let go of: it is saved, or the user
     /// said to save it (and it was) or to discard its changes.
     [[nodiscard]] bool may_discard();
+    /// Whether what Blender is doing may be ended: it does nothing, or the
+    /// user said so.
+    [[nodiscard]] bool may_end_render();
+    /// Opens the Render dock, which has its panel and its place in the window
+    /// from the first time on.
+    void open_render();
     void choose_new();
     void choose_open();
     /// Saves to the design's file, or through Save As if it has none;
@@ -255,9 +275,12 @@ private:
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> layers_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> properties_;
     std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> command_;
+    std::unique_ptr<KDDockWidgets::QtWidgets::DockWidget> render_;
     // Children of the window, which owns them (Qt parent ownership).
     ViewArea* area_;
     ViewportGrid* grid_;  // The area's.
+    RenderStudio* studio_;
+    QAction* render_action_ = nullptr;  // The `render` command's.
     /// The Command dock's panel, which takes the clicks in the views while a
     /// command waits for picks.
     CommandPanel* commands_ = nullptr;

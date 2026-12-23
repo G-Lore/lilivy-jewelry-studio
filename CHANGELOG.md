@@ -358,6 +358,20 @@ Headings within a section, in this order, omitting any that are empty:
   object Rhino
   would find invalid is named in the status bar and nothing is written; a
   file already there is replaced only once the new one is whole.
+- **Rendering.** The `render` command, on a **Render** tab of the ribbon,
+  makes a picture of the design with Blender, a free program you install
+  yourself (5.3 or newer): polished or satin metal in each object's alloy,
+  and stones that refract and disperse light. A new **Render** dock shows the
+  picture as it clears, and sets its size, quality, lighting (a white studio,
+  a dark one or soft daylight), backdrop (a floor or none), finish and view,
+  which it remembers. You can go on with the design while the picture is
+  made, and **Stop** keeps the picture so far. **Save As...** writes it as
+  PNG, or the whole scene as a `.blend` file to go on with in Blender. Hidden
+  layers are left out, and objects with no metal of their own are shown in
+  the design's. Typed, `render` takes any of the settings, and a file to
+  write: `render final dark-studio "ring.png"`. The dock says where to get
+  Blender, and **Locate...** chooses one. See
+  [docs/rendering.md](docs/rendering.md).
 
 ### Changed
 

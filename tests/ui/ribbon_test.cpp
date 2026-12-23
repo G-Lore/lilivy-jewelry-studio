@@ -171,7 +171,7 @@ private Q_SLOTS:
                 QVERIFY2(normal.toImage() != disabled.toImage(), qPrintable(file));
             }
         }
-        QCOMPARE(buttons, 46);
+        QCOMPARE(buttons, 47);
         QVERIFY(icon_name("sweep one") == "sweep-one");
         QCOMPARE(action_name("sweep one"), u"cmd_sweep_one"_s);
     }
@@ -187,8 +187,9 @@ private Q_SLOTS:
         for (int index = 0; index < tabs->count(); ++index) {
             titles.append(tabs->tabText(index));
         }
-        QCOMPARE(titles, (QStringList{u"Curve"_s, u"Surface"_s, u"Solid"_s, u"Transform"_s,
-                                      u"Gems"_s, u"Rings"_s, u"Settings"_s, u"View"_s}));
+        QCOMPARE(titles,
+                 (QStringList{u"Curve"_s, u"Surface"_s, u"Solid"_s, u"Transform"_s, u"Gems"_s,
+                              u"Rings"_s, u"Settings"_s, u"Render"_s, u"View"_s}));
         QCOMPARE(ribbon_tabs().size(), kRibbonTabs.size());
         for (const CommandDescriptor& command : kCommands) {
             if (!command.tab) {

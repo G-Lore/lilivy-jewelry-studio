@@ -81,6 +81,7 @@
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/placement.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
 namespace lilivy::ui {
@@ -480,6 +481,11 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
                 {angle("angle"), optional_point("axis point"), optional_point("axis direction")},
                 &CommandPanel::run_rotate);
     add_command("scale", {number("factor")}, &CommandPanel::run_scale);
+    // A word for each thing the studio can be set to, and a file, in any
+    // order.
+    add_command("render",
+                std::vector<ArgumentSpec>(kStudioChoices.size() + 1, optional_text("setting")),
+                &CommandPanel::run_render);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);

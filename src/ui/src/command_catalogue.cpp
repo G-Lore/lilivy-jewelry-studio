@@ -54,6 +54,8 @@ QString tab_title(RibbonTab tab) {
             return QCoreApplication::translate("lilivy::ui::Ribbon", "Rings");
         case RibbonTab::Settings:
             return QCoreApplication::translate("lilivy::ui::Ribbon", "Settings");
+        case RibbonTab::Render:
+            return QCoreApplication::translate("lilivy::ui::Ribbon", "Render");
         case RibbonTab::View:
             return QCoreApplication::translate("lilivy::ui::Ribbon", "View");
     }
@@ -76,6 +78,8 @@ std::string_view tab_key(RibbonTab tab) noexcept {
             return "rings";
         case RibbonTab::Settings:
             return "settings";
+        case RibbonTab::Render:
+            return "render";
         case RibbonTab::View:
             return "view";
     }
