@@ -582,7 +582,7 @@ Additionally, when the change warrants it:
 # a change to render_scene.py, to the files it reads or to how Blender is run:
 # the ui tests that run the real Blender, 5.3 or newer, which every other run
 # skips (ADR028). No gate needs it; the pull request says how it went.
-LILIVY_BLENDER=<full path of blender> ctest --preset debug -R render_run --verbose
+LILIVY_BLENDER=<full path of blender> ctest --preset debug -R 'render_(run|studio)' --verbose
 
 scripts/check-series.sh          # the branch is on top of origin/master, holds
                                  #  no merge commit, and every commit builds
