@@ -255,6 +255,11 @@ public:
     [[nodiscard]] core::StandardView view() const noexcept { return view_; }
     [[nodiscard]] const core::Camera& camera() const noexcept { return camera_; }
 
+    /// The camera the view is seen through at its next paint: `camera`, or
+    /// the fit `zoom_extents` asked for, which a view that is hidden has
+    /// still to make.
+    [[nodiscard]] core::Camera camera_shown() const noexcept;
+
     /// Whether the view got an OpenGL 4.5 core context and built its
     /// shaders. Until it is first shown it has not tried. Without them it
     /// draws only its background, and its title says which is missing, in
