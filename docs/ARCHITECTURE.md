@@ -15,7 +15,7 @@ reference-counted handles, and is slow to start, so everything outside
 can be tested in milliseconds under Valgrind without a kernel or a display.
 
 All four layers exist. `render` can describe a scene and write it for
-Blender, which nothing calls yet. `ui` holds the main window, its docks, the Layers
+Blender, and `ui` can run Blender on it, which no command calls yet. `ui` holds the main window, its docks, the Layers
 panel and the four viewports, and the `lilivy` executable opens them on an
 empty document, which the File menu replaces with a new one or one read
 from a `.lilivy` file.
@@ -274,7 +274,8 @@ from a `.lilivy` file.
   a look (finish, rig, backdrop, quality), and `write_scene`, which puts it
   in a folder as `scene.json` and a binary file for each mesh.
   `scripts/render_scene.py`, the one Python file of the project, runs inside
-  Blender and makes the pictures from them. The values, their sources and
+  Blender and makes the pictures from them; `progress.hpp` reads the lines
+  it prints, and Blender's version. The values, their sources and
   the form of the files are in [rendering.md](rendering.md).
 - **Depends on:** `core` and the C++ standard library.
 - **Must never know about:** `geometry`, `ui`, Qt or OpenCASCADE, so that
@@ -325,6 +326,15 @@ from a `.lilivy` file.
   grid when a double-click maximises a view or restores the four; and
   `make_child`, the one way to create a Qt object owned by its parent
   (CODING_STANDARD §1).
+- **Running Blender:** `find_blender` (`blender.hpp`) finds one new enough
+  (the setting `render/blender`, `LILIVY_BLENDER`, `PATH`, then the usual
+  folders), asking each program for its version, so off the UI thread.
+  `RenderRun` (`render_run.hpp`) puts `render_scene.py`, a Qt resource, in a
+  folder `write_scene` filled, runs Blender on it with `QProcess`, and
+  signals its progress, each picture so far and each finished one. It ends
+  the process on a stop, a cancel, a long silence or its own destruction,
+  and says it has ended only once the process is gone. No command uses
+  either yet.
 - **The theme:** `apply_theme` (`theme.hpp`) gives the whole application
   the Fusion style, the dark colour scheme, a palette and a style sheet,
   all built from one table of colour tokens named by role (`ui::Token`,
@@ -539,7 +549,8 @@ from a `.lilivy` file.
   the seats may cut the metal apart, as `cut gems` may.
   The result replaces the solid with its name, layer and role, the
   stones go on the Gems layer, one group, one undo step.
-- **Depends on:** `geometry`, `core`, Qt, KDDockWidgets, all from vcpkg.
+- **Depends on:** `geometry`, `render`, `core`, and Qt and KDDockWidgets, both
+  from vcpkg. Blender is run, never linked (ADR028).
 - **Must never know about:** OpenCASCADE types — the viewport draws meshes
   the `geometry` layer tessellated, so the renderer can change without
   touching the kernel and the kernel can change without touching the UI.
@@ -564,9 +575,10 @@ want to reach.
 | `lilivy_native_reader_fuzz` | fuzz target (asan preset only) | `lilivy_geometry`, libFuzzer | The `.lilivy` reader on any bytes; CTest runs its seed corpus once (ADR021) |
 | `lilivy_render` | static library | `lilivy_core` | What the renderer is told: the optics of metals and gems, and the scene, written as files for Blender with the script that renders them |
 | `lilivy_render_tests` | test executable | `lilivy_render`, GoogleTest | Unit tests for `render` |
-| `lilivy_ui` | static library | `lilivy_geometry`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the theme and the icons, and Qt object ownership |
+| `lilivy_ui` | static library | `lilivy_geometry`, `lilivy_render`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the run of Blender, the theme and the icons, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless, each on an Xvfb server it starts |
+| `lilivy_fake_blender` | test executable | Qt Gui | A stand-in for Blender, which the tests of `ui` run in its place |
 
 ## Key data flow
 
@@ -575,7 +587,8 @@ The intended main path, for orientation: a **command** in `ui` → a
 document stores the shape → `geometry` tessellates it to a mesh → the `ui`
 viewport draws the mesh. Rendering will take the document's meshes and materials
 to Blender, run as a separate program (ADR028); so far `render` writes the
-scene and its script renders it, and nothing in the application calls them.
+scene, and `ui`'s `RenderRun` runs Blender on it and brings back the pictures,
+and no command calls them.
 
 The edit path, as built: a widget (the Layers panel, the Edit menu, and
 later a command) makes a `geometry::Edit` → `DocumentController::push` →

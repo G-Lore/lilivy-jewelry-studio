@@ -59,7 +59,9 @@ This amends ADR007.
 2. **It is run apart from the user's own Blender:** `--background
    --factory-startup --offline-mode --python-exit-code 1`, arguments as a
    list, never through a shell. Add-ons and preferences cannot change a
-   render.
+   render. Nor can the environment: Blender reads `BLENDER_OCIO`, a colour
+   configuration, in spite of those options, so no `BLENDER_` variable is
+   handed on (added 2026-12-23).
 3. **Meshes are built in the script** from arrays of positions, normals and
    triangles, with `normals_split_custom_set_from_vertices`. PLY import
    keeps the normals just as well (0.004° off on average either way), but
