@@ -577,13 +577,17 @@ float Viewport::aspect() const noexcept {
     return height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0F;
 }
 
-void Viewport::apply_pending_fit() noexcept {
-    if (fit_pending_) {
-        if (scene_bounds_) {
-            camera_.fit(*scene_bounds_, aspect());
-        }
-        fit_pending_ = false;
+core::Camera Viewport::camera_shown() const noexcept {
+    core::Camera shown = camera_;
+    if (fit_pending_ && scene_bounds_) {
+        shown.fit(*scene_bounds_, aspect());
     }
+    return shown;
+}
+
+void Viewport::apply_pending_fit() noexcept {
+    camera_ = camera_shown();
+    fit_pending_ = false;
 }
 
 PickRequest Viewport::pick_request(QPointF position) noexcept {

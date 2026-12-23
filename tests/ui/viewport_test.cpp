@@ -168,6 +168,39 @@ private Q_SLOTS:
         QCOMPARE(cleared.centre, cleared.corner);
     }
 
+    // The camera a hidden view would be seen through has the fit it has yet
+    // to make, and asking for it makes none: the view's own stays as it was
+    // until it is painted, and then is that one.
+    void camera_shown_has_the_fit_still_to_make() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        const Cube cube;
+        const std::array scene{cube.item(0, 0, QColor(Qt::yellow))};
+        grid.set_scene(scene);
+        const Viewport& front = grid.viewport(StandardView::Front);
+        const auto seen = [](const core::Camera& camera) {
+            return (camera.projection(1.0F) * camera.view()).elements();
+        };
+        const auto before = seen(front.camera());
+        QVERIFY(seen(front.camera_shown()) == before);
+        grid.zoom_extents();
+        QVERIFY(seen(front.camera_shown()) != before);
+        QVERIFY(seen(front.camera()) == before);
+
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        static_cast<void>(sample(grid.viewport(StandardView::Front)));
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        QVERIFY(seen(front.camera()) != before);
+        QVERIFY(seen(front.camera_shown()) == seen(front.camera()));
+    }
+
     // A view reads an item's geometry only when its id is new to it or its
     // revision changed; a new colour alone is no new geometry, and an id
     // left out is let go, so that bringing it back reads it again. None of
