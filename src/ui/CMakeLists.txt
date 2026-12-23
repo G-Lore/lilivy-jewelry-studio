@@ -25,10 +25,12 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/properties_panel.hpp
     include/lilivy/ui/quick_commands_panel.hpp
     include/lilivy/ui/recent_commands_panel.hpp
+    include/lilivy/ui/render_order.hpp
     include/lilivy/ui/render_run.hpp
     include/lilivy/ui/ribbon.hpp
     include/lilivy/ui/selection.hpp
     include/lilivy/ui/status_toggles.hpp
+    include/lilivy/ui/studio_settings.hpp
     include/lilivy/ui/view_area.hpp
     include/lilivy/ui/theme.hpp
     include/lilivy/ui/viewport.hpp
@@ -57,6 +59,7 @@ add_library(lilivy_ui STATIC
     src/properties_panel.cpp
     src/quick_commands_panel.cpp
     src/recent_commands_panel.cpp
+    src/render_order.cpp
     src/render_run.cpp
     src/ribbon.cpp
     src/main_window.cpp
@@ -64,6 +67,7 @@ add_library(lilivy_ui STATIC
     src/staged_file.cpp
     src/staged_file.hpp
     src/status_toggles.cpp
+    src/studio_settings.cpp
     src/view_area.cpp
     src/theme.cpp
     src/viewport.cpp
