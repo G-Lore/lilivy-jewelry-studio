@@ -3,9 +3,9 @@
 
 // Internal to the ui layer: what the command panel's sources share.
 // `command_panel.cpp` holds the commands, `command_rings.cpp` the ring
-// commands, `command_pave.cpp` the pavé, and `command_prompts.cpp` the
-// waits (for arguments, for edges, for points on surfaces) that answer
-// them.
+// commands, `command_pave.cpp` the pavé, `command_render.cpp` the render,
+// and `command_prompts.cpp` the waits (for arguments, for edges, for points
+// on surfaces) that answer them.
 
 #include <QString>
 #include <QStringView>

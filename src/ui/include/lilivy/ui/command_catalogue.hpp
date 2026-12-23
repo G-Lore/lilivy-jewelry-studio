@@ -24,13 +24,14 @@ enum class RibbonTab : std::uint8_t {
     Gems,
     Rings,
     Settings,
+    Render,
     View
 };
 
 /// Every tab there can be, in enum order.
 inline constexpr std::array kRibbonTabs{RibbonTab::Curve,     RibbonTab::Surface, RibbonTab::Solid,
                                         RibbonTab::Transform, RibbonTab::Gems,    RibbonTab::Rings,
-                                        RibbonTab::Settings,  RibbonTab::View};
+                                        RibbonTab::Settings,  RibbonTab::Render,  RibbonTab::View};
 
 /// What a command's button needs before it is enabled: nothing, something
 /// selected, something to undo or something to redo.
@@ -460,6 +461,18 @@ inline constexpr std::array kCommands{
         .quick = false,
         .changes = Changes::Document,
         .needs = Needs::Selection},
+    CommandDescriptor{
+        .name = "render",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Render"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "A picture of the design made by Blender, as the Render dock is set or as typed "
+            "(render draft top 1600x1200)"),
+        .tab = RibbonTab::Render,
+        .group = 1,
+        .quick = false,
+        .changes = Changes::Nothing,
+        .needs = Needs::Nothing},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

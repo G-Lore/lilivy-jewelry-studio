@@ -1,6 +1,57 @@
-# Rendering: the scene, the optical values and their sources
+# Rendering
 
-What `lilivy_render` tells the renderer: the metals and gems
+How to make a picture of a design, and then, for whoever works on the code or
+doubts a colour, what the renderer is told and where each value comes from.
+
+## Making a picture
+
+Pictures are made by [Blender](https://www.blender.org/download/), a free
+program that Lilivy runs but does not include: install version 5.3 or newer.
+Lilivy looks for it by itself. To see which one it found, press **Test** in the
+Render dock; to choose one, press **Locate...**, and that one is used from then
+on, and no other.
+
+Press **Render** on the ribbon's Render tab, or type `render`. The Render dock
+opens at the right, says what is in the picture, and shows it as it clears.
+Go on with the design meanwhile: the picture is of the design as it was when
+the render began. **Stop** ends it and keeps the picture so far.
+
+What is rendered is every object that has a surface, on every visible layer,
+in its own metal or stone. Hide a layer to leave it out. An object with no
+metal of its own is shown in the alloy the design uses most, or the one chosen
+in the dock, and the dock says how many there are; curves are left out, and
+counted too.
+
+| In the dock | Words for `render` |
+|---|---|
+| View: whose camera takes the picture | `perspective`, `top`, `front`, `right` |
+| Size, in pixels | `1600x1200`, or any other from 4 to 8192 a side |
+| Quality: Draft to place things, Good, Final to publish | `draft`, `good`, `final` |
+| Lighting | `white-studio`, `dark-studio`, `soft-daylight` |
+| Backdrop | `floor`, `transparent` |
+| Finish, of every metal in the picture | `polished`, `satin` |
+| Plain solids: the metal of objects with none | `auto`, or an alloy as for `metal`: `18k-white` |
+
+The words go in any order, and hold for that picture alone; what is not said is
+as the dock is set. A name that ends in `.png` is where the finished picture is
+written, if no file has that name yet; without a folder it goes to the one
+Lilivy was started in, so give the whole path to be sure:
+
+```
+render final 3000x3000 dark-studio "ring front.png"
+```
+
+A picture frames what a view of its shape would show, so one much wider or
+narrower than the view shows more or less at the sides.
+
+**Save As...** writes the last picture as `.png`; or, with a name in `.blend`,
+the whole scene, to go on with in Blender: its meshes, materials, lights and
+camera. Its objects are numbered, without the names of the design's, and nothing
+done in Blender comes back.
+
+The rest of this page is what `lilivy_render` tells the renderer.
+
+It is the metals and gems
 (`src/render/include/lilivy/render/optics.hpp`), with where each value comes
 from, and the scene around them (`scene.hpp`). A value with no published
 source is marked **the project's choice**: it was picked by eye and is there

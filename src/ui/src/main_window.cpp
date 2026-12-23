@@ -69,9 +69,12 @@
 #include "lilivy/ui/properties_panel.hpp"
 #include "lilivy/ui/quick_commands_panel.hpp"
 #include "lilivy/ui/recent_commands_panel.hpp"
+#include "lilivy/ui/render_panel.hpp"
+#include "lilivy/ui/render_studio.hpp"
 #include "lilivy/ui/ribbon.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/status_toggles.hpp"
+#include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -95,6 +98,9 @@ constexpr int kPrintDeflectionDecimals = 3;
 constexpr double kCoarsestPrintDeflection = 0.1;
 constexpr double kShrinkageStep = 0.1;
 constexpr double kPercent = 100.0;
+
+/// How wide the Render dock opens, in pixels.
+constexpr int kRenderWidth = 320;
 
 /// Whether the views draw the construction grid (Show Grid).
 constexpr QStringView kGridVisibleKey = u"grid/visible";
@@ -148,8 +154,10 @@ MainWindow::MainWindow(DocumentController& document)
       layers_{make_dock(u"layers"_s, tr("Layers"))},
       properties_{make_dock(u"properties"_s, tr("Properties"))},
       command_{make_dock(u"command"_s, tr("Command"))},
+      render_{make_dock(u"render"_s, tr("Render"))},
       area_{&make_child<ViewArea>(*this)},
-      grid_{&area_->grid()} {
+      grid_{&area_->grid()},
+      studio_{&make_child<RenderStudio>(*this, document, *grid_)} {
     setPersistentCentralWidget(area_);
 
     auto& panel = make_child<LayersPanel>(*layers_, document, icons_);
@@ -176,6 +184,10 @@ MainWindow::MainWindow(DocumentController& document)
     quick_->setWidget(&quick);
     auto& recent = make_child<RecentCommandsPanel>(*recent_, commands, actions);
     recent_->setWidget(&recent);
+    render_action_ = actions.action("render");
+    connect(&commands, &CommandPanel::render_requested, this, &MainWindow::start_render);
+    connect(studio_, &RenderStudio::told, &commands, &CommandPanel::note);
+    connect(studio_, &RenderStudio::blender_missing, &commands, &CommandPanel::note);
     // One fixed tool bar holds the ribbon: not movable, not floatable, and
     // not listed in the tool-bar menu, where it could be closed for good.
     auto& ribbon_bar = make_child<QToolBar>(*this);
@@ -298,6 +310,18 @@ MainWindow::MainWindow(DocumentController& document)
     add_toggle(*view, *layers_);
     add_toggle(*view, *properties_);
     add_toggle(*view, *command_);
+    // Not the dock's own action, which would open it floating the first time.
+    QAction* show_render = view->addAction(tr("Render"));
+    show_render->setObjectName(u"show_render"_s);
+    show_render->setCheckable(true);
+    connect(show_render, &QAction::triggered, this, [this](bool open) {
+        if (open) {
+            open_render();
+        } else {
+            render_->close();
+        }
+    });
+    connect(render_.get(), &DockWidget::isOpenChanged, show_render, &QAction::setChecked);
     // The layouts of the view area, as the tabs under it choose them.
     view->addSeparator();
     for (const CommandDescriptor& command : kCommands) {
@@ -464,6 +488,27 @@ bool MainWindow::may_discard() {
     }
 }
 
+bool MainWindow::may_end_render() {
+    // The document is free while Blender works, so nothing else says that
+    // there is something to lose: hours of it, perhaps.
+    const RenderStudio::Phase phase = studio_->phase();
+    if (phase != RenderStudio::Phase::Rendering && phase != RenderStudio::Phase::Saving) {
+        return true;
+    }
+    gumball_->cancel_drag();  // As in `may_discard`.
+    const bool saving = phase == RenderStudio::Phase::Saving;
+    QMessageBox question(QMessageBox::Warning, tr("Blender is at work"),
+                         saving ? tr("Blender is saving the scene. Close all the same?")
+                                : tr("A render is running. Close all the same?"),
+                         QMessageBox::Close | QMessageBox::Cancel, this);
+    question.setObjectName(u"render_running"_s);
+    question.setInformativeText(saving ? tr("The scene will not be saved.")
+                                       : tr("The picture will be lost."));
+    question.setDefaultButton(QMessageBox::Cancel);
+    question.setEscapeButton(QMessageBox::Cancel);
+    return question.exec() == QMessageBox::Close;
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
     // A job's edit must not land in a document whose window is gone: the
     // job is cancelled, its edit dropped, and the window closes, asking
@@ -478,7 +523,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
-    if (may_discard()) {
+    if (may_end_render() && may_discard()) {
         KDDockWidgets::QtWidgets::MainWindow::closeEvent(event);
     } else {
         event->ignore();
@@ -837,6 +882,26 @@ bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& opt
         report(tr("Exporting for printing to %1… (Esc cancels)").arg(file));
     }
     return started;
+}
+
+void MainWindow::open_render() {
+    // Made and given its place here, not as the window starts: most windows
+    // never open it, and it costs a sixth of what a window does.
+    if (render_->widget() == nullptr && render_action_ != nullptr) {
+        auto& panel = make_child<RenderPanel>(*render_, *studio_, *render_action_);
+        render_->setWidget(&panel);
+        addDockWidget(render_.get(), KDDockWidgets::Location_OnRight, nullptr,
+                      KDDockWidgets::InitialOption(QSize(kRenderWidth, 0)));
+    }
+    if (!render_->isOpen()) {
+        render_->open();
+    }
+    render_->setAsCurrentTab();
+}
+
+bool MainWindow::start_render(const StudioSettings& settings, const QString& file) {
+    open_render();  // First: it is where the picture appears, or why there is none.
+    return studio_->render(settings, file);
 }
 
 void MainWindow::choose_import() {

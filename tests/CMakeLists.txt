@@ -245,6 +245,7 @@ set(lilivy_ui_suites
     recent_commands_panel
     view_area
     properties_panel
+    render_panel
     render_studio
     render_order
     render_run

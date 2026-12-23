@@ -18,10 +18,12 @@ shaped around how a jeweler works rather than around a general-purpose
 modeler.
 
 > **Status: early.** The application runs, but only when built from source:
-> it models rings, sets gems, exports for printing, and reads and writes
-> STEP, STL and Rhino files. It does not render yet, and there is no
-> release. [PROGRESS.md](docs/PROGRESS.md) says how far along each part
-> is, and the [roadmap](docs/ROADMAP.md) says what comes next.
+> it models rings, sets gems, exports for printing, reads and writes STEP,
+> STL and Rhino files, and renders with
+> [Blender](https://www.blender.org/), which you install yourself
+> ([how](docs/rendering.md)). There is no release.
+> [PROGRESS.md](docs/PROGRESS.md) says how far along each part is, and the
+> [roadmap](docs/ROADMAP.md) says what comes next.
 
 ## What it is for
 
