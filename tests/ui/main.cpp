@@ -62,6 +62,7 @@ constexpr std::array kSuites{
     Suite{"settings_end_to_end", &lilivy::ui::test::run_settings_end_to_end_tests},
     Suite{"theme", &lilivy::ui::test::run_theme_tests},
     Suite{"icons", &lilivy::ui::test::run_icons_tests},
+    Suite{"render_run", &lilivy::ui::test::run_render_run_tests},
     Suite{"ribbon", &lilivy::ui::test::run_ribbon_tests},
     Suite{"recent_commands_panel", &lilivy::ui::test::run_recent_commands_panel_tests},
 };

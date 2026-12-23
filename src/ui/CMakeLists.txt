@@ -5,6 +5,7 @@
 # for a header beside each source, and ours live under include/.
 add_library(lilivy_ui STATIC
     include/lilivy/ui/alloy_title.hpp
+    include/lilivy/ui/blender.hpp
     include/lilivy/ui/command_actions.hpp
     include/lilivy/ui/command_catalogue.hpp
     include/lilivy/ui/command_panel.hpp
@@ -32,6 +33,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
     src/alloy_title.cpp
+    src/blender.cpp
     src/command_actions.cpp
     src/command_catalogue.cpp
     src/command_panel.cpp
@@ -49,6 +51,8 @@ add_library(lilivy_ui STATIC
     src/layers_panel.cpp
     src/osnap.cpp
     src/placement.cpp
+    src/process_group.cpp
+    src/process_group.hpp
     src/properties_panel.cpp
     src/quick_commands_panel.cpp
     src/recent_commands_panel.cpp
@@ -147,7 +151,7 @@ target_compile_definitions(lilivy_ui PUBLIC QT_NO_KEYWORDS)
 
 find_package(Threads REQUIRED)
 target_link_libraries(lilivy_ui
-    PUBLIC lilivy::geometry Qt6::Widgets Qt6::OpenGLWidgets KDAB::kddockwidgets
+    PUBLIC lilivy::geometry lilivy::render Qt6::Widgets Qt6::OpenGLWidgets KDAB::kddockwidgets
     # The icons are rendered from SVG by our own code (ADR017); no header of
     # the library names Qt Svg.
     PRIVATE Qt6::Svg Threads::Threads)
