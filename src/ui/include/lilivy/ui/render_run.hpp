@@ -3,9 +3,11 @@
 
 #include <QByteArray>
 #include <QImage>
+#include <QLatin1StringView>
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 
 #include <chrono>
@@ -56,6 +58,18 @@ public:
     /// folder. A Blender that does not start is told by `failed`.
     [[nodiscard]] std::expected<void, QString> start(const Blender& blender, const QString& folder,
                                                      std::span<const render::Shot> shots);
+
+    /// The file `save_blend` has Blender make in the scene's folder.
+    static constexpr QLatin1StringView kBlendFile{"scene.blend"};
+
+    /// Has Blender save the scene in `folder` as a file of its own instead of
+    /// rendering it: `kBlendFile` there, set to show the first shot, for going
+    /// on by hand in Blender. One already there is replaced. It runs and ends
+    /// as a render does, but tells of no progress and no picture, and `stop`
+    /// ends it as `cancel` does. Why not, for a person to read, if a render
+    /// runs already or the folder cannot be written in.
+    [[nodiscard]] std::expected<void, QString> save_blend(const Blender& blender,
+                                                          const QString& folder);
 
     /// Whether a render runs, from `start` until just before its `finished`
     /// or its `failed`.
@@ -125,6 +139,15 @@ private:
         QProcess::ExitStatus status;
     };
 
+    /// Starts Blender on the scene in `folder`, for its `shots` or, with none,
+    /// to save it (`save_blend`): it is given up after a silence of `limit`.
+    /// Why not, if the script cannot be put in the folder.
+    [[nodiscard]] std::expected<void, QString> launch(const Blender& blender, const QString& folder,
+                                                      std::vector<ShotState> shots,
+                                                      std::chrono::milliseconds limit);
+    /// Whether what Blender was started for is there: every shot's finished
+    /// picture, or the file it was to save.
+    [[nodiscard]] bool all_made() const;
     /// Reads the whole lines Blender has printed, and has `settle` called if
     /// the process is gone. Called again from within itself, by a
     /// slot that handles events, it leaves the lines to the call under way,
@@ -164,7 +187,7 @@ private:
 
     bool busy_ = false;
     QString folder_;
-    std::vector<ShotState> shots_;
+    std::vector<ShotState> shots_;  // None for a scene that is saved.
     double fraction_ = 0.0;
     QByteArray unread_;         // What Blender has printed and we have not read.
     bool reading_ = false;      // `read_output` is under way.
