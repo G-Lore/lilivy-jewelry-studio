@@ -6,6 +6,9 @@
 // outside: the same files, the same lines, one picture to every batch, a flat
 // grey that is lighter the more samples it has (grey_of).
 //
+// Told `-- --blend` besides, it renders nothing, and leaves a file scene.blend
+// that holds the scene's scene.json.
+//
 // LILIVY_FAKE_BLENDER in its environment says how it behaves:
 //
 //   (not set)   Blender 5.3.1, whose renders succeed
@@ -22,7 +25,8 @@
 //   blind       says nothing more after the first batch, before any picture
 //   truncated   leaves half the file of the first finished picture
 //   small       makes pictures of another size than asked for
-//   unfinished  ends well without the last shot's last picture
+//   unfinished  ends well without the last shot's last picture, or without
+//               saving the scene
 //   lost        tells of a first picture that is not there, and goes on after the
 //               second batch once there is a file `go` in the folder
 //   held        tells of the first shot's last picture, and puts it in its place
@@ -129,7 +133,7 @@ bool remove(const QString& path) {
     return !QFile::exists(path);
 }
 
-int render(const QDir& folder, const QByteArray& behaviour) {
+int render(const QDir& folder, const QByteArray& behaviour, bool save) {
     QLockFile lock(folder.filePath(u"fake.lock"_s));
     if (!lock.tryLock()) {
         return fail("RuntimeError: another render has this folder");
@@ -141,7 +145,8 @@ int render(const QDir& folder, const QByteArray& behaviour) {
     if (!file.open(QIODevice::ReadOnly)) {
         return fail("FileNotFoundError: scene.json");
     }
-    const QJsonObject scene = QJsonDocument::fromJson(file.readAll()).object();
+    const QByteArray written = file.readAll();
+    const QJsonObject scene = QJsonDocument::fromJson(written).object();
     const int samples = scene[u"samples"_s].toInt();
     const int batch = scene[u"batch"_s].toInt();
     const QJsonArray shots = scene[u"shots"_s].toArray();
@@ -151,6 +156,19 @@ int render(const QDir& folder, const QByteArray& behaviour) {
 
     if (behaviour == "mute") {
         stay();
+    }
+    if (save) {
+        if (behaviour == "error") {
+            return fail("RuntimeError: Error: no space left");
+        }
+        if (behaviour == "unfinished") {
+            return 0;
+        }
+        QFile blend(folder.filePath(u"scene.blend"_s));
+        const bool saved =
+            blend.open(QIODevice::WriteOnly) && blend.write(written) == written.size();
+        blend.close();
+        return saved ? 0 : fail("OSError: the scene cannot be saved");
     }
     if (behaviour == "noisy") {
         print("lilivy picture 99 32 32\nlilivy picture 0 1 0\nlilivy\n\xFF\xFE\x80 not text\n");
@@ -248,7 +266,7 @@ int render(const QDir& folder, const QByteArray& behaviour) {
 int main(int argc, char** argv) {
     // For its arguments, which on Windows argv has in a narrow encoding.
     const QCoreApplication application(argc, argv);
-    const QStringList arguments = QCoreApplication::arguments().sliced(1);
+    QStringList arguments = QCoreApplication::arguments().sliced(1);
     const QByteArray behaviour = qgetenv("LILIVY_FAKE_BLENDER");
 
     if (arguments == QStringList{u"--version"_s}) {
@@ -267,6 +285,14 @@ int main(int argc, char** argv) {
                               u"--python-exit-code"_s,
                               u"1"_s,
                               u"--python"_s};
+    const bool save = arguments.endsWith(u"--blend"_s);
+    if (save) {
+        arguments.removeLast();
+        if (!arguments.endsWith(u"--"_s)) {
+            return fail("ValueError: --blend is the script's to read, not Blender's");
+        }
+        arguments.removeLast();
+    }
     if (arguments.size() != options.size() + 1 || arguments.first(options.size()) != options) {
         return fail("ValueError: not the command line of a render");
     }
@@ -276,5 +302,5 @@ int main(int argc, char** argv) {
             return fail("ValueError: " + name.toUtf8() + " would change the render");
         }
     }
-    return render(QFileInfo(arguments.last()).absoluteDir(), behaviour);
+    return render(QFileInfo(arguments.last()).absoluteDir(), behaviour, save);
 }

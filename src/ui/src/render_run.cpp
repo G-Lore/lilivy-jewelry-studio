@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QImage>
 #include <QImageReader>
@@ -168,6 +169,28 @@ std::expected<void, QString> RenderRun::start(const Blender& blender, const QStr
     if (shots.empty()) {
         return std::unexpected(tr("There is nothing to render"));
     }
+    std::vector<ShotState> states;
+    std::ranges::transform(shots, std::back_inserter(states),
+                           [](const render::Shot& shot) { return ShotState{.size = shot.size}; });
+    return launch(blender, folder, std::move(states), stall_limit(shots));
+}
+
+std::expected<void, QString> RenderRun::save_blend(const Blender& blender, const QString& folder) {
+    if (busy_) {
+        return std::unexpected(tr("A render is running already"));
+    }
+    // What counts at the end is whether the file is there.
+    QFile earlier(QDir(folder).filePath(kBlendFile));
+    if (earlier.exists() && !earlier.remove()) {
+        return std::unexpected(tr("The render's files cannot be written in %1")
+                                   .arg(QDir::toNativeSeparators(QDir(folder).absolutePath())));
+    }
+    return launch(blender, folder, {}, stall_limit({}));
+}
+
+std::expected<void, QString> RenderRun::launch(const Blender& blender, const QString& folder,
+                                               std::vector<ShotState> shots,
+                                               std::chrono::milliseconds limit) {
     const QDir place(QDir(folder).absolutePath());
     if (!put_script(place)) {
         return std::unexpected(tr("The render's files cannot be written in %1")
@@ -176,9 +199,7 @@ std::expected<void, QString> RenderRun::start(const Blender& blender, const QStr
 
     busy_ = true;
     folder_ = place.path();
-    shots_.clear();
-    std::ranges::transform(shots, std::back_inserter(shots_),
-                           [](const render::Shot& shot) { return ShotState{.size = shot.size}; });
+    shots_ = std::move(shots);
     fraction_ = 0.0;
     unread_.clear();
     exit_.reset();
@@ -188,17 +209,32 @@ std::expected<void, QString> RenderRun::start(const Blender& blender, const QStr
     ending_ = Ending::None;
     given_up_.clear();
 
-    watch_.start(std::max(own_limit_.value_or(stall_limit(shots)) / kStallTicks,
-                          std::chrono::milliseconds{1}));
+    watch_.start(std::max(own_limit_.value_or(limit) / kStallTicks, std::chrono::milliseconds{1}));
     process_.setProcessEnvironment(environment());
-    process_.start(blender.path,
-                   {u"--background"_s, u"--factory-startup"_s, u"--offline-mode"_s,
-                    u"--python-exit-code"_s, u"1"_s, u"--python"_s, place.filePath(kScript)},
-                   QIODevice::ReadOnly);
+    QStringList arguments{u"--background"_s,
+                          u"--factory-startup"_s,
+                          u"--offline-mode"_s,
+                          u"--python-exit-code"_s,
+                          u"1"_s,
+                          u"--python"_s,
+                          place.filePath(kScript)};
+    if (shots_.empty()) {
+        arguments << u"--"_s << u"--blend"_s;
+    }
+    process_.start(blender.path, arguments, QIODevice::ReadOnly);
     return {};
 }
 
+bool RenderRun::all_made() const {
+    return shots_.empty() ? QFileInfo::exists(QDir(folder_).filePath(kBlendFile))
+                          : std::ranges::all_of(shots_, &ShotState::done);
+}
+
 void RenderRun::stop() {
+    if (shots_.empty()) {
+        cancel();  // Half a saved scene is nothing to keep.
+        return;
+    }
     if (busy_ && ending_ == Ending::None) {
         ending_ = Ending::Stopped;
         detail::end_group(process_);
@@ -361,8 +397,8 @@ void RenderRun::place_left_over() {
 }
 
 std::optional<QString> RenderRun::failure_of(const Exit& gone) const {
-    // With every picture made it is a good render, however Blender quit.
-    if (std::ranges::all_of(shots_, &ShotState::done)) {
+    // With everything made it is a good render, however Blender quit.
+    if (all_made()) {
         return std::nullopt;
     }
     if (gone.status == QProcess::CrashExit) {
@@ -375,7 +411,8 @@ std::optional<QString> RenderRun::failure_of(const Exit& gone) const {
     if (std::ranges::any_of(shots_, &ShotState::owed)) {
         return tr("The picture Blender made cannot be read");
     }
-    return tr("Blender ended before every picture was made");
+    return shots_.empty() ? tr("Blender ended without saving the scene")
+                          : tr("Blender ended before every picture was made");
 }
 
 void RenderRun::conclude(const std::optional<QString>& failure) {
@@ -395,8 +432,8 @@ void RenderRun::conclude(const std::optional<QString>& failure) {
             reason = tr("Cancelled");
             break;
         case Ending::GivenUp:
-            // Every picture may be there, and Blender stuck on its way out.
-            if (std::ranges::all_of(shots_, &ShotState::done)) {
+            // Everything may be there, and Blender stuck on its way out.
+            if (all_made()) {
                 reason.reset();
             } else {
                 reason = given_up_;

@@ -837,6 +837,71 @@ private Q_SLOTS:
         QCOMPARE(told, 0);
     }
 
+    // Saving the scene ------------------------------------------------------
+
+    void a_scene_is_saved_for_blender_and_nothing_rendered() {
+        const Scene scene(kGood, 2);
+        const QString saved = scene.folder() + u'/' + RenderRun::kBlendFile;
+        Watched watched;
+        // Twice: the second takes the first one's place.
+        for (int time = 1; time <= 2; ++time) {
+            const auto started = watched.run.save_blend(scene.blender, scene.folder());
+            QVERIFY2(started.has_value(), qPrintable(started.error_or(QString())));
+            QVERIFY(watched.run.busy());
+            QVERIFY(!watched.run.save_blend(scene.blender, scene.folder()));
+            QVERIFY(watched.wait());
+            QCOMPARE(watched.finishes.size(), time);
+            QCOMPARE(watched.failures.size(), 0);
+            QVERIFY(QFileInfo::exists(saved));
+        }
+        QCOMPARE(watched.fractions.size(), 0);
+        QCOMPARE(watched.previews.size() + watched.done.size(), 0);
+        QVERIFY(!QFileInfo::exists(scene.folder() + u"/shot0.png"_s));
+        // And it renders after it, as before.
+        QVERIFY(watched.start(scene));
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.done.size(), 2);
+    }
+
+    void a_scene_that_is_not_saved_is_told_of_data() {
+        QTest::addColumn<QByteArray>("behaviour");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("an error") << "error"_ba
+                                  << u"Blender could not render: Error: no space left"_s;
+        QTest::newRow("no file") << "unfinished"_ba << u"Blender ended without saving the scene"_s;
+        QTest::newRow("silence") << "mute"_ba << u"Blender stopped answering, and was ended"_s;
+    }
+
+    /// With a file left by an earlier save, which must not pass for this one's.
+    void a_scene_that_is_not_saved_is_told_of() {
+        QFETCH(const QByteArray, behaviour);
+        QFETCH(const QString, reason);
+        const Variable variable(kBehaviour, behaviour);
+        const Scene scene(kGood, 1);
+        QFile earlier(scene.folder() + u'/' + RenderRun::kBlendFile);
+        QVERIFY(earlier.open(QIODevice::WriteOnly));
+        earlier.close();
+        Watched watched;
+        if (behaviour == "mute") {
+            watched.run.set_stall_limit(std::chrono::milliseconds{500});
+        }
+        QVERIFY(watched.run.save_blend(scene.blender, scene.folder()).has_value());
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.ends(), reason);
+        QVERIFY(scene.is_free());
+    }
+
+    void a_stop_of_a_save_is_a_cancel() {
+        const Variable variable(kBehaviour, "mute");
+        const Scene scene(kGood, 1);
+        Watched watched;
+        QVERIFY(watched.run.save_blend(scene.blender, scene.folder()).has_value());
+        watched.run.stop();
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.ends(), u"Cancelled"_s);
+        QVERIFY(scene.is_free());
+    }
+
     // The real one ----------------------------------------------------------
 
     /// Not a gate: it runs where LILIVY_BLENDER names a Blender, before the
@@ -864,6 +929,21 @@ private Q_SLOTS:
             QVERIFY(picture.pixel(picture.width() / 2, picture.height() / 2) !=
                     picture.pixel(0, 0));
         }
+        QVERIFY(QDir(scene.folder()).removeRecursively());
+    }
+
+    void the_real_blender_saves_a_scene() {
+        if (qEnvironmentVariableIsEmpty(kBlenderVariable)) {
+            QSKIP("LILIVY_BLENDER is not set: the real Blender was not run");
+        }
+        const auto blender = find_blender();
+        QVERIFY2(blender.has_value(), qPrintable(blender.error_or(QString())));
+        const Scene scene(kGood, 1);
+        Watched watched;
+        QVERIFY(watched.run.save_blend(*blender, scene.folder()).has_value());
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.ends(), u"finished"_s);
+        QVERIFY(QFileInfo(scene.folder() + u'/' + RenderRun::kBlendFile).size() > 0);
         QVERIFY(QDir(scene.folder()).removeRecursively());
     }
 
