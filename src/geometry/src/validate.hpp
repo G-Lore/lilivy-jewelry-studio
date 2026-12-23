@@ -77,6 +77,20 @@ namespace lilivy::geometry::detail {
     return {};
 }
 
+/// Refuses an angular deflection that is not finite, not above 0 or above 90
+/// degrees, for the operations whose caller chooses one.
+[[nodiscard]] inline std::expected<void, GeometryError> check_angular_deflection(
+    core::Degrees angle) {
+    constexpr double kMaxAngle = 90.0;
+    if (std::isfinite(angle.value()) && angle.value() > 0.0 && angle.value() <= kMaxAngle) {
+        return {};
+    }
+    return fail(
+        GeometryErrorKind::InvalidArgument,
+        std::format("the angular deflection must be more than 0 and at most {} degrees, not {}",
+                    kMaxAngle, angle.value()));
+}
+
 /// Refuses two points closer than the modeling tolerance: the same point.
 [[nodiscard]] inline std::expected<void, GeometryError> check_apart(std::string_view what,
                                                                     const core::Point3& from,

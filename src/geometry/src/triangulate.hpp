@@ -4,6 +4,7 @@
 // Internal to the geometry layer: the triangulation behind `tessellate`,
 // for every operation that meshes a shape (tessellate.cpp).
 
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 
 #include <expected>
@@ -17,6 +18,23 @@ namespace lilivy::geometry::detail {
 /// The kernel's own angular deflection, in radians: what `triangulate`
 /// takes when given none.
 inline constexpr double kKernelAngularDeflection = 0.5;
+
+/// Whether `face` is part of its shape's skin: its orientation within the
+/// shape is forward or reversed. One oriented internal or external has no
+/// outward side, and a mesh leaves it out.
+[[nodiscard]] bool bounds_an_outside(const TopoDS_Face& face);
+
+/// Appends to `mesh` the triangulation the kernel keeps on `face`, in model
+/// space and wound outward: its nodes, in the kernel's order, then its
+/// triangles. Fills no normals. A `KernelFailure` for a face that has no
+/// triangulation, or once the positions would pass what an index holds.
+[[nodiscard]] std::expected<void, GeometryError> append_face(const TopoDS_Face& face,
+                                                             core::Mesh& mesh);
+
+/// Fills `mesh.normals`: at each position, the mean of the right-hand
+/// normals of the triangles that use it, weighted by their area; zero where
+/// no triangle with an area does.
+void compute_normals(core::Mesh& mesh);
 
 /// Meshes `shape` to within `deflection`, and to `angular` radians between
 /// the normals at neighbouring nodes of a curved face, and returns its
