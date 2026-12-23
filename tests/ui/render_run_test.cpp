@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "../render/scenes.hpp"
+#include "environment.hpp"
 #include "fake_blender.hpp"
 #include "lilivy/core/camera.hpp"
 #include "lilivy/render/progress.hpp"
@@ -48,29 +49,6 @@ constexpr auto kBehaviour = "LILIVY_FAKE_BLENDER";
 constexpr auto kBlenderVariable = "LILIVY_BLENDER";
 
 QString fake_blender() { return QString::fromUtf8(LILIVY_FAKE_BLENDER_PATH); }
-
-/// Gives an environment variable a value, and its own back at the end.
-class Variable final {
-public:
-    Variable(const char* name, const QByteArray& value) : name_{name}, own_{qgetenv(name)} {
-        qputenv(name, value);
-    }
-    Variable(const Variable&) = delete;
-    Variable& operator=(const Variable&) = delete;
-    Variable(Variable&&) = delete;
-    Variable& operator=(Variable&&) = delete;
-    ~Variable() {
-        if (own_.isNull()) {
-            qunsetenv(name_);
-        } else {
-            qputenv(name_, own_);
-        }
-    }
-
-private:
-    const char* name_;
-    QByteArray own_;
-};
 
 /// The name a Blender has in the folder it is installed in.
 QString program_name() {
