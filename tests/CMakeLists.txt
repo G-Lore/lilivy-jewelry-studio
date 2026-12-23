@@ -85,6 +85,7 @@ lilivy_add_sharded_test(lilivy_core_tests 3 11.4)
 
 add_executable(lilivy_render_tests
     render/optics_test.cpp
+    render/progress_test.cpp
     render/scene_files_test.cpp
     render/scene_test.cpp
     render/studio_test.cpp)

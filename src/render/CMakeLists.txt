@@ -5,6 +5,7 @@
 
 add_library(lilivy_render STATIC
     src/optics.cpp
+    src/progress.cpp
     src/scene.cpp
     src/scene_files.cpp
     src/studio.cpp)
