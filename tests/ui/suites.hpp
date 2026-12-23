@@ -21,6 +21,7 @@ int run_settings_tests(int argc, char** argv);
 int run_settings_end_to_end_tests(int argc, char** argv);
 int run_theme_tests(int argc, char** argv);
 int run_main_window_tests(int argc, char** argv);
+int run_render_run_tests(int argc, char** argv);
 int run_ribbon_tests(int argc, char** argv);
 int run_view_area_tests(int argc, char** argv);
 int run_viewport_tests(int argc, char** argv);

@@ -216,6 +216,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC AND "address" IN_LIST LILI
         ENVIRONMENT "MMGT_OPT=0" FIXTURES_REQUIRED rhino_corpus)
 endif()
 
+# The stand-in for Blender the ui tests run (ui/fake_blender.cpp).
+add_executable(lilivy_fake_blender ui/fake_blender.cpp)
+target_link_libraries(lilivy_fake_blender PRIVATE Qt6::Core)
+lilivy_set_warnings(lilivy_fake_blender)
+
 # QtTest rather than GoogleTest: it drives the event loop and the widgets.
 # One executable for every suite: Qt and OpenCASCADE are linked statically,
 # so each ui test executable is a link of several GB of memory and close to
@@ -240,6 +245,7 @@ set(lilivy_ui_suites
     recent_commands_panel
     view_area
     properties_panel
+    render_run
     make_child
     icons
     theme)
@@ -259,7 +265,9 @@ lilivy_set_warnings(lilivy_ui_tests)
 # written first (`rhino_corpus`, below).
 target_compile_definitions(lilivy_ui_tests PRIVATE
     LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
-    LILIVY_RHINO_CORPUS_DIR="${lilivy_rhino_corpus_dir}")
+    LILIVY_RHINO_CORPUS_DIR="${lilivy_rhino_corpus_dir}"
+    LILIVY_FAKE_BLENDER_PATH="$<TARGET_FILE:lilivy_fake_blender>")
+add_dependencies(lilivy_ui_tests lilivy_fake_blender)
 # The same qt.conf as the application (cmake/QtRuntime.cmake), so the msvc
 # job's run of these tests is also the check that the program finds its
 # plugins.
