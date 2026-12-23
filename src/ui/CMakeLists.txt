@@ -27,6 +27,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/recent_commands_panel.hpp
     include/lilivy/ui/render_order.hpp
     include/lilivy/ui/render_run.hpp
+    include/lilivy/ui/render_studio.hpp
     include/lilivy/ui/ribbon.hpp
     include/lilivy/ui/selection.hpp
     include/lilivy/ui/status_toggles.hpp
@@ -61,6 +62,7 @@ add_library(lilivy_ui STATIC
     src/recent_commands_panel.cpp
     src/render_order.cpp
     src/render_run.cpp
+    src/render_studio.cpp
     src/ribbon.cpp
     src/main_window.cpp
     src/selection.cpp
