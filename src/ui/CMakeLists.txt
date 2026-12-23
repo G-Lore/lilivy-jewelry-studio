@@ -61,6 +61,8 @@ add_library(lilivy_ui STATIC
     src/ribbon.cpp
     src/main_window.cpp
     src/selection.cpp
+    src/staged_file.cpp
+    src/staged_file.hpp
     src/status_toggles.cpp
     src/view_area.cpp
     src/theme.cpp
