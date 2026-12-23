@@ -25,6 +25,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/properties_panel.hpp
     include/lilivy/ui/quick_commands_panel.hpp
     include/lilivy/ui/recent_commands_panel.hpp
+    include/lilivy/ui/render_run.hpp
     include/lilivy/ui/ribbon.hpp
     include/lilivy/ui/selection.hpp
     include/lilivy/ui/status_toggles.hpp
@@ -56,6 +57,7 @@ add_library(lilivy_ui STATIC
     src/properties_panel.cpp
     src/quick_commands_panel.cpp
     src/recent_commands_panel.cpp
+    src/render_run.cpp
     src/ribbon.cpp
     src/main_window.cpp
     src/selection.cpp
@@ -141,6 +143,14 @@ qt_add_resources(lilivy_ui "icons"
         icons/view-right.svg
         icons/view-top.svg
         icons/zoom-extents.svg)
+
+# The script Blender runs (ADR028), under :/lilivy/scripts/: RenderRun writes
+# it beside each scene. It lives in the render layer, which has no Qt.
+qt_add_resources(lilivy_ui "scripts"
+    PREFIX "/lilivy/scripts"
+    BASE ${PROJECT_SOURCE_DIR}/src/render/scripts
+    FILES
+        ${PROJECT_SOURCE_DIR}/src/render/scripts/render_scene.py)
 
 target_include_directories(lilivy_ui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

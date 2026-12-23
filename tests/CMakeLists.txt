@@ -218,7 +218,7 @@ endif()
 
 # The stand-in for Blender the ui tests run (ui/fake_blender.cpp).
 add_executable(lilivy_fake_blender ui/fake_blender.cpp)
-target_link_libraries(lilivy_fake_blender PRIVATE Qt6::Core)
+target_link_libraries(lilivy_fake_blender PRIVATE Qt6::Gui)
 lilivy_set_warnings(lilivy_fake_blender)
 
 # QtTest rather than GoogleTest: it drives the event loop and the widgets.
