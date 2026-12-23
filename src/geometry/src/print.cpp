@@ -79,8 +79,6 @@ constexpr std::size_t kTriangleBytes = 50;
 /// (relative), as `volume` measures (shape.cpp).
 constexpr double kVolumePrecision = 1e-9;
 
-constexpr double kMaxAngle = 90.0;
-
 using detail::file_error;
 using detail::PrintCheck;
 
@@ -117,12 +115,8 @@ std::expected<void, GeometryError> check_options(const PrintOptions& options) {
     if (auto checked = detail::check_deflection(options.deflection); !checked) {
         return std::unexpected{std::move(checked).error()};
     }
-    const double angle = options.angular_deflection.value();
-    if (!std::isfinite(angle) || angle <= 0.0 || angle > kMaxAngle) {
-        return detail::fail(
-            GeometryErrorKind::InvalidArgument,
-            std::format("the angular deflection must be more than 0 and at most {} degrees, not {}",
-                        kMaxAngle, angle));
+    if (auto checked = detail::check_angular_deflection(options.angular_deflection); !checked) {
+        return std::unexpected{std::move(checked).error()};
     }
     if (!std::isfinite(options.shrinkage) || options.shrinkage < 0.0 ||
         options.shrinkage > kMaxShrinkage) {

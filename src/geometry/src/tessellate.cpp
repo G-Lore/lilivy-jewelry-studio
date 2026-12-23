@@ -40,17 +40,28 @@ using Index = std::uint32_t;
 
 constexpr std::size_t kMaxPositions = std::numeric_limits<Index>::max();
 
-/// Appends one face's triangles to `mesh`, in model space and wound outward.
+}  // namespace
+
+namespace detail {
+
+bool bounds_an_outside(const TopoDS_Face& face) {
+    // An internal or external face (one a boolean leaves inside a solid, or
+    // on its outside) bounds no outside, so it has no outward side to wind
+    // toward: it is not part of the skin (#4).
+    const TopAbs_Orientation orientation = face.Orientation();
+    return orientation != TopAbs_INTERNAL && orientation != TopAbs_EXTERNAL;
+}
+
 std::expected<void, GeometryError> append_face(const TopoDS_Face& face, core::Mesh& mesh) {
     TopLoc_Location location;
     const auto& triangulation = BRep_Tool::Triangulation(face, location);
     if (triangulation.IsNull()) {
-        return detail::fail(GeometryErrorKind::KernelFailure, "a face has no triangles");
+        return fail(GeometryErrorKind::KernelFailure, "a face has no triangles");
     }
 
     const std::size_t base = mesh.positions.size();
     if (static_cast<std::size_t>(triangulation->NbNodes()) > kMaxPositions - base) {
-        return detail::fail(GeometryErrorKind::KernelFailure, "the mesh is too large");
+        return fail(GeometryErrorKind::KernelFailure, "the mesh is too large");
     }
 
     // The triangulation is stored in the face's own frame; its location
@@ -83,8 +94,6 @@ std::expected<void, GeometryError> append_face(const TopoDS_Face& face, core::Me
     return {};
 }
 
-/// Fills `mesh.normals`: at each position, the mean of the right-hand
-/// normals of the triangles that use it, weighted by their area.
 void compute_normals(core::Mesh& mesh) {
     const auto to_point = [](const core::Point3& point) {
         return gp_Pnt{point.x, point.y, point.z};
@@ -114,10 +123,6 @@ void compute_normals(core::Mesh& mesh) {
     }
 }
 
-}  // namespace
-
-namespace detail {
-
 std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
                                                      core::Millimetres deflection, double angular) {
     if (auto checked = check_deflection(deflection); !checked) {
@@ -130,14 +135,11 @@ std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
 
     core::Mesh mesh;
     for (TopExp_Explorer faces{shape, TopAbs_FACE}; faces.More(); faces.Next()) {
-        // An internal or external face (one a boolean leaves inside a solid,
-        // or on its outside) bounds no outside, so it has no outward side
-        // to wind toward: it is not part of the skin (#4).
-        const TopAbs_Orientation orientation = faces.Current().Orientation();
-        if (orientation == TopAbs_INTERNAL || orientation == TopAbs_EXTERNAL) {
+        const TopoDS_Face& face = TopoDS::Face(faces.Current());
+        if (!bounds_an_outside(face)) {
             continue;
         }
-        auto appended = append_face(TopoDS::Face(faces.Current()), mesh);
+        auto appended = append_face(face, mesh);
         if (!appended) {
             return std::unexpected{std::move(appended.error())};
         }
