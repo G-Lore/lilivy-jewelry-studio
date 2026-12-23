@@ -126,6 +126,7 @@ add_executable(lilivy_geometry_tests
     geometry/native_test.cpp
     geometry/primitives_test.cpp
     geometry/print_test.cpp
+    geometry/render_mesh_test.cpp
     geometry/rhino_archive_test.cpp
     geometry/rhino_test.cpp
     geometry/rhino_writer_test.cpp
@@ -151,7 +152,7 @@ target_include_directories(lilivy_geometry_tests PRIVATE
 target_include_directories(lilivy_geometry_tests SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(lilivy_geometry_tests PRIVATE
     lilivy::geometry unofficial::opennurbs::opennurbs
-    TKDESTEP TKXCAF TKLCAF TKBO TKPrim TKTopAlgo TKBRep TKG3d TKG2d TKMath TKernel GTest::gtest_main)
+    TKDESTEP TKXCAF TKLCAF TKBO TKPrim TKTopAlgo TKBRep TKGeomBase TKG3d TKG2d TKMath TKernel GTest::gtest_main)
 lilivy_set_warnings(lilivy_geometry_tests)
 # The golden files every format version reads forever (ADR021).
 target_compile_definitions(lilivy_geometry_tests PRIVATE
