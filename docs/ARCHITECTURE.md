@@ -174,7 +174,11 @@ from a `.lilivy` file.
   scales the file by `1 / (1 − s)` about the centre of its box, and the
   header says `units=mm` and the scale), tessellation
   into `core::Mesh` (which leaves out the internal faces a boolean can
-  leave inside a solid), the native document format of `native.hpp`
+  leave inside a solid), the render's mesh of `render_mesh.hpp`
+  (`render_mesh`: made on a copy, finer than the display's and bounded in
+  angle inside spline faces too, each normal the surface's own there, so
+  that two smooth faces meet with no line between them; stoppable, and
+  refused past a triangle cap), the native document format of `native.hpp`
   (`save_document` and `load_document`: one `.lilivy` file, a JSON
   manifest of layers and objects read through a SAX handler, and each
   shape in OpenCASCADE's binary B-rep; every length and count checked
