@@ -14,8 +14,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QList>
 #include <QObject>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSize>
@@ -23,15 +25,22 @@
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QVariant>
 #include <QtEnvironmentVariables>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <expected>
+#include <numbers>
+#include <optional>
 #include <span>
 #include <thread>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "environment.hpp"
 #include "fake_blender.hpp"
@@ -51,6 +60,7 @@
 #include "lilivy/ui/blender.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
+#include "lilivy/ui/render_batch.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -93,6 +103,18 @@ StudioSettings small_settings() {
     return settings;
 }
 
+/// Two views in the design's own metal and in platinum, into `folder`.
+BatchOrder four_pictures(const QTemporaryDir& folder) {
+    return {.settings = {.views = {core::StandardView::Top, core::StandardView::Perspective},
+                         .metals = {std::nullopt, core::Alloy::Platinum950},
+                         .folder = folder.path()}};
+}
+
+/// What is in `folder`, hidden files and all.
+QStringList names_in(const QTemporaryDir& folder) {
+    return QDir(folder.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+}
+
 /// A studio on a document of its own, and all it has told.
 struct Bench {
     DocumentController document;
@@ -101,6 +123,7 @@ struct Bench {
     QSignalSpy told{&studio, &RenderStudio::told};
     QSignalSpy missing{&studio, &RenderStudio::blender_missing};
     QSignalSpy previews{&studio, &RenderStudio::previewed};
+    QSignalSpy went_on{&studio, &RenderStudio::batch_went_on};
 
     void add_cube(core::BodyRole role = core::Plain{}) {
         constexpr core::Millimetres kSide{1.0};
@@ -132,6 +155,15 @@ struct Bench {
     }
     bool wait_for_preview() {
         return QTest::qWaitFor([this] { return !previews.isEmpty(); }, kPatience);
+    }
+    /// Renders a batch to its end, however it is; whether it started.
+    bool render(const BatchOrder& order) {
+        return studio.render_batch(small_settings(), order) && wait_for(Phase::Idle);
+    }
+    /// Whether `text` was told, at any time.
+    [[nodiscard]] bool has_told(const QString& text) const {
+        return std::ranges::any_of(
+            told, [&text](const QList<QVariant>& each) { return each.first().toString() == text; });
     }
     /// Renders to the end; whether there is a picture.
     bool render(const StudioSettings& settings) {
@@ -462,6 +494,379 @@ private Q_SLOTS:
         bench.document.jobs().cancel();
         QVERIFY(wait_for_job(bench.document));
         QCOMPARE(phases.size(), 0);
+    }
+
+    // A batch ---------------------------------------------------------------
+
+    /// In order and by name, each metal in place of the design's, which stays
+    /// as it was; the first metal is the design's own.
+    void a_batch_is_written_to_its_folder() {
+        Bench bench;
+        bench.add_cube(core::Metal{core::Alloy::Gold18kYellow});
+        bench.add_ruby();
+        bench.studio.name_design(u"añillo"_s);
+        const QTemporaryDir folder;
+        QVERIFY(bench.studio.render_batch(small_settings(), four_pictures(folder)));
+        QVERIFY(bench.studio.in_batch());
+        const QString where = QDir::toNativeSeparators(folder.path());
+        QCOMPARE(bench.last_told(), u"Rendering 2 objects; 4 pictures into %1"_s.arg(where));
+        QVERIFY(bench.wait_for(Phase::Idle));
+        QVERIFY(!bench.studio.in_batch());
+        QCOMPARE(bench.last_told(), u"Rendered: 4 pictures are in %1"_s.arg(where));
+        QCOMPARE(names_in(folder),
+                 (QStringList{u"añillo-perspective-platinum-950.png"_s, u"añillo-perspective.png"_s,
+                              u"añillo-top-platinum-950.png"_s, u"añillo-top.png"_s}));
+        for (const QString& name : names_in(folder)) {
+            const QImage picture(folder.filePath(name));
+            QCOMPARE(picture.size(), QSize(48, 32));
+            QCOMPARE(qGray(picture.pixel(0, 0)), 255);
+        }
+        QCOMPARE(bench.went_on.size(), 4);
+        QCOMPARE(bench.went_on.last().at(0).value<std::size_t>(), std::size_t{4});
+
+        const QJsonObject scene = bench.scene();
+        const QJsonArray shots = scene[u"shots"_s].toArray();
+        QCOMPARE(shots.size(), 4);
+        QVERIFY(shots[0][u"metal"_s].isNull());
+        QVERIFY(shots[1][u"metal"_s].isArray());
+        QVERIFY(shots[2][u"metal"_s].isNull());
+        QCOMPARE(shots[3][u"metal"_s], shots[1][u"metal"_s]);
+        QCOMPARE(shots[0][u"camera"_s], shots[1][u"camera"_s]);
+        QVERIFY(shots[0][u"camera"_s] != shots[2][u"camera"_s]);
+        // It is saved as the picture in sight shows it.
+        QCOMPARE(scene[u"shown"_s].toInt(), 3);
+        // The design's own, in the scene as in the document.
+        QVERIFY(scene[u"objects"_s][0][u"metal"_s] != shots[1][u"metal"_s]);
+        const auto& cube = bench.document.document().model().objects().front();
+        const auto* metal = std::get_if<core::Metal>(&cube.role);
+        QVERIFY(metal != nullptr);
+        QVERIFY(metal->alloy == core::Alloy::Gold18kYellow);
+        QCOMPARE(bench.objects(), 2U);
+    }
+
+    /// The eye goes round the middle of the design, which is not where the
+    /// camera is aimed here, in even steps, and does not come back to where
+    /// it began.
+    void a_turntable_goes_round_the_design() {
+        constexpr std::size_t kFrames = 6;
+        constexpr double kStep = 2 * std::numbers::pi / kFrames;
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        QVERIFY(bench.render(BatchOrder{.kind = BatchKind::Turntable,
+                                        .settings = {.frames = kFrames, .folder = folder.path()}}));
+        QCOMPARE(names_in(folder).size(), 6);
+        QCOMPARE(names_in(folder).first(), u"design-turntable-001.png"_s);
+        const QJsonArray shots = bench.scene()[u"shots"_s].toArray();
+        QCOMPARE(shots.size(), 6);
+        // Every place in the file is taken from the middle of the design.
+        const auto eye = [&shots](std::size_t frame, int axis) {
+            return shots[static_cast<qsizetype>(frame % kFrames)][u"camera"_s][u"eye"_s][axis]
+                .toDouble();
+        };
+        for (std::size_t frame = 0; frame < kFrames; ++frame) {
+            // The next frame's eye, turned back to this one's; after the last
+            // comes the first.
+            const double x = eye(frame + 1, 0);
+            const double y = eye(frame + 1, 1);
+            QVERIFY(std::abs((x * std::cos(kStep)) + (y * std::sin(kStep)) - eye(frame, 0)) < 1e-3);
+            QVERIFY(std::abs((y * std::cos(kStep)) - (x * std::sin(kStep)) - eye(frame, 1)) < 1e-3);
+            QVERIFY(std::abs(eye(frame + 1, 2) - eye(frame, 2)) < 1e-3);
+        }
+    }
+
+    void a_picture_that_fails_does_not_stop_the_batch() {
+        const Variable skip(kBehaviour, "skip");
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        QVERIFY(bench.render(four_pictures(folder)));
+        QVERIFY(bench.has_told(u"design-top.png is not made: Error: no space left"_s));
+        QCOMPARE(bench.last_told(), u"3 of 4 pictures are in %1; not design-top.png"_s.arg(
+                                        QDir::toNativeSeparators(folder.path())));
+        QCOMPARE(names_in(folder),
+                 (QStringList{u"design-perspective-platinum-950.png"_s, u"design-perspective.png"_s,
+                              u"design-top-platinum-950.png"_s}));
+        QCOMPARE(bench.went_on.size(), 4);
+        // The last one made is the studio's.
+        QCOMPARE(qGray(bench.studio.picture().pixel(0, 0)), 255);
+        QVERIFY(bench.studio.save_as(folder.filePath(u"last.png"_s)));
+    }
+
+    void a_batch_whose_pictures_all_fail_names_a_few() {
+        const Variable truncated(kBehaviour, "truncated");
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        QVERIFY(bench.render(four_pictures(folder)));
+        QCOMPARE(
+            bench.last_told(),
+            u"0 of 4 pictures are in %1; not design-top.png, design-top-platinum-950.png, "
+            "design-perspective.png and 1 more"_s.arg(QDir::toNativeSeparators(folder.path())));
+        QVERIFY(bench.studio.picture().isNull());
+    }
+
+    /// What was made before Blender went is there, and the last of it can be
+    /// saved again: not the one half made, which was in sight.
+    void a_batch_that_ends_early_keeps_what_it_made() {
+        const Variable error(kBehaviour, "partway");
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        QVERIFY(bench.render(four_pictures(folder)));
+        QVERIFY(qGray(bench.previews.last().first().value<QImage>().pixel(0, 0)) < 255);
+        QCOMPARE(bench.last_told(),
+                 u"Blender could not render: Error: no space left: 1 of 4 pictures are in %1"_s.arg(
+                     QDir::toNativeSeparators(folder.path())));
+        QCOMPARE(names_in(folder), QStringList{u"design-top.png"_s});
+        QCOMPARE(qGray(bench.studio.picture().pixel(0, 0)), 255);
+    }
+
+    void a_stop_keeps_the_pictures_made() {
+        const Variable pause(kBehaviour, "pause");
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        QVERIFY(bench.studio.render_batch(small_settings(), four_pictures(folder)));
+        QVERIFY(QTest::qWaitFor(
+            [&bench] {
+                return !bench.went_on.isEmpty() &&
+                       qGray(bench.previews.last().first().value<QImage>().pixel(0, 0)) < 255;
+            },
+            kPatience));
+        bench.studio.stop();
+        QVERIFY(bench.wait_for(Phase::Idle));
+        QCOMPARE(bench.last_told(), u"Stopped: 1 of 4 pictures are in %1"_s.arg(
+                                        QDir::toNativeSeparators(folder.path())));
+        QCOMPARE(names_in(folder), QStringList{u"design-top.png"_s});
+        QCOMPARE(qGray(QImage(folder.filePath(u"design-top.png"_s)).pixel(0, 0)), 255);
+        // The one it was on is in sight, and can be saved, as a render's can.
+        QVERIFY(qGray(bench.studio.picture().pixel(0, 0)) < 255);
+        const QString half = folder.filePath(u"half.png"_s);
+        QVERIFY(bench.studio.save_as(half));
+        QCOMPARE(QImage(half), bench.studio.picture());
+    }
+
+    /// A stop while the scene is made leaves nothing of the batch behind: the
+    /// next render is of one picture.
+    void a_stop_before_the_batch_renders_forgets_it() {
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        QVERIFY(bench.studio.render_batch(small_settings(), four_pictures(folder)));
+        bench.studio.stop();
+        QVERIFY(bench.wait_for(Phase::Idle));
+        QVERIFY(!bench.studio.in_batch());
+        QVERIFY(bench.render(small_settings()));
+        QCOMPARE(names_in(folder), QStringList());
+    }
+
+    void files_there_are_written_over_only_when_told_to() {
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        const QString taken = folder.filePath(u"design-top-platinum-950.png"_s);
+        write(taken, "mine");
+        BatchOrder order = four_pictures(folder);
+        QVERIFY(!bench.studio.render_batch(small_settings(), order));
+        QVERIFY2(bench.last_told().contains(
+                     u"has 1 of the files, design-top-platinum-950.png the first"_s),
+                 qPrintable(bench.last_told()));
+        QCOMPARE(content(taken), "mine"_ba);
+        QVERIFY(!bench.document.busy());
+        order.replace = true;
+        QVERIFY(bench.render(order));
+        QCOMPARE(QImage(taken).size(), QSize(48, 32));
+        QCOMPARE(names_in(folder).size(), 4);
+    }
+
+    void a_file_that_comes_to_be_there_is_kept_and_the_rest_made_data() {
+        QTest::addColumn<bool>("replace");
+        QTest::newRow("with nothing to replace") << false;
+        QTest::newRow("beside one to replace") << true;
+    }
+
+    /// Nobody was asked about one that comes while Blender renders, though it
+    /// be written over others.
+    void a_file_that_comes_to_be_there_is_kept_and_the_rest_made() {
+        QFETCH(const bool, replace);
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        const QString taken = folder.filePath(u"design-top.png"_s);
+        const QString there = folder.filePath(u"design-perspective.png"_s);
+        BatchOrder order = four_pictures(folder);
+        order.replace = replace;
+        if (replace) {
+            write(there, "asked about");
+        }
+        QVERIFY(bench.studio.render_batch(small_settings(), order));
+        write(taken, "mine");
+        QVERIFY(bench.wait_for(Phase::Idle));
+        QCOMPARE(content(taken), "mine"_ba);
+        QCOMPARE(QImage(there).size(), QSize(48, 32));
+        QVERIFY(bench.has_told(
+            u"Not written: design-top.png: a file has come to have the name, and is kept"_s));
+        QCOMPARE(bench.last_told(), u"3 of 4 pictures are in %1; not design-top.png"_s.arg(
+                                        QDir::toNativeSeparators(folder.path())));
+    }
+
+    /// Something is in the way of a picture when it is made, as a program that
+    /// shows the file is on Windows, and is gone at the end.
+    void a_picture_that_cannot_be_written_is_tried_again_at_the_end() {
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        const QString held = folder.filePath(u"design-top.png"_s);
+        // No file takes the place of a folder that is not empty.
+        QVERIFY(QDir().mkpath(held + u"/in the way"_s));
+        connect(&bench.studio, &RenderStudio::batch_went_on, &bench.studio,
+                [&held](std::size_t ended, std::size_t /*total*/) {
+                    if (ended == 2) {
+                        QVERIFY(QDir(held).removeRecursively());
+                    }
+                });
+        BatchOrder order = four_pictures(folder);
+        order.replace = true;
+        QVERIFY(bench.render(order));
+        QVERIFY(
+            bench.has_told(u"Not written yet, and tried again at the end: "
+                           "design-top.png: the file cannot be replaced"_s));
+        QCOMPARE(bench.last_told(),
+                 u"Rendered: 4 pictures are in %1"_s.arg(QDir::toNativeSeparators(folder.path())));
+        QCOMPARE(QImage(held).size(), QSize(48, 32));
+        QCOMPARE(names_in(folder).size(), 4);
+    }
+
+    /// A folder that was away takes, once back, all but the picture whose name
+    /// a file of the user's has by then.
+    void pictures_tried_again_replace_nothing_of_the_users() {
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir parent;
+        const QString folder = parent.filePath(u"pictures"_s);
+        const QString away = parent.filePath(u"away"_s);
+        QVERIFY(QDir().mkpath(folder));
+        connect(&bench.studio, &RenderStudio::batch_went_on, &bench.studio,
+                [&folder, &away](std::size_t ended, std::size_t /*total*/) {
+                    if (ended == 3) {
+                        QVERIFY(QDir().rename(away, folder));
+                        write(folder + u"/design-top.png"_s, "mine");
+                    }
+                });
+        BatchOrder order = four_pictures(parent);
+        order.settings.folder = folder;
+        QVERIFY(bench.studio.render_batch(small_settings(), order));
+        QVERIFY(QDir().rename(folder, away));
+        QVERIFY(bench.wait_for(Phase::Idle));
+        QCOMPARE(content(folder + u"/design-top.png"_s), "mine"_ba);
+        QCOMPARE(bench.last_told(), u"3 of 4 pictures are in %1; not design-top.png"_s.arg(
+                                        QDir::toNativeSeparators(folder)));
+        QCOMPARE(QImage(folder + u"/design-perspective.png"_s).size(), QSize(48, 32));
+    }
+
+    /// Closing the window is no less than a stop.
+    void a_batch_that_goes_with_the_studio_leaves_what_it_made() {
+        const Variable pause(kBehaviour, "pause");
+        const QTemporaryDir folder;
+        const QString held = folder.filePath(u"design-top.png"_s);
+        QVERIFY(QDir().mkpath(held + u"/in the way"_s));
+        {
+            Bench bench;
+            bench.add_cube();
+            BatchOrder order = four_pictures(folder);
+            order.replace = true;
+            QVERIFY(bench.studio.render_batch(small_settings(), order));
+            QVERIFY(QTest::qWaitFor([&bench] { return !bench.went_on.isEmpty(); }, kPatience));
+            QVERIFY(QDir(held).removeRecursively());
+        }
+        QCOMPARE(QImage(held).size(), QSize(48, 32));
+    }
+
+    /// The user has it while Blender still works, and Save As finds it too.
+    void a_picture_that_waits_for_its_place_is_written_at_once() {
+        const Variable left(kBehaviour, "left");
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        QVERIFY(bench.studio.render_batch(small_settings(), four_pictures(folder)));
+        QVERIFY(QTest::qWaitFor([&bench] { return !bench.went_on.isEmpty(); }, kPatience));
+        QVERIFY(bench.studio.phase() == Phase::Rendering);
+        const QString made = folder.filePath(u"design-top.png"_s);
+        QCOMPARE(qGray(QImage(made).pixel(0, 0)), 255);
+        bench.studio.stop();
+        QVERIFY(bench.wait_for(Phase::Idle));
+        const QString again = folder.filePath(u"again.png"_s);
+        QVERIFY(bench.studio.save_as(again));
+        QCOMPARE(qGray(QImage(again).pixel(0, 0)), 255);
+    }
+
+    void a_batch_that_cannot_be_is_refused() {
+        Bench bench;
+        const QTemporaryDir folder;
+        QVERIFY(!bench.studio.render_batch(small_settings(), four_pictures(folder)));
+        QCOMPARE(bench.last_told(), u"Nothing to render: the document is empty"_s);
+        bench.add_cube();
+        BatchOrder order = four_pictures(folder);
+        order.settings.metals.clear();
+        QVERIFY(!bench.studio.render_batch(small_settings(), order));
+        QCOMPARE(bench.last_told(), u"Nothing to render: choose a view and a metal"_s);
+        order = four_pictures(folder);
+        order.settings.folder.clear();
+        QVERIFY(!bench.studio.render_batch(small_settings(), order));
+        QCOMPARE(bench.last_told(), u"Choose the folder for the pictures first"_s);
+        order.settings.folder = folder.filePath(u"no"_s);
+        QVERIFY(!bench.studio.render_batch(small_settings(), order));
+        QVERIFY2(bench.last_told().startsWith(u"There is no folder"_s),
+                 qPrintable(bench.last_told()));
+#ifdef Q_OS_LINUX
+        order.settings.folder = u"/proc"_s;
+        QVERIFY(!bench.studio.render_batch(small_settings(), order));
+        QCOMPARE(bench.last_told(), u"No file can be written in /proc"_s);
+#endif
+        QVERIFY(bench.studio.phase() == Phase::Idle);
+    }
+
+    void a_batch_does_not_fill_the_disk_twice_data() {
+        QTest::addColumn<QByteArray>("behaviour");
+        QTest::newRow("each in its place") << QByteArray();
+        QTest::newRow("one there at the end") << "aside"_ba;
+        QTest::newRow("one that never was") << "kept"_ba;
+    }
+
+    /// Of the pictures written the scene's folder keeps those of the last shot
+    /// told of alone, while the batch goes on and once it is over.
+    void a_batch_does_not_fill_the_disk_twice() {
+        QFETCH(const QByteArray, behaviour);
+        const Variable variable(kBehaviour, behaviour);
+        const QTemporaryDir temporary;
+        const Variable place("TMPDIR", temporary.path().toLocal8Bit());
+        const Variable tmp("TMP", QDir::toNativeSeparators(temporary.path()).toLocal8Bit());
+        Bench bench;
+        bench.add_cube();
+        const auto scenes_in = [&temporary] {
+            return QDir(temporary.path()).entryList({u"lilivy-render-*"_s}, QDir::Dirs);
+        };
+        std::optional<bool> second_there;
+        connect(&bench.studio, &RenderStudio::batch_went_on, &bench.studio,
+                [&](std::size_t ended, std::size_t /*total*/) {
+                    if (ended == 3) {  // Told of by then, and not the last.
+                        const QDir scene(temporary.filePath(scenes_in().value(0)));
+                        second_there = scene.exists(u"shot1.png"_s);
+                        write(scene.filePath(u"go"_s), "");
+                    }
+                });
+        const QTemporaryDir folder;
+        QVERIFY(bench.render(four_pictures(folder)));
+        QCOMPARE(second_there, std::optional{false});
+        const QStringList scenes = scenes_in();
+        QCOMPARE(scenes.size(), 1);
+        QSet<QChar> shots;
+        for (const QString& name :
+             QDir(temporary.filePath(scenes.first())).entryList({u"*.png"_s})) {
+            shots << name.chopped(4).back();
+        }
+        QCOMPARE(shots.size(), 1);
     }
 
     // Blender ---------------------------------------------------------------

@@ -17,11 +17,13 @@
 //   error       fails as a Python error does, once the first shot is done
 //   skip        cannot make the first shot, says why after its first picture,
 //               goes on with the others, and fails at the end as `error` does
+//   partway     fails as `error` does, after the first picture of the second shot
 //   broken      fails with an exit code and no word of why
 //   crash       crashes after the first picture
 //   late        crashes once every picture is made
 //   linger      says nothing more once every picture is made, and stays
 //   stall       says nothing more after the first picture, and stays
+//   pause       says nothing more after the first picture of the second shot
 //   slow        takes a second over every batch
 //   mute        says nothing at all, and stays
 //   blind       says nothing more after the first batch, before any picture
@@ -38,6 +40,8 @@
 //               is on Windows by a program that holds the file: leaves it in
 //               finished0.png, says that it waits, and stays in the second
 //               shot, or at the end if there is none
+//   aside       is kept from it as `left` is, goes on with the other shots, and
+//               puts it there at the end, once there is a file `go`
 //   kept        is kept from it as `left` is, goes on with the other shots, and
 //               says at the end that the first has failed, as the script does if
 //               its place never comes free, and fails; no program can open that
@@ -233,7 +237,8 @@ int render(const QDir& folder, const QByteArray& behaviour, std::optional<qsizet
                 QFile half(aside);
                 half.resize(half.size() / 2);
             }
-            if (index == 0 && whole && (behaviour == "left" || behaviour == "kept")) {
+            if (index == 0 && whole &&
+                (behaviour == "left" || behaviour == "aside" || behaviour == "kept")) {
                 if (behaviour == "kept") {
                     QFile::setPermissions(aside, {});
                 }
@@ -257,10 +262,13 @@ int render(const QDir& folder, const QByteArray& behaviour, std::optional<qsizet
                 print("lilivy failed 0 Error: no space left\n");
                 break;
             }
+            if (behaviour == "partway" && index == 1) {
+                return fail("RuntimeError: Error: no space left");
+            }
             if (behaviour == "crash") {
                 crash();
             }
-            if (behaviour == "stall") {
+            if (behaviour == "stall" || (behaviour == "pause" && index == 1)) {
                 stay();
             }
         }
@@ -273,6 +281,10 @@ int render(const QDir& folder, const QByteArray& behaviour, std::optional<qsizet
     }
     if (behaviour == "skip") {
         return fail("RuntimeError: Error: no space left");
+    }
+    if (behaviour == "aside") {
+        wait_for(folder.filePath(u"go"_s));
+        replace(folder.filePath(u"finished0.png"_s), folder.filePath(u"shot0.png"_s));
     }
     if (behaviour == "kept") {
         print("lilivy failed 0 shot0.png is held open by another program\n");
