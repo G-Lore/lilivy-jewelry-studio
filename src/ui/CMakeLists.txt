@@ -5,6 +5,7 @@
 # for a header beside each source, and ours live under include/.
 add_library(lilivy_ui STATIC
     include/lilivy/ui/alloy_title.hpp
+    include/lilivy/ui/batch_panel.hpp
     include/lilivy/ui/blender.hpp
     include/lilivy/ui/command_actions.hpp
     include/lilivy/ui/command_catalogue.hpp
@@ -21,6 +22,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/main_window.hpp
     include/lilivy/ui/make_child.hpp
     include/lilivy/ui/osnap.hpp
+    include/lilivy/ui/panel_text.hpp
     include/lilivy/ui/placement.hpp
     include/lilivy/ui/properties_panel.hpp
     include/lilivy/ui/quick_commands_panel.hpp
@@ -39,6 +41,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
     src/alloy_title.cpp
+    src/batch_panel.cpp
     src/blender.cpp
     src/command_actions.cpp
     src/command_catalogue.cpp
@@ -57,6 +60,7 @@ add_library(lilivy_ui STATIC
     src/layer_colours.cpp
     src/layers_panel.cpp
     src/osnap.cpp
+    src/panel_text.cpp
     src/placement.cpp
     src/process_group.cpp
     src/process_group.hpp

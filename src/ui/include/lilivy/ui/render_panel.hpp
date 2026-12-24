@@ -5,6 +5,7 @@
 #include <QPixmap>
 #include <QScrollArea>
 #include <QSize>
+#include <QString>
 #include <QWidget>
 
 #include "lilivy/ui/studio_settings.hpp"
@@ -57,6 +58,9 @@ private:
 /// picture. Save As… (`render_save`) asks for a file and has the studio write
 /// the picture, or its scene for Blender, there.
 ///
+/// Under them is the batch (`BatchPanel`), whose Render Batch asks for a
+/// command (`command_asked`); while one runs, the status counts its pictures.
+///
 /// Below is which Blender renders (`render_blender`), with Locate…
 /// (`render_locate`), to choose one, and Test (`render_test`), to look for one
 /// now; and, when there is none, where to get it (`render_get_blender`).
@@ -67,6 +71,10 @@ public:
     /// `studio` must outlive the panel; `render`, the `render` command's
     /// action, must too.
     RenderPanel(RenderStudio& studio, QAction& render);
+
+Q_SIGNALS:
+    /// `line` is a command for the command line to run.
+    void command_asked(const QString& line);
 
 protected:
     /// Keeps the wheel, turned to scroll the panel, from changing a box.

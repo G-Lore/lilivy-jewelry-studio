@@ -38,7 +38,8 @@ modeler.
 - **Ready for production.** STEP for exchange, STL for printing and casting,
   and Rhino `.3dm` to work alongside existing files.
 - **Renders that sell the piece.** A renderer aware of gem optics:
-  refraction, dispersion and caustics.
+  refraction, dispersion and caustics; and batches of them, one design in
+  many metals and views, or all the way round it.
 
 ## How it is built
 

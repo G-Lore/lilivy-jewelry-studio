@@ -898,6 +898,10 @@ void MainWindow::open_render() {
     if (render_->widget() == nullptr && render_action_ != nullptr) {
         auto& panel = make_child<RenderPanel>(*render_, *studio_, *render_action_);
         render_->setWidget(&panel);
+        connect(&panel, &RenderPanel::command_asked, this, [this](const QString& line) {
+            commands_->run(line);
+            command_triggered();
+        });
         addDockWidget(render_.get(), KDDockWidgets::Location_OnRight, nullptr,
                       KDDockWidgets::InitialOption(QSize(kRenderWidth, 0)));
     }

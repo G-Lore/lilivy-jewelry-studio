@@ -369,8 +369,14 @@ Headings within a section, in this order, omitting any that are empty:
   PNG, or the whole scene as a `.blend` file to go on with in Blender. Hidden
   layers are left out, and objects with no metal of their own are shown in
   the design's. Typed, `render` takes any of the settings, and a file to
-  write: `render final dark-studio "ring.png"`. The dock says where to get
-  Blender, and **Locate...** chooses one. See
+  write: `render final dark-studio "ring.png"`. **Batch** makes many pictures
+  into a folder, unattended: every view you choose in every metal you choose,
+  leaving the design as it is, or a turntable of numbered pictures all the way
+  round it. The names are shown first, a file already there is written over
+  only if you say so, a picture that fails does not stop the others, and
+  **Stop** keeps those that are done. Typed, they are `batch top front
+  18k-white "C:/pictures"` and `turntable 36 "C:/pictures"`. The dock says
+  where to get Blender, and **Locate...** chooses one. See
   [docs/rendering.md](docs/rendering.md).
 
 ### Changed

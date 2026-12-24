@@ -9,6 +9,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -17,6 +18,8 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QLabel>
+#include <QListWidget>
+#include <QListWidgetItem>
 #include <QMenu>
 #include <QMessageBox>
 #include <QObject>
@@ -29,6 +32,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSize>
+#include <QSpinBox>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -143,23 +147,42 @@ bool answer_file(const QString& path, const Open& open) {
     return answered;
 }
 
-/// Closes `window` and answers `button` to its question about the render that
-/// runs: whether it asked.
-bool answer_render_running(QMessageBox::StandardButton button, MainWindow& window) {
+/// Runs `open`, and answers `button` to the question named `name` if it asks
+/// it: whether it did.
+template <typename Open>
+bool answer_question(const QString& name, QMessageBox::StandardButton button, const Open& open) {
     bool asked = false;
     QTimer answer;
     answer.setInterval(0);
-    QObject::connect(&answer, &QTimer::timeout, &answer, [&answer, &asked, button] {
+    QObject::connect(&answer, &QTimer::timeout, &answer, [&answer, &asked, &name, button] {
         auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (question != nullptr && question->objectName() == u"render_running"_s) {
+        if (question != nullptr && question->objectName() == name) {
             answer.stop();
             asked = true;
             question->button(button)->click();
         }
     });
     answer.start();
-    window.close();
+    open();
     return asked;
+}
+
+/// Closes `window` and answers `button` to its question about the render that
+/// runs: whether it asked.
+bool answer_render_running(QMessageBox::StandardButton button, MainWindow& window) {
+    return answer_question(u"render_running"_s, button, [&window] { window.close(); });
+}
+
+/// Ticks, or unticks, the metal of `list` whose word is `word`.
+void tick(const QListWidget& list, const QString& word, bool on) {
+    for (int index = 0; index < list.count(); ++index) {
+        QListWidgetItem* item = list.item(index);
+        if (item->data(Qt::UserRole).toString() == word) {
+            item->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+            return;
+        }
+    }
+    qFatal("There is no metal %s", qUtf8Printable(word));
 }
 
 /// A Render panel on a document of its own. Its Render button starts the
@@ -390,6 +413,136 @@ private Q_SLOTS:
         QVERIFY(view.grab().toImage() != drawn);
     }
 
+    /// A word too long for the dock, such as a Windows path, is cut off, and
+    /// whole in the tooltip: it pushes nothing else out of sight.
+    void a_long_path_does_not_widen_the_panel() {
+        const QString folder = u"/tmp/<b>"_s + QString(300, u'w');
+        BatchSettings settings = kept_batch_settings();
+        settings.folder = folder;
+        keep_batch_settings(settings);
+        Bench bench;
+        child<QToolButton>(bench.panel, u"batch_header"_s).click();
+        bench.panel.resize(bench.panel.widget()->minimumSizeHint().width() + 40, 600);
+        const auto fits = [&bench] {
+            QCoreApplication::sendPostedEvents();
+            return bench.panel.widget()->width() <= bench.panel.viewport()->width();
+        };
+        QVERIFY(fits());
+        QVERIFY(bench.panel.width() < 600);  // Not wide enough for the path.
+        const auto told_whole = [&bench](const QString& name) {
+            const QString tip = child<QLabel>(bench.panel, name).toolTip();
+            return tip.contains(QString(300, u'w')) && tip.contains(u"&lt;b&gt;"_s);
+        };
+        QVERIFY(told_whole(u"batch_folder"_s));
+        Q_EMIT bench.studio.told(u"Saved "_s + folder);
+        QVERIFY(fits());
+        QCOMPARE(bench.status(), u"Saved "_s + folder);
+        QVERIFY(told_whole(u"render_status"_s));
+        Q_EMIT bench.studio.blender_missing(folder);
+        QVERIFY(fits());
+        QVERIFY(told_whole(u"render_blender"_s));
+    }
+
+    // The batch -------------------------------------------------------------
+
+    /// The names that will be written are there before anything is rendered,
+    /// and follow the boxes and the design's name; what is chosen is kept.
+    void the_batch_shows_the_files_it_will_write() {
+        Bench bench;
+        auto& names = child<QPlainTextEdit>(bench.panel, u"batch_names"_s);
+        QVERIFY(!names.isVisible());
+        child<QToolButton>(bench.panel, u"batch_header"_s).click();
+        QVERIFY(names.isVisible());
+        QCOMPARE(names.toPlainText(), u"design-perspective.png"_s);
+
+        bench.studio.name_design(u"ring"_s);
+        QCOMPARE(names.toPlainText(), u"ring-perspective.png"_s);
+        child<QCheckBox>(bench.panel, u"batch_view_top"_s).click();
+        const QString list = u"batch_metals"_s;
+        const auto& metals = child<QListWidget>(bench.panel, list);
+        tick(metals, u"auto"_s, false);
+        tick(metals, u"18k-rose"_s, true);
+        tick(metals, u"platinum-950"_s, true);
+        QCOMPARE(names.toPlainText(),
+                 u"ring-perspective-18k-rose.png\nring-perspective-platinum-950.png\n"
+                 "ring-top-18k-rose.png\nring-top-platinum-950.png"_s);
+        const QString counter = u"batch_count"_s;
+        const auto& count = child<QLabel>(bench.panel, counter);
+        QVERIFY2(count.text().startsWith(u"4 pictures"_s), qPrintable(count.text()));
+        const BatchSettings kept = kept_batch_settings();
+        QVERIFY(
+            (kept.views == std::vector{core::StandardView::Perspective, core::StandardView::Top}));
+        QVERIFY((kept.metals == std::vector<std::optional<core::Alloy>>{core::Alloy::Gold18kRose,
+                                                                        core::Alloy::Platinum950}));
+
+        auto& kind = child<QComboBox>(bench.panel, u"batch_kind"_s);
+        kind.setCurrentIndex(1);
+        QVERIFY(!metals.isVisible());
+        child<QSpinBox>(bench.panel, u"batch_frames"_s).setValue(3);
+        QCOMPARE(names.toPlainText(),
+                 u"ring-turntable-001.png\nring-turntable-002.png\nring-turntable-003.png"_s);
+
+        // With no view there is nothing to make.
+        kind.setCurrentIndex(0);
+        child<QCheckBox>(bench.panel, u"batch_view_top"_s).click();
+        child<QCheckBox>(bench.panel, u"batch_view_perspective"_s).click();
+        QCOMPARE(names.toPlainText(), QString());
+        QCOMPARE(count.text(), u"Choose a view and a metal"_s);
+    }
+
+    /// It asks for the command that makes the batch, and for `replace` only
+    /// once the user has said so.
+    void the_batch_asks_before_it_writes_over_files() {
+        Bench bench;
+        child<QToolButton>(bench.panel, u"batch_header"_s).click();
+        const QSignalSpy asked(&bench.panel, &RenderPanel::command_asked);
+        QPushButton& start = bench.button(u"batch_start"_s);
+        QVERIFY(!start.isEnabled());  // There is no folder yet.
+        const QTemporaryDir folder;
+        QVERIFY(answer_file(folder.path(), [&bench] { bench.button(u"batch_choose"_s).click(); }));
+        QCOMPARE(QDir(kept_batch_settings().folder), QDir(folder.path()));
+        QVERIFY(start.isEnabled());
+        start.click();
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.last().first().toString(), u"batch"_s);
+
+        QImage image(4, 4, QImage::Format_RGB888);
+        image.fill(Qt::red);
+        QVERIFY(image.save(folder.filePath(u"design-perspective.png"_s)));
+        const auto press = [&start] { start.click(); };
+        QVERIFY(answer_question(u"batch_replace"_s, QMessageBox::Cancel, press));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY(answer_question(u"batch_replace"_s, QMessageBox::Yes, press));
+        QCOMPARE(asked.size(), 2);
+        QCOMPARE(asked.last().first().toString(), u"batch replace"_s);
+        child<QComboBox>(bench.panel, u"batch_kind"_s).setCurrentIndex(1);
+        start.click();
+        QCOMPARE(asked.last().first().toString(), u"turntable"_s);
+    }
+
+    void the_status_counts_the_pictures_of_a_batch() {
+        const Variable pause(kBehaviour, "pause");
+        const QTemporaryDir folder;
+        BatchSettings kept = kept_batch_settings();
+        kept.folder = folder.path();
+        keep_batch_settings(kept);
+        Bench bench;
+        add_cube(bench.document);
+        QVERIFY(bench.button(u"batch_start"_s).isEnabled());
+        StudioSettings settings = kept_studio_settings();
+        QVERIFY(take_word(settings, u"48x32"_s).has_value());
+        QVERIFY(bench.studio.render_batch(
+            settings,
+            {.kind = BatchKind::Turntable, .settings = {.frames = 3, .folder = folder.path()}}));
+        QVERIFY(!bench.button(u"batch_start"_s).isEnabled());
+        QVERIFY(QTest::qWaitFor([&bench] { return bench.status() == u"1 of 3 pictures done"_s; },
+                                kPatience));
+        bench.studio.stop();
+        QVERIFY(wait_for(bench.studio, Phase::Idle));
+        QVERIFY2(bench.status().startsWith(u"Stopped: 1 of 3 pictures"_s),
+                 qPrintable(bench.status()));
+    }
+
     // The command -----------------------------------------------------------
 
     /// Its words, in any order, over the settings kept, which stay.
@@ -581,13 +734,20 @@ private Q_SLOTS:
         QVERIFY(wait_for(studio, Phase::Idle));
         QCOMPARE(studio.picture().size(), QSize(64, 64));
 
-        // A batch, typed, under the design's name.
+        // A batch, typed and then from the dock, under the design's name.
         QVERIFY(window.save_to(folder.filePath(u"signet.lilivy"_s)));
         QVERIFY(QDir(folder.path()).mkpath(u"typed"_s));
         type_line(panel, u"batch top front 18k-white draft \"%1/typed\""_s.arg(folder.path()));
         QVERIFY(wait_for(studio, Phase::Idle));
         QCOMPARE(QDir(folder.filePath(u"typed"_s)).entryList(QDir::Files),
                  (QStringList{u"signet-front-18k-white.png"_s, u"signet-top-18k-white.png"_s}));
+        QVERIFY(answer_file(folder.path(),
+                            [&dock] { child<QPushButton>(dock, u"batch_choose"_s).click(); }));
+        child<QToolButton>(dock, u"batch_header"_s).click();
+        child<QPushButton>(dock, u"batch_start"_s).click();
+        QVERIFY(studio.phase() == Phase::Preparing);
+        QVERIFY(wait_for(studio, Phase::Idle));
+        QVERIFY(QFileInfo::exists(folder.filePath(u"signet-perspective.png"_s)));
 
         // The View menu closes it, as every dock.
         QVERIFY(toggle.isChecked());
