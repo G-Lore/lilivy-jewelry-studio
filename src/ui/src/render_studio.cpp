@@ -53,6 +53,9 @@ using namespace Qt::StringLiterals;
 
 constexpr geometry::GeometryErrorKind kCancelled = geometry::GeometryErrorKind::Cancelled;
 
+/// What the files of a design with no name of its own begin with.
+constexpr auto kUnnamed = "design"_L1;
+
 /// How many files a line for the user names, of those a batch did not write.
 constexpr qsizetype kNamed = 3;
 
@@ -230,7 +233,7 @@ std::expected<void, geometry::GeometryError> written(const QTemporaryDir& folder
 }  // namespace
 
 RenderStudio::RenderStudio(DocumentController& document, ViewportGrid& viewports)
-    : document_{&document}, viewports_{&viewports} {
+    : document_{&document}, viewports_{&viewports}, design_{kUnnamed} {
     // A job that ends without landing, cancelled as a rule: the runner says
     // why, and the studio is free again.
     connect(&document_->jobs(), &GeometryJobs::failed, this, [this] {
@@ -606,8 +609,9 @@ void RenderStudio::tell_batch(const Batch& batch, const std::optional<QString>& 
 }
 
 void RenderStudio::name_design(const QString& name) {
-    if (name != design_) {
-        design_ = name;
+    const QString shown = name.isEmpty() ? kUnnamed.toString() : name;
+    if (shown != design_) {
+        design_ = shown;
         Q_EMIT this->design_named();
     }
 }

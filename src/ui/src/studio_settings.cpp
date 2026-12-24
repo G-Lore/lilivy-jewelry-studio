@@ -293,7 +293,8 @@ std::expected<StudioChoice, QString> take_word(StudioSettings& settings, const Q
             "'%1' is nothing a render can be told; type a size (1600x1200), a quality (draft, "
             "good, final), a light (white-studio, dark-studio, soft-daylight), floor or "
             "transparent, polished or satin, a view (perspective, top, front, right), the alloy "
-            "for plain solids (18k-yellow, auto), or a file to write (\"ring.png\")")
+            "for plain solids (18k-yellow, auto), and for render a file to write (\"ring.png\"), "
+            "or for batch and turntable a folder, with a slash (\"pictures/\")")
             .arg(word));
 }
 

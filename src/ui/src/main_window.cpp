@@ -69,6 +69,7 @@
 #include "lilivy/ui/properties_panel.hpp"
 #include "lilivy/ui/quick_commands_panel.hpp"
 #include "lilivy/ui/recent_commands_panel.hpp"
+#include "lilivy/ui/render_batch.hpp"
 #include "lilivy/ui/render_panel.hpp"
 #include "lilivy/ui/render_studio.hpp"
 #include "lilivy/ui/ribbon.hpp"
@@ -186,6 +187,7 @@ MainWindow::MainWindow(DocumentController& document)
     recent_->setWidget(&recent);
     render_action_ = actions.action("render");
     connect(&commands, &CommandPanel::render_requested, this, &MainWindow::start_render);
+    connect(&commands, &CommandPanel::batch_requested, this, &MainWindow::start_batch);
     connect(studio_, &RenderStudio::told, &commands, &CommandPanel::note);
     connect(studio_, &RenderStudio::blender_missing, &commands, &CommandPanel::note);
     // One fixed tool bar holds the ribbon: not movable, not floatable, and
@@ -460,6 +462,7 @@ void MainWindow::update_title() {
     // the platform its own mark too (a dot in the close button on macOS).
     setWindowTitle(tr("%1[*] — Lilivy").arg(name));
     setWindowModified(!document_->document().is_clean());
+    studio_->name_design(QFileInfo(path_).completeBaseName());
 }
 
 bool MainWindow::may_discard() {
@@ -502,8 +505,13 @@ bool MainWindow::may_end_render() {
                                 : tr("A render is running. Close all the same?"),
                          QMessageBox::Close | QMessageBox::Cancel, this);
     question.setObjectName(u"render_running"_s);
-    question.setInformativeText(saving ? tr("The scene will not be saved.")
-                                       : tr("The picture will be lost."));
+    QString loss = tr("The picture will be lost.");
+    if (saving) {
+        loss = tr("The scene will not be saved.");
+    } else if (studio_->in_batch()) {
+        loss = tr("The pictures made stay in their folder; the rest are not made.");
+    }
+    question.setInformativeText(loss);
     question.setDefaultButton(QMessageBox::Cancel);
     question.setEscapeButton(QMessageBox::Cancel);
     return question.exec() == QMessageBox::Close;
@@ -902,6 +910,11 @@ void MainWindow::open_render() {
 bool MainWindow::start_render(const StudioSettings& settings, const QString& file) {
     open_render();  // First: it is where the picture appears, or why there is none.
     return studio_->render(settings, file);
+}
+
+bool MainWindow::start_batch(const StudioSettings& settings, const BatchOrder& order) {
+    open_render();
+    return studio_->render_batch(settings, order);
 }
 
 void MainWindow::choose_import() {
