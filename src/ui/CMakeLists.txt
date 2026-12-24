@@ -25,6 +25,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/properties_panel.hpp
     include/lilivy/ui/quick_commands_panel.hpp
     include/lilivy/ui/recent_commands_panel.hpp
+    include/lilivy/ui/render_batch.hpp
     include/lilivy/ui/render_order.hpp
     include/lilivy/ui/render_panel.hpp
     include/lilivy/ui/render_run.hpp
@@ -62,6 +63,7 @@ add_library(lilivy_ui STATIC
     src/properties_panel.cpp
     src/quick_commands_panel.cpp
     src/recent_commands_panel.cpp
+    src/render_batch.cpp
     src/render_order.cpp
     src/render_panel.cpp
     src/render_run.cpp
