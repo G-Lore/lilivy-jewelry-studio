@@ -49,6 +49,45 @@ the whole scene, to go on with in Blender: its meshes, materials, lights and
 camera. Its objects are numbered, without the names of the design's, and nothing
 done in Blender comes back.
 
+## Making many pictures
+
+**Batch**, at the foot of the Render dock or on the ribbon, makes many pictures
+one after the other, and writes them to a folder with nobody there:
+
+- **Views and metals:** every view ticked, in every metal ticked. A metal takes
+  the place of every metal in the picture, and of no stone; *The design's own*
+  is the design as it is. The design itself does not change.
+- **Turntable:** from 2 to 360 pictures all the way round the design, each a
+  step further round from the view chosen above. It is the camera that goes
+  round, under lights that stay where they are.
+
+Everything else about each picture is as the rest of the dock is set. The dock
+shows the names of the files before anything is made:
+`ring-top-18k-white.png`, `ring-turntable-001.png`, for a design saved as
+`ring.lilivy`.
+
+Each picture is in the folder as soon as it is finished. One that fails is
+told of, and the rest are still made. One that cannot be written, because
+another program has its file open, say, is tried again at the end. **Stop** keeps those that are finished,
+and so does closing the window. A file that is there already is written over
+only if you say so when asked; one that comes to be there while the batch runs
+is kept, and its picture is not written. If Blender itself crashes the batch
+ends there, with what it had made. The computer must stay awake: Lilivy does
+not keep it from sleeping.
+
+| Typed | What it makes |
+|---|---|
+| `batch` | as the dock is set |
+| `batch top front auto 18k-white "C:/pictures"` | two views, each in the design's own metal and in 18k white |
+| `turntable 36 draft front "C:/pictures"` | 36 quick pictures round the design |
+| `turntable replace` | as the dock is set, over the files that are there |
+
+The words are those of `render`, but for its file, in any order. A folder is
+known by a slash in it, and must exist. For `batch`, views and metals typed
+replace the ones ticked; for `turntable`, a metal is that of plain solids, as
+for `render`. Without `replace`, a batch that would write over a file is
+refused.
+
 The rest of this page is what `lilivy_render` tells the renderer.
 
 It is the metals and gems

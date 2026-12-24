@@ -29,10 +29,13 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <cstddef>
 #include <utility>
 
+#include "lilivy/ui/batch_panel.hpp"
 #include "lilivy/ui/blender.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/panel_text.hpp"
 #include "lilivy/ui/render_studio.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/theme.hpp"
@@ -116,12 +119,9 @@ QString hint_of(StudioChoice choice) {
     std::unreachable();
 }
 
-/// A text of the panel, wrapped, never read as markup: it may hold a path.
+/// A text of the panel that can be copied.
 QLabel& text_label(QWidget& parent, const QString& name) {
-    auto& label = make_child<QLabel>(parent);
-    label.setObjectName(name);
-    label.setTextFormat(Qt::PlainText);
-    label.setWordWrap(true);
+    QLabel& label = panel_text(parent, name);
     label.setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
 }
@@ -220,15 +220,19 @@ RenderPanel::RenderPanel(RenderStudio& studio, QAction& render)
     render_->setFocusPolicy(Qt::TabFocus);
     buttons.addWidget(render_);
     stop_ = &button(content, u"render_stop"_s, tr("Stop"));
-    stop_->setToolTip(tr("End the render, and keep the picture made so far"));
+    stop_->setToolTip(tr("End the render, and keep what is made so far"));
     buttons.addWidget(stop_);
     save_ = &button(content, u"render_save"_s, tr("Save As..."));
     save_->setToolTip(tr("Write the picture, or the scene for Blender, to a file"));
     buttons.addWidget(save_);
     buttons.addStretch();
 
+    auto& batch = make_child<BatchPanel>(content, studio);
+    column.addWidget(&batch);
+    connect(&batch, &BatchPanel::command_asked, this, &RenderPanel::command_asked);
+
     blender_ = &text_label(content, u"render_blender"_s);
-    blender_->setText(tr("Blender is looked for at the first render"));
+    show_text(*blender_, tr("Blender is looked for at the first render"));
     column.addWidget(blender_);
     // The one text with markup, all of it ours.
     get_blender_ = &make_child<QLabel>(content);
@@ -254,7 +258,15 @@ RenderPanel::RenderPanel(RenderStudio& studio, QAction& render)
     connect(locate_, &QPushButton::clicked, this, &RenderPanel::choose_blender);
     connect(test_, &QPushButton::clicked, studio_, &RenderStudio::find);
     connect(studio_, &RenderStudio::phase_changed, this, &RenderPanel::phase_changed);
-    connect(studio_, &RenderStudio::told, status_, &QLabel::setText);
+    connect(studio_, &RenderStudio::told, status_,
+            [this](const QString& text) { show_text(*status_, text); });
+    connect(
+        studio_, &RenderStudio::batch_went_on, status_,
+        [this](std::size_t ended, std::size_t total) {
+            show_text(
+                *status_,
+                tr("%1 of %2 pictures done").arg(QString::number(ended), QString::number(total)));
+        });
     connect(studio_, &RenderStudio::previewed, picture_, &PictureView::show_picture);
     connect(studio_, &RenderStudio::progressed, progress_,
             [this](double fraction) { progress_->setValue(static_cast<int>(fraction * kSteps)); });
@@ -309,11 +321,11 @@ void RenderPanel::phase_changed() {
         case RenderStudio::Phase::Idle:
             // The studio says how it went after this; a job cancelled says
             // nothing here.
-            status_->clear();
+            show_text(*status_, {});
             picture_->show_picture(studio_->picture());
             break;
         case RenderStudio::Phase::Checking:
-            status_->setText(tr("Looking for Blender..."));
+            show_text(*status_, tr("Looking for Blender..."));
             break;
         case RenderStudio::Phase::Preparing:
             progress_->setValue(0);
@@ -321,22 +333,22 @@ void RenderPanel::phase_changed() {
         case RenderStudio::Phase::Rendering:
             break;
         case RenderStudio::Phase::Saving:
-            status_->setText(tr("Blender is saving the scene..."));
+            show_text(*status_, tr("Blender is saving the scene..."));
             break;
     }
     if (const auto& blender = studio_->blender()) {
-        blender_->setText(tr("Blender %1.%2.%3 at %4")
-                              .arg(blender->version.major)
-                              .arg(blender->version.minor)
-                              .arg(blender->version.patch)
-                              .arg(QDir::toNativeSeparators(blender->path)));
+        show_text(*blender_, tr("Blender %1.%2.%3 at %4")
+                                 .arg(blender->version.major)
+                                 .arg(blender->version.minor)
+                                 .arg(blender->version.patch)
+                                 .arg(QDir::toNativeSeparators(blender->path)));
         get_blender_->setVisible(false);
     }
 }
 
 void RenderPanel::blender_missing(const QString& reason) {
-    status_->setText(tr("There is no Blender to render with: see below"));
-    blender_->setText(reason);
+    show_text(*status_, tr("There is no Blender to render with: see below"));
+    show_text(*blender_, reason);
     // One chosen before is the only one looked for (`find_blender`), so a new
     // one has to be chosen too.
     const QString advice =

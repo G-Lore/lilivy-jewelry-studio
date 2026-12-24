@@ -349,6 +349,16 @@ from a `.lilivy` file.
   `.png`, or the scene as `.blend`, which Blender makes. `RenderPanel`
   (`render_panel.hpp`), the Render dock, shows all of it and holds none, and
   its Render button is the `render` command's own action.
+- **A batch of pictures:** `batch_pictures` (`render_batch.hpp`) says which
+  pictures a batch is, with their names, for the dock to show and for
+  `RenderStudio::render_batch` to make. It is one scene with a shot for each
+  picture, whose metal is the shot's and not the objects', so the design is
+  meshed and Blender started once. Each picture is written to the user's
+  folder as soon as it is finished. A shot that fails says so in a line of its
+  own, and `render_scene.py` goes on with the next. `BatchPanel`
+  (`batch_panel.hpp`), a part of the Render dock, asks for the `batch` or
+  `turntable` command to be run as typed (ADR019); those show no dialog, so it
+  is the dock that asks about files already there, and answers `replace`.
 - **What a job or a render writes is replaced whole:** a print, a `.3dm`
   export, a picture and a `.blend` scene are written in a folder of their own
   beside the file and moved over it (`staged_file.hpp`), so that a failure or
