@@ -473,6 +473,30 @@ inline constexpr std::array kCommands{
         .quick = false,
         .changes = Changes::Nothing,
         .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "batch",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Batch"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "Pictures of several views in several metals, written to a folder, as the Render "
+            "dock is set or as typed (batch top front 18k-white \"C:/pictures\")"),
+        .tab = RibbonTab::Render,
+        .group = 2,
+        .quick = false,
+        .changes = Changes::Nothing,
+        .needs = Needs::Nothing},
+    CommandDescriptor{
+        .name = "turntable",
+        .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Turntable"),
+        .tooltip = QT_TRANSLATE_NOOP(
+            "lilivy::ui::CommandActions",
+            "Numbered pictures all the way round the design, written to a folder, as the Render "
+            "dock is set or as typed (turntable 36 draft \"C:/pictures\")"),
+        .tab = RibbonTab::Render,
+        .group = 2,
+        .quick = false,
+        .changes = Changes::Nothing,
+        .needs = Needs::Nothing},
     CommandDescriptor{.name = "zoom extents",
                       .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Zoom Extents"),
                       .tooltip = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions",

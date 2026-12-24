@@ -40,9 +40,13 @@
 #include <QtLogging>
 
 #include <cstddef>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #include "environment.hpp"
+#include "lilivy/core/alloy.hpp"
+#include "lilivy/core/camera.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
@@ -50,6 +54,7 @@
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/main_window.hpp"
+#include "lilivy/ui/render_batch.hpp"
 #include "lilivy/ui/render_studio.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -427,6 +432,57 @@ private Q_SLOTS:
         QCOMPARE(studio_word(kept_studio_settings(), StudioChoice::Quality), u"final"_s);
     }
 
+    /// Views and metals typed take the place of those kept, and the rest is
+    /// as kept, the metal of plain solids too.
+    void a_batch_reads_its_words() {
+        DocumentController document;
+        ViewportGrid grid;
+        const CommandPanel panel(document, grid);
+        StudioSettings asked = default_studio_settings();
+        BatchOrder order;
+        int times = 0;
+        connect(&panel, &CommandPanel::batch_requested, &panel,
+                [&](const StudioSettings& settings, const BatchOrder& wanted) {
+                    asked = settings;
+                    order = wanted;
+                    ++times;
+                });
+        keep_batch_settings({.views = {core::StandardView::Right},
+                             .metals = {core::Alloy::Gold24k},
+                             .frames = 12,
+                             .folder = u"/kept"_s});
+        StudioSettings kept = default_studio_settings();
+        QVERIFY(take_word(kept, u"18k-rose"_s).has_value());
+        keep_studio_settings(kept);
+
+        type_line(panel, u"batch"_s);
+        QCOMPARE(times, 1);
+        QVERIFY(order.kind == BatchKind::Views);
+        QVERIFY(order.settings.views == std::vector{core::StandardView::Right});
+        QCOMPARE(order.settings.folder, u"/kept"_s);
+        QVERIFY(!order.replace);
+
+        type_line(panel, u"batch top 18k-white draft Front auto \"C:/my rings\" replace"_s);
+        QCOMPARE(times, 2);
+        QVERIFY((order.settings.views ==
+                 std::vector{core::StandardView::Top, core::StandardView::Front}));
+        QVERIFY((order.settings.metals ==
+                 std::vector<std::optional<core::Alloy>>{core::Alloy::Gold18kWhite, std::nullopt}));
+        QCOMPARE(order.settings.folder, u"C:/my rings"_s);
+        QVERIFY(order.replace);
+        QCOMPARE(studio_word(asked, StudioChoice::Quality), u"draft"_s);
+        QCOMPARE(studio_word(asked, StudioChoice::Metal), u"18k-rose"_s);
+        QCOMPARE(kept_batch_settings().folder, u"/kept"_s);
+
+        type_line(panel, u"turntable 24 front 18k-white ./pictures"_s);
+        QCOMPARE(times, 3);
+        QVERIFY(order.kind == BatchKind::Turntable);
+        QCOMPARE(order.settings.frames, std::size_t{24});
+        QCOMPARE(order.settings.folder, u"./pictures"_s);
+        QCOMPARE(studio_word(asked, StudioChoice::View), u"front"_s);
+        QCOMPARE(studio_word(asked, StudioChoice::Metal), u"18k-white"_s);
+    }
+
     void render_marks_the_word_it_refuses_data() {
         QTest::addColumn<QString>("line");
         QTest::addColumn<qsizetype>("column");
@@ -437,6 +493,22 @@ private Q_SLOTS:
                                        << u"'good' says again what another word did"_s;
         QTest::newRow("two files") << u"render a.png b.png"_s << qsizetype{13}
                                    << u"'b.png' says again what another word did"_s;
+        QTest::newRow("a view twice") << u"batch top front top"_s << qsizetype{16}
+                                      << u"'top' says again what another word did"_s;
+        QTest::newRow("two folders")
+            << u"batch a/ b/"_s << qsizetype{9} << u"'b/' says again what another word did"_s;
+        QTest::newRow("replace twice") << u"batch replace replace"_s << qsizetype{14}
+                                       << u"'replace' says again what another word did"_s;
+        QTest::newRow("a batch of a number")
+            << u"batch 24"_s << qsizetype{6} << u"'24' is nothing a render can be told"_s;
+        QTest::newRow("two views of a turntable") << u"turntable top front"_s << qsizetype{14}
+                                                  << u"'front' says again what another word did"_s;
+        QTest::newRow("two numbers")
+            << u"turntable 24 36"_s << qsizetype{13} << u"'36' says again what another word did"_s;
+        QTest::newRow("one frame") << u"turntable 1"_s << qsizetype{10}
+                                   << u"A turntable has from 2 to 360 pictures, not 1"_s;
+        QTest::newRow("too many frames") << u"turntable 361"_s << qsizetype{10}
+                                         << u"A turntable has from 2 to 360 pictures, not 361"_s;
     }
 
     void render_marks_the_word_it_refuses() {
@@ -447,8 +519,10 @@ private Q_SLOTS:
         ViewportGrid grid;
         const CommandPanel panel(document, grid);
         const QSignalSpy asked(&panel, &CommandPanel::render_requested);
+        const QSignalSpy batches(&panel, &CommandPanel::batch_requested);
         type_line(panel, line);
         QCOMPARE(asked.size(), 0);
+        QCOMPARE(batches.size(), 0);
         const QStringList log =
             child<QPlainTextEdit>(panel, u"command_log"_s).toPlainText().split(u'\n');
         QCOMPARE(log.at(log.size() - 2), QString(column + 2, u' ') + u'^');
@@ -506,6 +580,14 @@ private Q_SLOTS:
         QVERIFY(studio.phase() == Phase::Preparing);
         QVERIFY(wait_for(studio, Phase::Idle));
         QCOMPARE(studio.picture().size(), QSize(64, 64));
+
+        // A batch, typed, under the design's name.
+        QVERIFY(window.save_to(folder.filePath(u"signet.lilivy"_s)));
+        QVERIFY(QDir(folder.path()).mkpath(u"typed"_s));
+        type_line(panel, u"batch top front 18k-white draft \"%1/typed\""_s.arg(folder.path()));
+        QVERIFY(wait_for(studio, Phase::Idle));
+        QCOMPARE(QDir(folder.filePath(u"typed"_s)).entryList(QDir::Files),
+                 (QStringList{u"signet-front-18k-white.png"_s, u"signet-top-18k-white.png"_s}));
 
         // The View menu closes it, as every dock.
         QVERIFY(toggle.isChecked());

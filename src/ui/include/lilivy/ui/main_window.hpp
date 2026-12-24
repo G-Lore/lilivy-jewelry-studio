@@ -31,6 +31,7 @@ namespace lilivy::ui {
 class CommandPanel;
 class Gumball;
 class RenderStudio;
+struct BatchOrder;
 struct StudioSettings;
 
 /// The application's main window, showing one document: a KDDockWidgets
@@ -215,6 +216,10 @@ public:
     /// log says what is rendered and how it ended, as the dock does. Returns
     /// whether it started.
     bool start_render(const StudioSettings& settings, const QString& file);
+
+    /// As `start_render`, for a batch (`RenderStudio::render_batch`): what
+    /// the `batch` and `turntable` commands do.
+    bool start_batch(const StudioSettings& settings, const BatchOrder& order);
 
     /// What renders the design for the Render dock, a child of the window.
     [[nodiscard]] RenderStudio& render_studio() const noexcept { return *studio_; }

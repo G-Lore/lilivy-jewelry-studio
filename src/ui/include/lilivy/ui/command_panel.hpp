@@ -39,6 +39,7 @@
 #include "lilivy/geometry/surface.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
+#include "lilivy/ui/render_batch.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -282,6 +283,16 @@ namespace lilivy::ui {
 /// under it. It asks for nothing more and shows no dialog, so that it can be
 /// run with nobody there.
 ///
+/// `batch [<word>...]` and `turntable [<word>...]` ask in the same way for
+/// many pictures (`batch_requested`), as the dock keeps them
+/// (`kept_batch_settings`) but for their words. Those are the ones of
+/// `render` without the file, and besides: the folder the pictures go to,
+/// known by a slash in it (`"C:/pictures"`, `./pictures`), and `replace`, to
+/// write over the files that are there. `batch` takes any number of views and
+/// of alloys, `auto` being the design's own: those typed are the ones
+/// rendered, and none of those kept. `turntable` takes how many pictures go
+/// round (`36`).
+///
 /// A command typed without all its arguments asks for the rest, one at a
 /// time, by name ("Centre point:", "Radius:"), in the log and as the
 /// line's placeholder; the arguments typed are checked first. The answer
@@ -373,6 +384,11 @@ Q_SIGNALS:
     /// `render` was run: a picture is wanted, made as `settings` says, and
     /// written to `file` if that is not empty.
     void render_requested(const lilivy::ui::StudioSettings& settings, const QString& file);
+
+    /// `batch` or `turntable` was run: the pictures of `order` are wanted,
+    /// each made as `settings` says but for what the batch does.
+    void batch_requested(const lilivy::ui::StudioSettings& settings,
+                         const lilivy::ui::BatchOrder& order);
 
     /// The cursor moved over a view, or left them: `point` is where a click
     /// there would put a point (`clicked_point`, with ortho only while a
@@ -607,6 +623,9 @@ private:
     bool place_gem(const core::ParsedCommand& command, const geometry::SurfacePoint& at);
     /// `render`, in `command_render.cpp`.
     void run_render(const core::ParsedCommand& command);
+    void run_batch(const core::ParsedCommand& command);
+    void run_turntable(const core::ParsedCommand& command);
+    void ask_for_batch(const core::ParsedCommand& command, BatchKind kind);
     void run_move(const core::ParsedCommand& command);
     void run_rotate(const core::ParsedCommand& command);
     void run_scale(const core::ParsedCommand& command);

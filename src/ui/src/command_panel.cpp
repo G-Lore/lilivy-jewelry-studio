@@ -486,6 +486,17 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
     add_command("render",
                 std::vector<ArgumentSpec>(kStudioChoices.size() + 1, optional_text("setting")),
                 &CommandPanel::run_render);
+    // As many words as say something new: every view and metal, the other
+    // things the studio can be set to, a folder and `replace`.
+    add_command("batch",
+                std::vector<ArgumentSpec>(studio_options(StudioChoice::View).size() +
+                                              studio_options(StudioChoice::Metal).size() +
+                                              kStudioChoices.size(),
+                                          optional_text("setting")),
+                &CommandPanel::run_batch);
+    add_command("turntable",
+                std::vector<ArgumentSpec>(kStudioChoices.size() + 3, optional_text("setting")),
+                &CommandPanel::run_turntable);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     log_->setObjectName(u"command_log"_s);

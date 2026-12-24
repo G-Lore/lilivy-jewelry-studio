@@ -102,6 +102,7 @@ qt_add_resources(lilivy_ui "icons"
     FILES
         icons/add.svg
         icons/arc.svg
+        icons/batch.svg
         icons/box.svg
         icons/chamfer.svg
         icons/chevron-down.svg
@@ -149,6 +150,7 @@ qt_add_resources(lilivy_ui "icons"
         icons/sweep-one.svg
         icons/sweep-two.svg
         icons/torus.svg
+        icons/turntable.svg
         icons/undo.svg
         icons/union.svg
         icons/view-four.svg

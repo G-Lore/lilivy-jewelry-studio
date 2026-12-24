@@ -92,7 +92,7 @@ public:
     void stop();
 
     /// What the names of a batch's files begin with, from now on: the name of
-    /// the design's file, without its suffix.
+    /// the design's file, without its suffix; or `design`, if it is empty.
     void name_design(const QString& name);
     [[nodiscard]] const QString& design() const noexcept { return design_; }
 
@@ -237,8 +237,8 @@ private:
     std::optional<Scene> next_;      // What is being rendered.
     std::optional<Batch> batch_;     // What that is, if a batch.
     QString file_;                   // Where the picture, or the scene, is to go; or empty.
-    QString design_{QStringLiteral("design")};
-    bool stopped_ = false;  // `stop` was called on the render going on.
+    QString design_;                 // As `name_design` has it.
+    bool stopped_ = false;           // `stop` was called on the render going on.
     // Last: destroyed first, ending Blender before the scenes' folders go.
     RenderRun run_;
 };
