@@ -63,6 +63,12 @@ public:
     /// keeping its distance. The pitch stops at ±`kMaxOrbitPitch`.
     void orbit(float dyaw, float dpitch) noexcept;
 
+    /// Carries the camera round the vertical line through `axis`, by `angle`,
+    /// counter-clockwise from above: it sees what it saw before of a scene
+    /// turned with it, wherever its target is. The pitch stays as it is, at
+    /// a pole too. An angle or a place that is not finite changes nothing.
+    void turn_about(Vec3 axis, float angle) noexcept;
+
     /// Moves the camera across its view so that what was at the target moves
     /// by (`dx`, `dy`) in normalised device coordinates of a square viewport:
     /// +x right, +y up. A viewport `aspect` wide moves it by `dx / aspect`

@@ -206,6 +206,45 @@ TEST(CameraPan, MovesTheTargetByTheDragInDeviceCoordinates) {
     }
 }
 
+// A camera aimed beside the axis, and one that looks straight down, too: a
+// scene turned with the camera stays where it was on the screen.
+TEST(CameraTurnAbout, SeesTheSameOfASceneTurnedWithIt) {
+    constexpr float kAspect = 1.5F;
+    constexpr float kAngle = 0.7F;
+    constexpr Vec3 kAxis{.x = 3.0F, .y = -2.0F, .z = 5.0F};
+    constexpr Vec3 kPoint{.x = 1.0F, .y = 2.0F, .z = 3.0F};
+    const float x = kPoint.x - kAxis.x;
+    const float y = kPoint.y - kAxis.y;
+    const Vec3 turned{.x = kAxis.x + (x * std::cos(kAngle)) - (y * std::sin(kAngle)),
+                      .y = kAxis.y + (x * std::sin(kAngle)) + (y * std::cos(kAngle)),
+                      .z = kPoint.z};
+    for (const StandardView view :
+         {StandardView::Top, StandardView::Front, StandardView::Right, StandardView::Perspective}) {
+        Camera camera = Camera::standard(view);
+        camera.fit(kBox, kAspect);
+        camera.pan(0.3F, 0.2F);
+        const float distance = camera.distance();
+        const float pitch = camera.pitch();
+        const Vec3 before = to_ndc(camera, kPoint, kAspect);
+        camera.turn_about(kAxis, kAngle);
+        const Vec3 after = to_ndc(camera, turned, kAspect);
+        EXPECT_NEAR(after.x, before.x, kTolerance);
+        EXPECT_NEAR(after.y, before.y, kTolerance);
+        EXPECT_FLOAT_EQ(camera.distance(), distance);
+        EXPECT_FLOAT_EQ(camera.pitch(), pitch);
+    }
+}
+
+TEST(CameraTurnAbout, IgnoresWhatIsNotFinite) {
+    constexpr float kNowhere = std::numeric_limits<float>::infinity();
+    Camera camera = Camera::standard(StandardView::Perspective);
+    const float yaw = camera.yaw();
+    camera.turn_about(kOrigin, kNowhere);
+    camera.turn_about({.x = kNowhere, .y = 0.0F, .z = 0.0F}, 1.0F);
+    EXPECT_FLOAT_EQ(camera.yaw(), yaw);
+    EXPECT_FLOAT_EQ(camera.target().x, 0.0F);
+}
+
 TEST(CameraZoom, DividesTheDistanceWithinItsLimits) {
     Camera camera = Camera::standard(StandardView::Front);
     const float distance = camera.distance();

@@ -149,6 +149,18 @@ void Camera::orbit(float dyaw, float dpitch) noexcept {
     pitch_ = std::clamp(pitch_ + dpitch, -kMaxOrbitPitch, kMaxOrbitPitch);
 }
 
+void Camera::turn_about(Vec3 axis, float angle) noexcept {
+    if (!std::isfinite(angle) || !std::isfinite(axis.x) || !std::isfinite(axis.y)) {
+        return;
+    }
+    const float cosine = std::cos(angle);
+    const float sine = std::sin(angle);
+    const Vec3 arm = target_ - axis;
+    target_.x = axis.x + (arm.x * cosine) - (arm.y * sine);
+    target_.y = axis.y + (arm.x * sine) + (arm.y * cosine);
+    yaw_ = std::remainder(yaw_ + angle, kFullTurn);
+}
+
 void Camera::pan(float dx, float dy) noexcept {
     if (!std::isfinite(dx) || !std::isfinite(dy)) {
         return;
