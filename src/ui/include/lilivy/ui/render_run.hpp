@@ -71,6 +71,13 @@ public:
     [[nodiscard]] std::expected<void, QString> save_blend(const Blender& blender,
                                                           const QString& folder);
 
+    /// The file in `folder` that holds the picture of the shot at place `shot`:
+    /// the one `shot_done` told of if it is `finished`, else the last that
+    /// `preview` did. A finished picture that another program keeps from its
+    /// place, `shot<n>.png`, is in `finished<n>.png` until it can be put there.
+    [[nodiscard]] static QString picture_file(const QString& folder, std::size_t shot,
+                                              bool finished);
+
     /// Whether a render runs, from `start` until just before its `finished`
     /// or its `failed`.
     [[nodiscard]] bool busy() const noexcept { return busy_; }
@@ -79,9 +86,7 @@ public:
     /// last picture of the shot it was on, and those before it, stay in the
     /// folder, and it is `finished`. With no picture yet it has `failed`.
     /// What was rendered since the last picture is lost. A picture that
-    /// another program kept from its place, or from us, is told of now if it
-    /// can be; but not the finished one of the shot it was on, if the script
-    /// was still waiting to put it there, since nothing says it is whole.
+    /// another program kept from us is told of now if it can be.
     void stop();
 
     /// Ends the render that runs, if any, and keeps nothing: it tells of no
@@ -110,7 +115,7 @@ Q_SIGNALS:
     /// The picture so far of the shot at place `shot`, counted from 0.
     void preview(std::size_t shot, const QImage& picture);
 
-    /// A shot is finished: `picture` is what its `shot<n>.png` holds.
+    /// A shot is finished: `picture` is what its file holds (`picture_file`).
     void shot_done(std::size_t shot, const QImage& picture);
 
     /// The render is over: every shot is done, or `stop` was called and at
@@ -128,6 +133,7 @@ private:
     struct ShotState {
         render::ImageSize size;
         bool whole = false;     ///< Its file holds the finished picture.
+        bool waiting = false;   ///< That one is not in its place yet.
         bool owed = false;      ///< Its file holds a picture not told of yet.
         bool pictured = false;  ///< Some picture of it has been told of.
         bool done = false;      ///< Its finished picture has been told of.
@@ -163,6 +169,9 @@ private:
         return ending_ == Ending::Cancelled || ending_ == Ending::GivenUp;
     }
     void take_progress(const render::Progress& progress);
+    /// Tells of the finished pictures still owed: another program had them
+    /// open, and may have closed them since.
+    void tell_late();
     /// Tells of the picture in the shot's file. A file that cannot be opened
     /// just now stays owed; one that holds no picture is passed over, or, if
     /// it should be the finished one, ends the render.
@@ -170,9 +179,6 @@ private:
     /// Tells of every picture still owed, now that the process is gone. Waits
     /// a little for a file another program holds.
     void tell_owed();
-    /// Puts in their places the finished pictures the script was kept from
-    /// putting there, and had left for when every shot was made.
-    void place_left_over();
     /// Ends the process, for a render that cannot go on, for `reason`.
     void give_up(const QString& reason);
     /// Why the process that ended by itself failed; none if it did not.
@@ -192,7 +198,6 @@ private:
     QByteArray unread_;         // What Blender has printed and we have not read.
     bool reading_ = false;      // `read_output` is under way.
     std::optional<Exit> exit_;  // Once the process is gone, until it is told.
-    std::size_t current_ = 0;   // The last shot the script has spoken of.
     QString error_;             // The reason in the last Python error printed.
     int quiet_ticks_ = 0;       // Of `watch_`, since Blender last printed.
     Ending ending_ = Ending::None;

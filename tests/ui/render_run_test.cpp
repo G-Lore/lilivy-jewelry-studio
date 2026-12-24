@@ -564,7 +564,8 @@ private Q_SLOTS:
     }
 
     /// Another program may hold a finished picture for a moment: the render
-    /// goes on, and the picture is told of when it can be read.
+    /// goes on, and the picture is told of as soon as it can be read, not once
+    /// every other is made.
     void a_finished_picture_that_cannot_be_opened_yet_is_told_of_later() {
         const Variable variable(kBehaviour, "held");
         const Scene scene(kGood, 2);
@@ -577,8 +578,24 @@ private Q_SLOTS:
         QVERIFY(watched.wait());
         QCOMPARE(watched.ends(), u"finished"_s);
         QCOMPARE(watched.done.size(), 2);
-        QCOMPARE(watched.done.at(1).at(0).value<std::size_t>(), std::size_t{0});
-        QCOMPARE(qRed(watched.done.at(1).at(1).value<QImage>().pixel(0, 0)), 255);
+        QCOMPARE(watched.done.at(0).at(0).value<std::size_t>(), std::size_t{0});
+        QCOMPARE(qRed(watched.done.at(0).at(1).value<QImage>().pixel(0, 0)), 255);
+    }
+
+    /// Blender may say nothing for a long time meanwhile.
+    void a_finished_picture_is_tried_again_while_blender_is_silent() {
+        const Variable variable(kBehaviour, "held");
+        const Scene scene(kGood, 1);
+        Watched watched;
+        watched.run.set_stall_limit(std::chrono::minutes{1});  // Looks every 3 s.
+        QVERIFY(watched.start(scene));
+        QVERIFY(watched.wait_for_batches(kGoodBatches));
+        QCOMPARE(watched.done.size(), 0);
+        scene.go();
+        QVERIFY(QTest::qWaitFor(
+            [&watched] { return !watched.done.isEmpty() || !watched.run.busy(); }, kPatience));
+        QCOMPARE(watched.done.size(), 1);
+        QVERIFY(watched.run.busy());
     }
 
     void a_blender_that_says_nothing_is_ended_data() {
@@ -726,20 +743,30 @@ private Q_SLOTS:
     }
 
     /// A shot rendered to the end is not lost for its picture having had to
-    /// wait aside.
-    void a_stop_puts_a_finished_picture_left_aside_in_its_place() {
+    /// wait aside, with another shot after it or none (#184): it is told of at
+    /// once, and stays through a stop.
+    void a_finished_picture_left_aside_is_told_of_at_once_data() {
+        QTest::addColumn<int>("shots");
+        QTest::newRow("the only one") << 1;
+        QTest::newRow("the first of two") << 2;
+    }
+
+    void a_finished_picture_left_aside_is_told_of_at_once() {
+        QFETCH(const int, shots);
         const Variable variable(kBehaviour, "left");
-        const Scene scene(kGood, 2);
+        const Scene scene(kGood, shots);
         Watched watched;
         QVERIFY(watched.start(scene));
-        QVERIFY(watched.wait_for_batches(kGoodBatches + 1));
-        QCOMPARE(watched.done.size(), 0);
+        QVERIFY(QTest::qWaitFor([&watched] { return !watched.done.isEmpty(); }, kPatience));
+        QVERIFY(watched.run.busy());
+        QCOMPARE(watched.done.at(0).at(0).value<std::size_t>(), std::size_t{0});
+        QCOMPARE(qRed(watched.done.at(0).at(1).value<QImage>().pixel(0, 0)), 255);
         watched.run.stop();
         QVERIFY(watched.wait());
         QCOMPARE(watched.ends(), u"finished"_s);
         QCOMPARE(watched.done.size(), 1);
-        QCOMPARE(watched.done.at(0).at(0).value<std::size_t>(), std::size_t{0});
-        QCOMPARE(qRed(QImage(scene.folder() + u"/shot0.png"_s).pixel(0, 0)), 255);
+        const QImage kept(RenderRun::picture_file(scene.folder(), 0, true));
+        QCOMPARE(qRed(kept.pixel(0, 0)), 255);
     }
 
 #ifdef Q_OS_UNIX

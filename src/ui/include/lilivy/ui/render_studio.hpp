@@ -118,6 +118,7 @@ private:
         Blender blender;
         std::unique_ptr<QTemporaryDir> folder;
         std::vector<render::Shot> shots;
+        QString picture;  ///< The file of `picture_`, once it is that.
     };
 
     void enter(Phase phase);

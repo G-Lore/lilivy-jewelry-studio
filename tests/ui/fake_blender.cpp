@@ -30,10 +30,12 @@
 //   lost        tells of a first picture that is not there, and goes on after the
 //               second batch once there is a file `go` in the folder
 //   held        tells of the first shot's last picture, and puts it in its place
-//               only once the second shot has begun and there is a file `go`
+//               only once the second shot has begun and there is a file `go`;
+//               with no second shot, once there is that file, and stays
 //   left        is kept from putting that picture in its place, as the script
 //               is on Windows by a program that holds the file: leaves it in
-//               finished0.png, does not tell of it, and stays in the second shot
+//               finished0.png, says that it waits, and stays in the second
+//               shot, or at the end if there is none
 //   noisy       prints much that is not ours, and lines of ours that cannot be
 //
 // When every picture is made it leaves a file `ended`, the last thing it does.
@@ -221,6 +223,7 @@ int render(const QDir& folder, const QByteArray& behaviour, bool save) {
                 half.resize(half.size() / 2);
             }
             if (index == 0 && whole && behaviour == "left") {
+                print("lilivy waiting " + numbers);
                 continue;
             }
             if (index == 0 && whole && behaviour == "held") {
@@ -253,7 +256,12 @@ int render(const QDir& folder, const QByteArray& behaviour, bool save) {
     if (behaviour == "late") {
         crash();
     }
-    if (behaviour == "linger") {
+    if (behaviour == "held" && shots.size() == 1) {
+        wait_for(folder.filePath(u"go"_s));
+        replace(folder.filePath(u"finished0.png"_s), folder.filePath(u"shot0.png"_s));
+        stay();
+    }
+    if (behaviour == "linger" || behaviour == "left") {
         stay();
     }
     print("\nBlender quit\n");

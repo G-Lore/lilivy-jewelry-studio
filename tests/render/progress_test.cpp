@@ -9,11 +9,13 @@
 namespace lilivy::render {
 namespace {
 
-TEST(ParseProgress, ReadsBothLinesOfTheScript) {
+TEST(ParseProgress, ReadsTheLinesOfTheScript) {
     EXPECT_EQ(parse_progress("lilivy progress 0 32 256"),
               (Progress{.kind = ProgressKind::Samples, .shot = 0, .done = 32, .samples = 256}));
     EXPECT_EQ(parse_progress("lilivy picture 12 1024 1024"),
               (Progress{.kind = ProgressKind::Picture, .shot = 12, .done = 1024, .samples = 1024}));
+    EXPECT_EQ(parse_progress("lilivy waiting 3 256 256"),
+              (Progress{.kind = ProgressKind::Waiting, .shot = 3, .done = 256, .samples = 256}));
 }
 
 TEST(ParseProgress, TakesTheCarriageReturnWindowsLeaves) {
@@ -26,7 +28,7 @@ TEST(ParseProgress, LeavesEveryOtherLineAlone) {
          {"", "\r", "lilivy", "lilivy ", "lilivy progress", "lilivy progress 0 32",
           "lilivy progress 0 32 ", "lilivy progress 0 32 256 9", "lilivy progress 0 32 256 ",
           "lilivy progress 0  32 256", "lilivy progress -1 32 256", "lilivy progress +1 32 256",
-          "lilivy progress 0 32.5 256", "lilivy progress a b c", "lilivy waiting 0 32 256",
+          "lilivy progress 0 32.5 256", "lilivy progress a b c", "lilivy resting 0 32 256",
           " lilivy progress 0 32 256", "Lilivy progress 0 32 256",
           "00:10.342  render           | Saved: '/tmp/lilivy progress 0 32 256'",
           "Blender 5.3.1"}) {

@@ -16,14 +16,16 @@ What it prints for Lilivy to read, each on a line of its own:
 
     lilivy progress <shot> <samples done> <samples>
     lilivy picture <shot> <samples done> <samples>
+    lilivy waiting <shot> <samples> <samples>
 
 The first after every batch of samples; the second each time shot<n>.png has
 been replaced by the picture so far, denoised. A shot is finished when both
 numbers of its picture are the same. The file is always a whole picture.
 
 A picture that cannot be put in its place, because on Windows another program
-has the last one open, is left out; a finished one is tried again when every
-shot is made, so its line can come after those of later shots.
+has the last one open, is left out. A finished one waits, whole, as
+finished<n>.png, which the third line says, and is tried again when every shot
+is made: its picture line then comes after those of later shots.
 """
 
 import contextlib
@@ -387,7 +389,7 @@ def make_picture(finisher, shot, source, name):
 
 def render_shot(scene, finisher, spec, index):
     """Makes shot<index>.png. False if it is finished but another program holds
-    the file open: then it waits as finished<index>.png."""
+    the file open: then it waits as finished<index>.png, and says so."""
     shot = spec["shots"][index]
     samples, batch = spec["samples"], spec["batch"]
     one, total, merged = "batch.exr", "total.exr", "merged.exr"
@@ -416,6 +418,8 @@ def render_shot(scene, finisher, spec, index):
             placed = replace(aside, picture, PREVIEW_PATIENCE)
             if placed:
                 say("picture", index, done, samples)
+    if not placed:
+        say("waiting", index, samples, samples)
     return placed
 
 

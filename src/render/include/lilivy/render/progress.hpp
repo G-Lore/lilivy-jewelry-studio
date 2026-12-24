@@ -16,6 +16,7 @@ namespace lilivy::render {
 enum class ProgressKind : std::uint8_t {
     Samples,  ///< A batch of samples is done.
     Picture,  ///< The shot's file has been replaced by the picture so far.
+    Waiting,  ///< The finished picture is whole in `finished<n>.png`, and waits for its place.
 };
 
 /// How far a shot has gone: `done` of `samples` samples a pixel, never more
