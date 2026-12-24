@@ -6,6 +6,8 @@
 #include <QFileInfo>
 #include <QIODevice>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonValue>
 #include <QList>
 #include <QLockFile>
 #include <QObject>
@@ -928,19 +930,22 @@ private Q_SLOTS:
     // Saving the scene ------------------------------------------------------
 
     void a_scene_is_saved_for_blender_and_nothing_rendered() {
+        constexpr std::size_t kLast = 1;
         const Scene scene(kGood, 2);
         const QString saved = scene.folder() + u'/' + RenderRun::kBlendFile;
         Watched watched;
         // Twice: the second takes the first one's place.
         for (int time = 1; time <= 2; ++time) {
-            const auto started = watched.run.save_blend(scene.blender, scene.folder());
+            const auto started = watched.run.save_blend(scene.blender, scene.folder(), kLast);
             QVERIFY2(started.has_value(), qPrintable(started.error_or(QString())));
             QVERIFY(watched.run.busy());
-            QVERIFY(!watched.run.save_blend(scene.blender, scene.folder()));
+            QVERIFY(!watched.run.save_blend(scene.blender, scene.folder(), kLast));
             QVERIFY(watched.wait());
             QCOMPARE(watched.finishes.size(), time);
             QCOMPARE(watched.failures.size(), 0);
-            QVERIFY(QFileInfo::exists(saved));
+            QFile file(saved);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(QJsonDocument::fromJson(file.readAll())[u"shown"_s].toInt(), 1);
         }
         QCOMPARE(watched.fractions.size(), 0);
         QCOMPARE(watched.previews.size() + watched.done.size(), 0);
@@ -973,7 +978,7 @@ private Q_SLOTS:
         if (behaviour == "mute") {
             watched.run.set_stall_limit(std::chrono::milliseconds{500});
         }
-        QVERIFY(watched.run.save_blend(scene.blender, scene.folder()).has_value());
+        QVERIFY(watched.run.save_blend(scene.blender, scene.folder(), 0).has_value());
         QVERIFY(watched.wait());
         QCOMPARE(watched.ends(), reason);
         QVERIFY(scene.is_free());
@@ -983,7 +988,7 @@ private Q_SLOTS:
         const Variable variable(kBehaviour, "mute");
         const Scene scene(kGood, 1);
         Watched watched;
-        QVERIFY(watched.run.save_blend(scene.blender, scene.folder()).has_value());
+        QVERIFY(watched.run.save_blend(scene.blender, scene.folder(), 0).has_value());
         watched.run.stop();
         QVERIFY(watched.wait());
         QCOMPARE(watched.ends(), u"Cancelled"_s);
@@ -1049,7 +1054,7 @@ private Q_SLOTS:
         QVERIFY2(blender.has_value(), qPrintable(blender.error_or(QString())));
         const Scene scene(kGood, 1);
         Watched watched;
-        QVERIFY(watched.run.save_blend(*blender, scene.folder()).has_value());
+        QVERIFY(watched.run.save_blend(*blender, scene.folder(), 0).has_value());
         QVERIFY(watched.wait());
         QCOMPARE(watched.ends(), u"finished"_s);
         QVERIFY(QFileInfo(scene.folder() + u'/' + RenderRun::kBlendFile).size() > 0);

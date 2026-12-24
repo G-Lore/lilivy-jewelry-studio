@@ -63,13 +63,13 @@ public:
     static constexpr QLatin1StringView kBlendFile{"scene.blend"};
 
     /// Has Blender save the scene in `folder` as a file of its own instead of
-    /// rendering it: `kBlendFile` there, set to show the first shot, for going
-    /// on by hand in Blender. One already there is replaced. It runs and ends
+    /// rendering it: `kBlendFile` there, set to show the shot at place `shot`,
+    /// for going on by hand in Blender. One already there is replaced. It runs and ends
     /// as a render does, but tells of no progress and no picture, and `stop`
     /// ends it as `cancel` does. Why not, for a person to read, if a render
     /// runs already or the folder cannot be written in.
     [[nodiscard]] std::expected<void, QString> save_blend(const Blender& blender,
-                                                          const QString& folder);
+                                                          const QString& folder, std::size_t shot);
 
     /// The file in `folder` that holds the picture of the shot at place `shot`:
     /// the one `shot_done` told of if it is `finished`, else the last that
@@ -153,10 +153,11 @@ private:
     };
 
     /// Starts Blender on the scene in `folder`, for its `shots` or, with none,
-    /// to save it (`save_blend`): it is given up after a silence of `limit`.
-    /// Why not, if the script cannot be put in the folder.
+    /// to save it (`save_blend`), as `asked` of the script: it is given up after a silence of
+    /// `limit`. Why not, if the script cannot be put in the folder.
     [[nodiscard]] std::expected<void, QString> launch(const Blender& blender, const QString& folder,
                                                       std::vector<ShotState> shots,
+                                                      const QStringList& asked,
                                                       std::chrono::milliseconds limit);
     /// Whether what Blender was started for is there: every shot's finished
     /// picture, or the file it was to save.
