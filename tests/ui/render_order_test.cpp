@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What a render shows: the studio's settings and their words, and the objects
-// of a document it is made of.
+// What a render shows: the studio's settings and their words, the pictures of
+// a batch, and the objects of a document it is made of.
 #include "lilivy/ui/render_order.hpp"
 
+#include <QFile>
+#include <QIODevice>
 #include <QObject>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
+#include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <cstddef>
+#include <iterator>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
@@ -31,6 +38,7 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/render/scene.hpp"
+#include "lilivy/ui/render_batch.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "suites.hpp"
 
@@ -76,6 +84,12 @@ void add_line(geometry::Document& document) {
 std::optional<core::Alloy> metal_at(const RenderOrder& order, std::size_t place) {
     const auto* metal = std::get_if<render::MetalSurface>(&order.parts.at(place).surface);
     return metal == nullptr ? std::nullopt : std::optional{metal->alloy};
+}
+
+QStringList names_of(const std::vector<BatchPicture>& pictures) {
+    QStringList names;
+    std::ranges::transform(pictures, std::back_inserter(names), &BatchPicture::file);
+    return names;
 }
 
 class RenderOrderTest final : public QObject {
@@ -163,6 +177,99 @@ private Q_SLOTS:
         QCOMPARE(studio_word(settings, StudioChoice::Quality), u"good"_s);
         QCOMPARE(studio_word(settings, StudioChoice::Rig), u"white-studio"_s);
         QCOMPARE(studio_word(settings, StudioChoice::Finish), u"satin"_s);
+    }
+
+    // A batch ---------------------------------------------------------------
+
+    void a_batch_is_every_metal_of_each_view() {
+        const BatchSettings settings{
+            .views = {core::StandardView::Top, core::StandardView::Perspective},
+            .metals = {std::nullopt, core::Alloy::Gold18kWhite, core::Alloy::Platinum950},
+            .folder = {}};
+        const auto pictures =
+            batch_pictures(BatchKind::Views, settings, core::StandardView::Front, u"my ring"_s);
+        QCOMPARE(names_of(pictures),
+                 (QStringList{u"my ring-top.png"_s, u"my ring-top-18k-white.png"_s,
+                              u"my ring-top-platinum-950.png"_s, u"my ring-perspective.png"_s,
+                              u"my ring-perspective-18k-white.png"_s,
+                              u"my ring-perspective-platinum-950.png"_s}));
+        for (std::size_t index = 0; index < pictures.size(); ++index) {
+            const BatchPicture& picture = pictures.at(index);
+            QVERIFY(picture.view == settings.views.at(index / 3));
+            QVERIFY(picture.metal == settings.metals.at(index % 3));
+            QCOMPARE(picture.turn, 0.0F);
+        }
+        QVERIFY(batch_pictures(BatchKind::Views, {.views = {}, .folder = {}},
+                               core::StandardView::Front, u"x"_s)
+                    .empty());
+    }
+
+    /// The last is a step short of the first, so that they go round and round
+    /// with no picture shown twice.
+    void a_turntable_goes_round_in_even_steps() {
+        const auto pictures = batch_pictures(BatchKind::Turntable, {.frames = 8, .folder = {}},
+                                             core::StandardView::Front, u"ring"_s);
+        QCOMPARE(pictures.size(), std::size_t{8});
+        QCOMPARE(pictures.front().file, u"ring-turntable-001.png"_s);
+        QCOMPARE(pictures.back().file, u"ring-turntable-008.png"_s);
+        // A name is a name, whatever it holds.
+        QCOMPARE(batch_pictures(BatchKind::Turntable, {.frames = 8, .folder = {}},
+                                core::StandardView::Front, u"ring%1%2"_s)
+                     .front()
+                     .file,
+                 u"ring%1%2-turntable-001.png"_s);
+        QCOMPARE(batch_pictures(BatchKind::Views, {}, core::StandardView::Front, u"ring%1%2"_s)
+                     .front()
+                     .file,
+                 u"ring%1%2-perspective.png"_s);
+        for (std::size_t index = 0; index < pictures.size(); ++index) {
+            const BatchPicture& picture = pictures.at(index);
+            QVERIFY(picture.view == core::StandardView::Front);
+            QVERIFY(!picture.metal.has_value());
+            QCOMPARE(picture.turn, static_cast<float>(index) * std::numbers::pi_v<float> / 4.0F);
+        }
+        const auto most = batch_pictures(BatchKind::Turntable, {.frames = 100'000, .folder = {}},
+                                         core::StandardView::Front, u"ring"_s);
+        QCOMPARE(most.size(), kMaxFrames);
+    }
+
+    void the_files_there_are_named() {
+        const QTemporaryDir folder;
+        const auto pictures = batch_pictures(BatchKind::Turntable, {.frames = 3, .folder = {}},
+                                             core::StandardView::Front, u"ring"_s);
+        QVERIFY(files_there(pictures, folder.path()).isEmpty());
+        QFile file(folder.filePath(pictures.at(1).file));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(files_there(pictures, folder.path()), QStringList{u"ring-turntable-002.png"_s});
+    }
+
+    void a_batch_returns() {
+        const BatchSettings first = kept_batch_settings();
+        QVERIFY(first.views == std::vector{core::StandardView::Perspective});
+        QVERIFY(first.metals == std::vector<std::optional<core::Alloy>>{std::nullopt});
+        QCOMPARE(first.frames, std::size_t{36});
+        QCOMPARE(first.folder, QString());
+
+        const BatchSettings settings{.views = {core::StandardView::Right, core::StandardView::Top},
+                                     .metals = {core::Alloy::Gold18kRose, std::nullopt},
+                                     .frames = 120,
+                                     .folder = u"/tmp/añillo 宝石"_s};
+        keep_batch_settings(settings);
+        const BatchSettings kept = kept_batch_settings();
+        QVERIFY(kept.views == settings.views);
+        QVERIFY(kept.metals == settings.metals);
+        QCOMPARE(kept.frames, settings.frames);
+        QCOMPARE(kept.folder, settings.folder);
+
+        // None chosen is kept too, and what cannot be read is left out.
+        keep_batch_settings({.views = {}, .metals = {}, .folder = {}});
+        QVERIFY(kept_batch_settings().views.empty());
+        QVERIFY(kept_batch_settings().metals.empty());
+        QSettings{}.setValue(u"render/batch-views"_s, u"top draft sideways top front"_s);
+        QSettings{}.setValue(u"render/batch-frames"_s, 1);
+        QVERIFY((kept_batch_settings().views ==
+                 std::vector{core::StandardView::Top, core::StandardView::Front}));
+        QCOMPARE(kept_batch_settings().frames, std::size_t{36});
     }
 
     // The order -------------------------------------------------------------
