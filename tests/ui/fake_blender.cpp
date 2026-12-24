@@ -6,8 +6,8 @@
 // outside: the same files, the same lines, one picture to every batch, a flat
 // grey that is lighter the more samples it has (grey_of).
 //
-// Told `-- --blend` besides, it renders nothing, and leaves a file scene.blend
-// that holds the scene's scene.json.
+// Told `-- --blend <shot>` besides, it renders nothing, and leaves a file
+// scene.blend that holds the scene's scene.json, and the shot as `shown`.
 //
 // LILIVY_FAKE_BLENDER in its environment says how it behaves:
 //
@@ -68,6 +68,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <system_error>
 #include <thread>
 
@@ -141,7 +142,7 @@ bool remove(const QString& path) {
     return !QFile::exists(path);
 }
 
-int render(const QDir& folder, const QByteArray& behaviour, bool save) {
+int render(const QDir& folder, const QByteArray& behaviour, std::optional<qsizetype> shown) {
     QLockFile lock(folder.filePath(u"fake.lock"_s));
     if (!lock.tryLock()) {
         return fail("RuntimeError: another render has this folder");
@@ -153,8 +154,7 @@ int render(const QDir& folder, const QByteArray& behaviour, bool save) {
     if (!file.open(QIODevice::ReadOnly)) {
         return fail("FileNotFoundError: scene.json");
     }
-    const QByteArray written = file.readAll();
-    const QJsonObject scene = QJsonDocument::fromJson(written).object();
+    QJsonObject scene = QJsonDocument::fromJson(file.readAll()).object();
     const int samples = scene[u"samples"_s].toInt();
     const int batch = scene[u"batch"_s].toInt();
     const QJsonArray shots = scene[u"shots"_s].toArray();
@@ -165,13 +165,18 @@ int render(const QDir& folder, const QByteArray& behaviour, bool save) {
     if (behaviour == "mute") {
         stay();
     }
-    if (save) {
+    if (shown) {
+        if (*shown < 0 || *shown >= shots.size()) {
+            return fail("IndexError: list index out of range");
+        }
         if (behaviour == "error") {
             return fail("RuntimeError: Error: no space left");
         }
         if (behaviour == "unfinished") {
             return 0;
         }
+        scene[u"shown"_s] = *shown;
+        const QByteArray written = QJsonDocument(scene).toJson();
         QFile blend(folder.filePath(u"scene.blend"_s));
         const bool saved =
             blend.open(QIODevice::WriteOnly) && blend.write(written) == written.size();
@@ -317,13 +322,14 @@ int main(int argc, char** argv) {
                               u"--python-exit-code"_s,
                               u"1"_s,
                               u"--python"_s};
-    const bool save = arguments.endsWith(u"--blend"_s);
-    if (save) {
-        arguments.removeLast();
-        if (!arguments.endsWith(u"--"_s)) {
-            return fail("ValueError: --blend is the script's to read, not Blender's");
+    std::optional<qsizetype> shown;
+    if (const qsizetype ours = arguments.indexOf(u"--blend"_s); ours >= 0) {
+        bool number = false;
+        shown = arguments.last().toLongLong(&number);
+        if (!number || ours != arguments.size() - 2 || arguments.at(ours - 1) != u"--"_s) {
+            return fail("ValueError: --blend and a shot are the script's to read, not Blender's");
         }
-        arguments.removeLast();
+        arguments.resize(ours - 1);
     }
     if (arguments.size() != options.size() + 1 || arguments.first(options.size()) != options) {
         return fail("ValueError: not the command line of a render");
@@ -334,5 +340,5 @@ int main(int argc, char** argv) {
             return fail("ValueError: " + name.toUtf8() + " would change the render");
         }
     }
-    return render(QFileInfo(arguments.last()).absoluteDir(), behaviour, save);
+    return render(QFileInfo(arguments.last()).absoluteDir(), behaviour, shown);
 }

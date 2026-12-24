@@ -170,10 +170,11 @@ std::expected<void, QString> RenderRun::start(const Blender& blender, const QStr
     std::vector<ShotState> states;
     std::ranges::transform(shots, std::back_inserter(states),
                            [](const render::Shot& shot) { return ShotState{.size = shot.size}; });
-    return launch(blender, folder, std::move(states), stall_limit(shots));
+    return launch(blender, folder, std::move(states), {}, stall_limit(shots));
 }
 
-std::expected<void, QString> RenderRun::save_blend(const Blender& blender, const QString& folder) {
+std::expected<void, QString> RenderRun::save_blend(const Blender& blender, const QString& folder,
+                                                   std::size_t shot) {
     if (busy_) {
         return std::unexpected(tr("A render is running already"));
     }
@@ -183,11 +184,13 @@ std::expected<void, QString> RenderRun::save_blend(const Blender& blender, const
         return std::unexpected(tr("The render's files cannot be written in %1")
                                    .arg(QDir::toNativeSeparators(QDir(folder).absolutePath())));
     }
-    return launch(blender, folder, {}, stall_limit({}));
+    return launch(blender, folder, {}, {u"--"_s, u"--blend"_s, QString::number(shot)},
+                  stall_limit({}));
 }
 
 std::expected<void, QString> RenderRun::launch(const Blender& blender, const QString& folder,
                                                std::vector<ShotState> shots,
+                                               const QStringList& asked,
                                                std::chrono::milliseconds limit) {
     const QDir place(QDir(folder).absolutePath());
     if (!put_script(place)) {
@@ -209,17 +212,14 @@ std::expected<void, QString> RenderRun::launch(const Blender& blender, const QSt
 
     watch_.start(std::max(own_limit_.value_or(limit) / kStallTicks, std::chrono::milliseconds{1}));
     process_.setProcessEnvironment(environment());
-    QStringList arguments{u"--background"_s,
-                          u"--factory-startup"_s,
-                          u"--offline-mode"_s,
-                          u"--python-exit-code"_s,
-                          u"1"_s,
-                          u"--python"_s,
-                          place.filePath(kScript)};
-    if (shots_.empty()) {
-        arguments << u"--"_s << u"--blend"_s;
-    }
-    process_.start(blender.path, arguments, QIODevice::ReadOnly);
+    const QStringList arguments{u"--background"_s,
+                                u"--factory-startup"_s,
+                                u"--offline-mode"_s,
+                                u"--python-exit-code"_s,
+                                u"1"_s,
+                                u"--python"_s,
+                                place.filePath(kScript)};
+    process_.start(blender.path, arguments + asked, QIODevice::ReadOnly);
     return {};
 }
 

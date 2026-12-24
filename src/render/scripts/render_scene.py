@@ -2,11 +2,12 @@
 """Renders the scene Lilivy wrote beside this file, inside Blender.
 
     blender --background --factory-startup --offline-mode \
-        --python-exit-code 1 --python render_scene.py [-- --blend]
+        --python-exit-code 1 --python render_scene.py [-- --blend <shot>]
 
 Reads scene.json and the obj<n>.bin meshes of its own folder, and makes
 shot<n>.png there for every shot. With --blend it renders nothing, and saves
-the scene as scene.blend instead, for going on by hand in Blender.
+the scene as scene.blend instead, set to show that shot, for going on by hand in
+Blender.
 
 It is the only Python of Lilivy, and it never changes with a design: whatever
 a design decides is a number in scene.json (ADR028). docs/rendering.md has the
@@ -439,8 +440,8 @@ def render_shot(scene, finisher, spec, index):
 def main(arguments):
     if bpy.app.version < OLDEST_BLENDER:
         raise RuntimeError("Blender 5.3 or newer is needed")
-    if arguments not in ([], ["--blend"]):
-        raise ValueError("the only argument is --blend")
+    if arguments and (len(arguments) != 2 or arguments[0] != "--blend"):
+        raise ValueError("the only arguments are --blend and a shot")
     with open(path_to("scene.json"), encoding="utf-8") as file:
         spec = json.load(file)
     if spec["format"] != FORMAT:
@@ -460,7 +461,8 @@ def main(arguments):
     ]
 
     if arguments:
-        set_shot(scene, spec["shots"][0], cameras[0], metals)
+        shown = int(arguments[1])
+        set_shot(scene, spec["shots"][shown], cameras[shown], metals)
         scene.cycles.use_denoising = True
         bpy.ops.wm.save_as_mainfile(filepath=path_to("scene.blend"))
         return

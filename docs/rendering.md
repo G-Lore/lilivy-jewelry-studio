@@ -142,7 +142,7 @@ file is still held half a minute later, the script says that the shot has
 failed, and leaves its picture there. A shot that fails, for that or anything
 else, stops none of the others: the script says which and why, makes the rest,
 and ends with an error. The lines it prints are described at its top. With
-`-- --blend` it saves `scene.blend` instead, showing the first shot, and renders
+`-- --blend <n>` it saves `scene.blend` instead, showing shot `n`, and renders
 nothing.
 
 ## Dispersion

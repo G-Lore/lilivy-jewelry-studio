@@ -388,7 +388,7 @@ bool RenderStudio::save_as(const QString& path) {
     }
     if (has_suffix(path, u"blend")) {
         if (const auto started =
-                run_.save_blend(blender_.value_or(kept_->blender), kept_->folder->path());
+                run_.save_blend(blender_.value_or(kept_->blender), kept_->folder->path(), kShot);
             !started) {
             Q_EMIT this->told(started.error());
             return false;
