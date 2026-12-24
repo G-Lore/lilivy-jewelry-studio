@@ -118,12 +118,18 @@ Q_SIGNALS:
     /// A shot is finished: `picture` is what its file holds (`picture_file`).
     void shot_done(std::size_t shot, const QImage& picture);
 
+    /// A shot has failed, for `reason`, and will have no `shot_done`: those
+    /// after it are still made, and then the render has `failed`.
+    void shot_failed(std::size_t shot, const QString& reason);
+
     /// The render is over: every shot is done, or `stop` was called and at
     /// least one picture is kept.
     void finished();
 
-    /// The render ended without all its pictures, for `reason`. The shots
-    /// already told of by `shot_done` are whole.
+    /// The render ended without all its pictures, for `reason`: the last error
+    /// Blender printed if it ended with one, which need not be about the first
+    /// shot that `shot_failed` told of. Those told of by
+    /// `shot_done` are whole.
     void failed(const QString& reason);
 
 private:
@@ -137,6 +143,7 @@ private:
         bool owed = false;      ///< Its file holds a picture not told of yet.
         bool pictured = false;  ///< Some picture of it has been told of.
         bool done = false;      ///< Its finished picture has been told of.
+        bool failed = false;    ///< It has been told of as failed.
     };
 
     /// How the process ended, by itself or not.
@@ -174,10 +181,13 @@ private:
     void tell_late();
     /// Tells of the picture in the shot's file. A file that cannot be opened
     /// just now stays owed; one that holds no picture is passed over, or, if
-    /// it should be the finished one, ends the render.
+    /// it should be the finished one, fails the shot.
     void tell_picture(std::size_t index);
+    /// Takes the shot for failed, unless it already is or is done.
+    void fail_shot(std::size_t index, const QString& reason);
     /// Tells of every picture still owed, now that the process is gone. Waits
-    /// a little for a file another program holds.
+    /// a little for a file another program holds; a finished one that it never
+    /// lets go fails its shot.
     void tell_owed();
     /// Ends the process, for a render that cannot go on, for `reason`.
     void give_up(const QString& reason);
@@ -199,6 +209,7 @@ private:
     bool reading_ = false;      // `read_output` is under way.
     std::optional<Exit> exit_;  // Once the process is gone, until it is told.
     QString error_;             // The reason in the last Python error printed.
+    QString shot_error_;        // Why the first shot that failed did.
     int quiet_ticks_ = 0;       // Of `watch_`, since Blender last printed.
     Ending ending_ = Ending::None;
     QString given_up_;  // Why, when `ending_` is GivenUp.

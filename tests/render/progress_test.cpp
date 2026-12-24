@@ -44,6 +44,22 @@ TEST(ParseProgress, RefusesNumbersThatAreNoShare) {
     EXPECT_TRUE(parse_progress("lilivy progress 0 0 256").has_value());
 }
 
+TEST(ParseShotFailure, ReadsTheShotAndTheReason) {
+    EXPECT_EQ(parse_shot_failure("lilivy failed 4 Error: no space left"),
+              (ShotFailure{.shot = 4, .reason = "Error: no space left"}));
+    EXPECT_EQ(parse_shot_failure("lilivy failed 0 MemoryError\r"),
+              (ShotFailure{.shot = 0, .reason = "MemoryError"}));
+}
+
+TEST(ParseShotFailure, LeavesEveryOtherLineAlone) {
+    for (const std::string_view line :
+         {"", "lilivy failed", "lilivy failed 4", "lilivy failed 4 ", "lilivy failed 4 \r",
+          "lilivy failed four reasons", "lilivy failed -1 reason", " lilivy failed 4 reason",
+          "lilivy picture 0 32 256", "RuntimeError: lilivy failed 4 reason"}) {
+        EXPECT_FALSE(parse_shot_failure(line).has_value()) << '"' << line << '"';
+    }
+}
+
 TEST(ParseVersion, ReadsTheLineBlenderNamesItselfOn) {
     const BlenderVersion version{.major = 5, .minor = 3, .patch = 1};
     EXPECT_EQ(parse_version("Blender 5.3.1"), version);

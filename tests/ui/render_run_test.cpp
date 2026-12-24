@@ -135,6 +135,7 @@ struct Watched {
     QSignalSpy fractions{&run, &RenderRun::progressed};
     QSignalSpy previews{&run, &RenderRun::preview};
     QSignalSpy done{&run, &RenderRun::shot_done};
+    QSignalSpy lost{&run, &RenderRun::shot_failed};
     QSignalSpy finishes{&run, &RenderRun::finished};
     QSignalSpy failures{&run, &RenderRun::failed};
 
@@ -449,6 +450,8 @@ private Q_SLOTS:
             << "error"_ba << u"Blender could not render: Error: no space left"_s << 1;
         QTest::newRow("an exit code") << "broken"_ba << u"Blender ended with exit code 7"_s << 1;
         QTest::newRow("a crash") << "crash"_ba << u"Blender ended unexpectedly"_s << 0;
+        QTest::newRow("a shot") << "skip"_ba << u"Blender could not render: Error: no space left"_s
+                                << 1;
         QTest::newRow("half a file")
             << "truncated"_ba << u"The picture Blender made cannot be read"_s << 0;
         QTest::newRow("another size")
@@ -469,6 +472,64 @@ private Q_SLOTS:
         QCOMPARE(watched.ends(), reason);
         QCOMPARE(watched.done.size(), shots_done);
         QVERIFY(scene.is_free());
+    }
+
+    /// The others are made, and each failure is told as it comes.
+    void a_shot_that_fails_does_not_stop_the_rest_data() {
+        QTest::addColumn<QByteArray>("behaviour");
+        QTest::addColumn<int>("failed");
+        QTest::addColumn<int>("done");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("Blender says so") << "skip"_ba << 1 << 2 << u"Error: no space left"_s;
+        QTest::newRow("their files are no pictures")
+            << "truncated"_ba << 3 << 0 << u"The picture Blender made cannot be read"_s;
+    }
+
+    void a_shot_that_fails_does_not_stop_the_rest() {
+        QFETCH(const QByteArray, behaviour);
+        QFETCH(const int, failed);
+        QFETCH(const int, done);
+        QFETCH(const QString, reason);
+        const Variable variable(kBehaviour, behaviour);
+        const Scene scene(kGood, 3);
+        Watched watched;
+        QVERIFY(watched.start(scene));
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.lost.size(), failed);
+        for (int shot = 0; shot < failed; ++shot) {
+            QCOMPARE(watched.lost.at(shot).at(0).value<std::size_t>(),
+                     static_cast<std::size_t>(shot));
+            QCOMPARE(watched.lost.at(shot).at(1).toString(), reason);
+        }
+        QCOMPARE(watched.done.size(), done);
+        for (int shot = 0; shot < done; ++shot) {
+            QCOMPARE(watched.done.at(shot).at(0).value<std::size_t>(),
+                     static_cast<std::size_t>(failed + shot));
+        }
+        QVERIFY(watched.ends().endsWith(reason));
+    }
+
+    /// It is the picture that matters, and not its place.
+    void a_finished_picture_whose_place_never_comes_free_is_no_failure() {
+        const Variable variable(kBehaviour, "kept");
+        const Scene scene(kGood, 2);
+        Watched watched;
+        QVERIFY(watched.start(scene));
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.lost.size(), 0);
+        QCOMPARE(watched.done.size(), 2);
+        QCOMPARE(watched.ends(), u"finished"_s);
+    }
+
+    void a_finished_picture_that_can_never_be_opened_fails_its_shot() {
+        const Variable variable(kBehaviour, "lost");
+        const Scene scene(kDraft, 1);  // Its first picture is its last.
+        Watched watched;
+        QVERIFY(watched.start(scene));
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.lost.size(), 1);
+        QCOMPARE(watched.done.size(), 0);
+        QCOMPARE(watched.ends(), u"The picture Blender made cannot be read"_s);
     }
 
     /// Every picture is there and told of: how Blender quit is its own affair.
@@ -957,6 +1018,27 @@ private Q_SLOTS:
                     picture.pixel(0, 0));
         }
         QVERIFY(QDir(scene.folder()).removeRecursively());
+    }
+
+    /// The first shot has nowhere to be written, and the second is made.
+    void the_real_blender_goes_on_after_a_shot_that_fails() {
+        if (qEnvironmentVariableIsEmpty(kBlenderVariable)) {
+            QSKIP("LILIVY_BLENDER is not set: the real Blender was not run");
+        }
+        const auto blender = find_blender();
+        QVERIFY2(blender.has_value(), qPrintable(blender.error_or(QString())));
+        Scene scene(kDraft, 2, kRealScale);
+        scene.blender = *blender;
+        QVERIFY(QDir(scene.folder()).mkpath(u"finished0.png/taken"_s));
+        Watched watched;
+        QVERIFY(watched.start(scene));
+        QVERIFY(watched.wait());
+        QCOMPARE(watched.lost.size(), 1);
+        QCOMPARE(watched.lost.first().at(0).value<std::size_t>(), std::size_t{0});
+        QCOMPARE(watched.done.size(), 1);
+        QCOMPARE(watched.done.first().at(0).value<std::size_t>(), std::size_t{1});
+        QVERIFY2(watched.ends().startsWith(u"Blender could not render: "_s),
+                 qPrintable(watched.ends()));
     }
 
     void the_real_blender_saves_a_scene() {

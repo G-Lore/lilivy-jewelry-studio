@@ -17,6 +17,7 @@ What it prints for Lilivy to read, each on a line of its own:
     lilivy progress <shot> <samples done> <samples>
     lilivy picture <shot> <samples done> <samples>
     lilivy waiting <shot> <samples> <samples>
+    lilivy failed <shot> <reason>
 
 The first after every batch of samples; the second each time shot<n>.png has
 been replaced by the picture so far, denoised. A shot is finished when both
@@ -26,6 +27,9 @@ A picture that cannot be put in its place, because on Windows another program
 has the last one open, is left out. A finished one waits, whole, as
 finished<n>.png, which the third line says, and is tried again when every shot
 is made: its picture line then comes after those of later shots.
+
+A shot that fails is told of by the fourth line, and the others are still
+made. The script then ends with an error, the first of them.
 """
 
 import contextlib
@@ -85,6 +89,13 @@ def replace(source, target, patience):
             if time.monotonic() >= give_up:
                 return False
             time.sleep(0.05)
+
+
+def tell_failure(index, error):
+    """Says that a shot has failed, and returns why, in one line."""
+    reason = " ".join(str(error).split()) or type(error).__name__
+    say("failed", index, reason)
+    return reason
 
 
 def must_replace(source, target):
@@ -381,10 +392,12 @@ def make_picture(finisher, shot, source, name):
     finisher.compositing_node_group = tree
     finisher.render.resolution_x = shot["width"]
     finisher.render.resolution_y = shot["height"]
-    render_to(finisher, name)
-    finisher.compositing_node_group = None
-    bpy.data.node_groups.remove(tree)
-    bpy.data.images.remove(image)
+    try:
+        render_to(finisher, name)
+    finally:  # A shot that fails here leaves nothing to the next.
+        finisher.compositing_node_group = None
+        bpy.data.node_groups.remove(tree)
+        bpy.data.images.remove(image)
 
 
 def render_shot(scene, finisher, spec, index):
@@ -454,24 +467,28 @@ def main(arguments):
 
     set_batches(scene, spec["batch"])
     finisher = new_finisher(spec["transparent"])
-    waiting = []
+    waiting, reasons = [], []
     for index, shot in enumerate(spec["shots"]):
         set_shot(scene, shot, cameras[index], metals)
-        if not render_shot(scene, finisher, spec, index):
-            waiting.append(index)
+        try:
+            if not render_shot(scene, finisher, spec, index):
+                waiting.append(index)
+        except Exception as error:  # Whatever it is, the next may do.
+            reasons.append(tell_failure(index, error))
     for name in ("batch.exr", "total.exr"):
         with contextlib.suppress(OSError):  # The pictures are made: it can stay.
             os.remove(path_to(name))
 
     # Only now, so that a picture somebody looks at holds up no other.
-    held = []
     for index in waiting:
-        if replace(f"finished{index}.png", f"shot{index}.png", PATIENCE):
+        aside, picture = f"finished{index}.png", f"shot{index}.png"
+        try:
+            must_replace(aside, picture)
             say("picture", index, spec["samples"], spec["samples"])
-        else:
-            held.append(f"shot{index}.png (its picture is finished{index}.png)")
-    if held:
-        raise RuntimeError("held open by another program: " + ", ".join(held))
+        except (OSError, RuntimeError) as error:
+            reasons.append(tell_failure(index, error))
+    if reasons:
+        raise RuntimeError(reasons[0])
 
 
 main(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])

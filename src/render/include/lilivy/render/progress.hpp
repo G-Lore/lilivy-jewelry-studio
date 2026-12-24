@@ -34,6 +34,18 @@ struct Progress {
 /// The progress `line` tells; none if it is any other line.
 [[nodiscard]] std::optional<Progress> parse_progress(std::string_view line) noexcept;
 
+/// A shot that failed, and why, for a person to read. Those after it go on.
+struct ShotFailure {
+    std::size_t shot;         ///< Its place in the scene's shots, counted from 0.
+    std::string_view reason;  ///< A part of the line, never empty.
+
+    friend constexpr bool operator==(const ShotFailure& lhs,
+                                     const ShotFailure& rhs) noexcept = default;
+};
+
+/// The failure of a shot `line` tells of; none if it is any other line.
+[[nodiscard]] std::optional<ShotFailure> parse_shot_failure(std::string_view line) noexcept;
+
 /// A version of Blender. Ordered: a later one is greater.
 struct BlenderVersion {
     unsigned major;

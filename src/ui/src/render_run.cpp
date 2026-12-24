@@ -202,6 +202,7 @@ std::expected<void, QString> RenderRun::launch(const Blender& blender, const QSt
     unread_.clear();
     exit_.reset();
     error_.clear();
+    shot_error_.clear();
     quiet_ticks_ = 0;
     ending_ = Ending::None;
     given_up_.clear();
@@ -304,6 +305,14 @@ void RenderRun::settle() {
 void RenderRun::read_line(std::string_view line) {
     if (const std::optional<render::Progress> progress = render::parse_progress(line)) {
         take_progress(*progress);
+    } else if (const std::optional<render::ShotFailure> failure =
+                   render::parse_shot_failure(line)) {
+        // Of one that waits only the place has failed: its picture is whole,
+        // and if it is not told of yet it will be.
+        if (!tells_nothing() && failure->shot < shots_.size() &&
+            !shots_.at(failure->shot).waiting) {
+            fail_shot(failure->shot, QString::fromUtf8(failure->reason));
+        }
     } else if (const std::optional<std::string_view> reason = render::parse_failure(line)) {
         error_ = QString::fromUtf8(*reason);
     }
@@ -327,7 +336,7 @@ void RenderRun::take_progress(const render::Progress& progress) {
         return;
     }
     ShotState& shot = shots_.at(progress.shot);
-    if (shot.done) {
+    if (shot.done || shot.failed) {
         return;
     }
     // One that waits is whole, and is read where it is: its place may not be
@@ -360,9 +369,9 @@ void RenderRun::tell_picture(std::size_t index) {
     const QImage picture = decoded(bytes, shot.size);
     if (picture.isNull()) {
         // A preview may be missed; the next one comes. A finished picture
-        // that is none is a render that failed, on a full disk say.
+        // that is none is a shot that failed, on a full disk say.
         if (shot.whole) {
-            give_up(tr("The picture Blender made cannot be read"));
+            fail_shot(index, tr("The picture Blender made cannot be read"));
         }
         return;
     }
@@ -373,6 +382,19 @@ void RenderRun::tell_picture(std::size_t index) {
     } else {
         Q_EMIT this->preview(index, picture);
     }
+}
+
+void RenderRun::fail_shot(std::size_t index, const QString& reason) {
+    ShotState& shot = shots_.at(index);
+    if (shot.done || shot.failed) {
+        return;
+    }
+    shot.failed = true;
+    shot.owed = false;
+    if (shot_error_.isEmpty()) {
+        shot_error_ = reason;
+    }
+    Q_EMIT this->shot_failed(index, reason);
 }
 
 void RenderRun::tell_owed() {
@@ -388,6 +410,11 @@ void RenderRun::tell_owed() {
             }
         }
     }
+    for (std::size_t index = 0; index < shots_.size() && !tells_nothing(); ++index) {
+        if (shots_.at(index).owed && shots_.at(index).whole) {
+            fail_shot(index, tr("The picture Blender made cannot be read"));
+        }
+    }
 }
 
 std::optional<QString> RenderRun::failure_of(const Exit& gone) const {
@@ -401,6 +428,9 @@ std::optional<QString> RenderRun::failure_of(const Exit& gone) const {
     if (gone.code != 0) {
         return error_.isEmpty() ? tr("Blender ended with exit code %1").arg(gone.code)
                                 : tr("Blender could not render: %1").arg(error_);
+    }
+    if (!shot_error_.isEmpty()) {
+        return shot_error_;
     }
     if (std::ranges::any_of(shots_, &ShotState::owed)) {
         return tr("The picture Blender made cannot be read");

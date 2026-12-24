@@ -138,10 +138,12 @@ with the picture so far as the batches come in, spending on that about a tenth
 of the time. On Windows a file that another program holds open cannot be
 replaced: a picture so far is then skipped, and a finished one waits as
 `finished<n>.png` until every shot is made, and is read there meanwhile. If the
-file is still held half a minute later, the script ends with an error and leaves
-it there. The lines the script prints for progress are described at its top.
-With `-- --blend` it saves `scene.blend` instead, showing the first shot, and
-renders nothing.
+file is still held half a minute later, the script says that the shot has
+failed, and leaves its picture there. A shot that fails, for that or anything
+else, stops none of the others: the script says which and why, makes the rest,
+and ends with an error. The lines it prints are described at its top. With
+`-- --blend` it saves `scene.blend` instead, showing the first shot, and renders
+nothing.
 
 ## Dispersion
 

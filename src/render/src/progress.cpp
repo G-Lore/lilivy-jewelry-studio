@@ -80,6 +80,18 @@ std::optional<Progress> parse_progress(std::string_view line) noexcept {
     return Progress{.kind = kind, .shot = *shot, .done = *done, .samples = *samples};
 }
 
+std::optional<ShotFailure> parse_shot_failure(std::string_view line) noexcept {
+    std::string_view rest = without_return(line);
+    if (!take(rest, "lilivy failed ")) {
+        return std::nullopt;
+    }
+    const auto shot = take_number<std::size_t>(rest);
+    if (!shot || !take(rest, " ") || rest.empty()) {
+        return std::nullopt;
+    }
+    return ShotFailure{.shot = *shot, .reason = rest};
+}
+
 std::optional<BlenderVersion> parse_version(std::string_view line) noexcept {
     std::string_view rest = without_return(line);
     if (!take(rest, "Blender ")) {
