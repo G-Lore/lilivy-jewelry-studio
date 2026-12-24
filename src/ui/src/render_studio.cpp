@@ -44,8 +44,8 @@ using namespace Qt::StringLiterals;
 
 constexpr geometry::GeometryErrorKind kCancelled = geometry::GeometryErrorKind::Cancelled;
 
-/// Where the pictures of a scene of one shot are, in its folder.
-constexpr auto kPicture = "shot0.png"_L1;
+/// The place of the one shot of a scene.
+constexpr std::size_t kShot = 0;
 
 /// `path` as a person reads it.
 QString shown(const QString& path) { return QDir::toNativeSeparators(path); }
@@ -279,7 +279,8 @@ std::expected<Landing, geometry::GeometryError> RenderStudio::prepare(
     }
     return Landing{[studio, scene = Scene{.blender = *std::move(found),
                                           .folder = std::move(folder),
-                                          .shots = {shot}}]() mutable {
+                                          .shots = {shot},
+                                          .picture = {}}]() mutable {
         if (studio) {
             studio->begin(std::move(scene));
         }
@@ -351,6 +352,9 @@ void RenderStudio::end_render(const std::optional<QString>& reason) {
         Q_EMIT this->told(stopped_ ? *reason : tr("Not rendered: %1").arg(*reason));
         return;
     }
+    if (scene) {
+        scene->picture = RenderRun::picture_file(scene->folder->path(), kShot, whole_);
+    }
     kept_ = std::move(scene);
     picture_ = std::exchange(latest_, {});
     enter(Phase::Idle);
@@ -399,7 +403,7 @@ bool RenderStudio::save_as(const QString& path) {
                               .arg(QFileInfo(path).fileName()));
         return false;
     }
-    if (const auto failure = copy_over(kept_->folder->filePath(kPicture), path)) {
+    if (const auto failure = copy_over(kept_->picture, path)) {
         Q_EMIT this->told(*failure);
         return false;
     }

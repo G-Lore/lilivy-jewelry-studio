@@ -57,8 +57,12 @@ std::optional<Progress> parse_progress(std::string_view line) noexcept {
     if (!take(rest, "lilivy ")) {
         return std::nullopt;
     }
-    const bool picture = take(rest, "picture ");
-    if (!picture && !take(rest, "progress ")) {
+    ProgressKind kind = ProgressKind::Samples;
+    if (take(rest, "picture ")) {
+        kind = ProgressKind::Picture;
+    } else if (take(rest, "waiting ")) {
+        kind = ProgressKind::Waiting;
+    } else if (!take(rest, "progress ")) {
         return std::nullopt;
     }
     const auto shot = take_number<std::size_t>(rest);
@@ -73,10 +77,7 @@ std::optional<Progress> parse_progress(std::string_view line) noexcept {
     if (!samples || !rest.empty() || *samples == 0 || *done > *samples) {
         return std::nullopt;
     }
-    return Progress{.kind = picture ? ProgressKind::Picture : ProgressKind::Samples,
-                    .shot = *shot,
-                    .done = *done,
-                    .samples = *samples};
+    return Progress{.kind = kind, .shot = *shot, .done = *done, .samples = *samples};
 }
 
 std::optional<BlenderVersion> parse_version(std::string_view line) noexcept {

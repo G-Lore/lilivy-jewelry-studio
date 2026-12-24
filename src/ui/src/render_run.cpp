@@ -25,19 +25,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <filesystem>
 #include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include "lilivy/render/progress.hpp"
 #include "lilivy/render/scene.hpp"
 #include "lilivy/ui/blender.hpp"
-#include "lilivy/ui/file_path.hpp"
 #include "process_group.hpp"
 
 namespace lilivy::ui {
@@ -136,6 +133,7 @@ RenderRun::RenderRun() {
         },
         Qt::QueuedConnection);
     connect(&watch_, &QTimer::timeout, this, [this] {
+        read_output();
         ++quiet_ticks_;
         if (quiet_ticks_ >= kStallTicks) {
             give_up(tr("Blender stopped answering, and was ended"));
@@ -203,7 +201,6 @@ std::expected<void, QString> RenderRun::launch(const Blender& blender, const QSt
     fraction_ = 0.0;
     unread_.clear();
     exit_.reset();
-    current_ = 0;
     error_.clear();
     quiet_ticks_ = 0;
     ending_ = Ending::None;
@@ -228,6 +225,14 @@ std::expected<void, QString> RenderRun::launch(const Blender& blender, const QSt
 bool RenderRun::all_made() const {
     return shots_.empty() ? QFileInfo::exists(QDir(folder_).filePath(kBlendFile))
                           : std::ranges::all_of(shots_, &ShotState::done);
+}
+
+QString RenderRun::picture_file(const QString& folder, std::size_t shot, bool finished) {
+    if (const QString aside = picture_path(folder, "finished"_L1, shot);
+        finished && QFileInfo::exists(aside)) {
+        return aside;
+    }
+    return picture_path(folder, "shot"_L1, shot);
 }
 
 void RenderRun::stop() {
@@ -266,6 +271,7 @@ void RenderRun::read_output() {
         return;
     }
     reading_ = true;
+    tell_late();
     for (qsizetype end = unread_.indexOf('\n'); end >= 0; end = unread_.indexOf('\n')) {
         // Taken out before it is read: a slot it reaches may bring more.
         const QByteArray line = unread_.first(end);
@@ -291,9 +297,6 @@ void RenderRun::settle() {
     }
     const Exit gone = *exit_;
     exit_.reset();
-    if (ending_ == Ending::Stopped) {
-        place_left_over();
-    }
     tell_owed();
     conclude(failure_of(gone));
 }
@@ -312,7 +315,6 @@ void RenderRun::take_progress(const render::Progress& progress) {
     if (tells_nothing() || progress.shot >= shots_.size()) {
         return;
     }
-    current_ = std::max(current_, progress.shot);
     if (progress.kind == render::ProgressKind::Samples) {
         const double share =
             static_cast<double>(progress.done) / static_cast<double>(progress.samples);
@@ -328,15 +330,26 @@ void RenderRun::take_progress(const render::Progress& progress) {
     if (shot.done) {
         return;
     }
+    // One that waits is whole, and is read where it is: its place may not be
+    // free until every shot is made, if ever.
+    shot.waiting = progress.kind == render::ProgressKind::Waiting;
     shot.owed = true;
     shot.whole = progress.done == progress.samples;
     tell_picture(progress.shot);
 }
 
+void RenderRun::tell_late() {
+    for (std::size_t index = 0; index < shots_.size() && !tells_nothing(); ++index) {
+        if (shots_.at(index).owed && shots_.at(index).whole) {
+            tell_picture(index);
+        }
+    }
+}
+
 void RenderRun::tell_picture(std::size_t index) {
     // Read whole and closed before it is decoded: on Windows the script
     // cannot put the next picture in the place of a file that is open.
-    QFile file(picture_path(folder_, "shot"_L1, index));
+    QFile file(picture_file(folder_, index, shots_.at(index).waiting));
     if (!file.open(QIODevice::ReadOnly)) {
         return;
     }
@@ -373,25 +386,6 @@ void RenderRun::tell_owed() {
             if (shots_.at(index).owed && !tells_nothing()) {
                 tell_picture(index);
             }
-        }
-    }
-}
-
-void RenderRun::place_left_over() {
-    // The script puts every picture in `finished<n>.png` first, the ones so
-    // far too: only once it has gone on to a later shot is it the finished
-    // one for certain.
-    for (std::size_t index = 0; index < current_; ++index) {
-        ShotState& shot = shots_.at(index);
-        if (shot.whole) {
-            continue;
-        }
-        std::error_code error;
-        std::filesystem::rename(to_path(picture_path(folder_, "finished"_L1, index)),
-                                to_path(picture_path(folder_, "shot"_L1, index)), error);
-        if (!error) {
-            shot.whole = true;
-            shot.owed = true;
         }
     }
 }
