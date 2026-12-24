@@ -15,6 +15,8 @@
 //   old         Blender 4.0.2
 //   stranger    some other program, which prints no version of Blender's
 //   error       fails as a Python error does, once the first shot is done
+//   skip        cannot make the first shot, says why after its first picture,
+//               goes on with the others, and fails at the end as `error` does
 //   broken      fails with an exit code and no word of why
 //   crash       crashes after the first picture
 //   late        crashes once every picture is made
@@ -36,6 +38,10 @@
 //               is on Windows by a program that holds the file: leaves it in
 //               finished0.png, says that it waits, and stays in the second
 //               shot, or at the end if there is none
+//   kept        is kept from it as `left` is, goes on with the other shots, and
+//               says at the end that the first has failed, as the script does if
+//               its place never comes free, and fails; no program can open that
+//               picture before then, where a file can be closed to its owner
 //   noisy       prints much that is not ours, and lines of ours that cannot be
 //
 // When every picture is made it leaves a file `ended`, the last thing it does.
@@ -222,7 +228,10 @@ int render(const QDir& folder, const QByteArray& behaviour, bool save) {
                 QFile half(aside);
                 half.resize(half.size() / 2);
             }
-            if (index == 0 && whole && behaviour == "left") {
+            if (index == 0 && whole && (behaviour == "left" || behaviour == "kept")) {
+                if (behaviour == "kept") {
+                    QFile::setPermissions(aside, {});
+                }
                 print("lilivy waiting " + numbers);
                 continue;
             }
@@ -239,6 +248,10 @@ int render(const QDir& folder, const QByteArray& behaviour, bool save) {
                 return fail("PermissionError: the picture cannot be put in its place");
             }
             print("lilivy picture " + numbers);
+            if (index == 0 && behaviour == "skip") {
+                print("lilivy failed 0 Error: no space left\n");
+                break;
+            }
             if (behaviour == "crash") {
                 crash();
             }
@@ -252,6 +265,17 @@ int render(const QDir& folder, const QByteArray& behaviour, bool save) {
         if (behaviour == "broken") {
             return 7;
         }
+    }
+    if (behaviour == "skip") {
+        return fail("RuntimeError: Error: no space left");
+    }
+    if (behaviour == "kept") {
+        print("lilivy failed 0 shot0.png is held open by another program\n");
+        // Long enough for that to be read first.
+        std::this_thread::sleep_for(std::chrono::milliseconds{200});
+        QFile::setPermissions(folder.filePath(u"finished0.png"_s),
+                              QFile::ReadOwner | QFile::WriteOwner);
+        return fail("RuntimeError: shot0.png is held open by another program");
     }
     if (behaviour == "late") {
         crash();
