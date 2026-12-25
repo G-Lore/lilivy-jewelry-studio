@@ -5,9 +5,12 @@
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 
 #include <QAction>
+#include <QActionGroup>
+#include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QColor>
+#include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -76,6 +79,7 @@
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/status_toggles.hpp"
 #include "lilivy/ui/studio_settings.hpp"
+#include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -345,6 +349,23 @@ MainWindow::MainWindow(DocumentController& document)
         QSettings{}.setValue(kGridVisibleKey, shown);
     });
     grid_->add_title_action(*show_grid);
+    // The theme, applied at once and kept in the settings.
+    QMenu* themes = view->addMenu(tr("&Theme"));
+    themes->setObjectName(u"theme"_s);
+    auto& one_theme = make_child<QActionGroup>(*this, nullptr);
+    for (const Theme theme : kThemes) {
+        QAction* choose = themes->addAction(theme_title(theme));
+        choose->setObjectName(u"theme_"_s + theme_key(theme));
+        choose->setCheckable(true);
+        choose->setChecked(theme == current_theme());
+        one_theme.addAction(choose);
+        connect(choose, &QAction::triggered, this, [theme] {
+            if (auto* app = qobject_cast<QApplication*>(QCoreApplication::instance())) {
+                set_theme(*app, theme);
+            }
+            QSettings{}.setValue(kThemeSetting, theme_key(theme));
+        });
+    }
 
     // Another document's ids and revisions start again at 0: the views let
     // go of all they hold, so that `changed` reads the new one whole.

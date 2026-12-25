@@ -90,7 +90,10 @@ struct StudioSettings;
 /// five `view …` commands, which set the view area's layout, then Show Grid
 /// (`show_grid`), which every view's title menu shares: whether the views
 /// draw the construction grid, kept in `QSettings` (`grid/visible`, on at
-/// first). The Command dock holds the object snaps' row (`OsnapBar`: the
+/// first). Its Theme menu (`theme`) holds an action per theme, `theme_<key>`,
+/// one checked at a time, that changes the application to it (`set_theme`)
+/// and keeps the choice (`ui/theme`).
+/// The Command dock holds the object snaps' row (`OsnapBar`: the
 /// kinds a clicked point may snap to) over the command line. An edit the
 /// document refuses is reported in the status bar, which also holds the
 /// modeling aids' switches, the cursor's coordinates and the current layer
