@@ -46,6 +46,10 @@ owning raw pointer), PNGs drawn per size (one master per icon serves every
 size and every theme), and a third-party set (a licence to track, and a
 style that is not ours).
 
+*Amended 2026-12-25 by [ADR029](adr029-five-themes-switched-live.md):* the
+icons are now rendered and tinted by a `QIconEngine` of our own as they are
+painted, so that they follow a change of theme.
+
 ## Consequences
 
 - One more vcpkg port, built once per triplet and cached; on Windows,

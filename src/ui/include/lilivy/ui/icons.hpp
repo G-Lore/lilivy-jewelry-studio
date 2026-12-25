@@ -11,7 +11,7 @@
 
 namespace lilivy::ui {
 
-/// The pixel sizes an icon is rendered at, smallest first: 16 for the docks'
+/// The pixel sizes the shell shows icons at, smallest first: 16 for the docks'
 /// title-bar buttons (Fusion's small icon size, which KDDockWidgets sizes
 /// them by, taking an icon's first size as theirs), 20 for panels, 32 for
 /// the ribbon.
@@ -26,18 +26,18 @@ inline constexpr std::array kIconSizes{kTitleBarIconSize, kPanelIconSize, kRibbo
 ///
 /// Each file is drawn on a 24-unit grid with one `stroke-width`, on its
 /// root group, and two colours: ink (`#262D1C`) and accent (`#7D914D`).
-/// `icon` replaces them per state: normal and selected (a selected row of
-/// a table), ink `text.primary` and accent `accent`; checked (`QIcon::On`),
-/// accent `accent.strong`; disabled, both `text.disabled`. It sets the
-/// stroke so that it is drawn 1.5 px wide at 16 and 20 px and 2 px at 32, and
-/// renders each size at the device pixel ratio of every screen there is at
-/// the first request, into the pixmaps of one `QIcon`.
+/// An icon is tinted when it is painted, in the theme of that moment
+/// (ADR029), so one already on a button follows `set_theme` at its next
+/// repaint. The two colours are replaced per state: normal, hovered and
+/// selected (a selected row of a table), ink `text.primary` and accent
+/// `accent`; checked (`QIcon::On`), accent `accent.strong`; disabled, both
+/// `text.disabled`. The stroke is drawn 1.5 px wide below 32 px and 2 px at
+/// 32, at the pixel ratio of the screen painted on.
 ///
-/// An icon is rendered at its first request and kept: one set serves a
-/// window. A screen of another pixel ratio attached later gets the kept
-/// pixmaps scaled. Owned by whoever shows the icons: the main window holds
-/// one, and the theme's dock factory another, which KDDockWidgets keeps
-/// until the process exits.
+/// Each rendering, by theme, size, ratio and state, is made at its first use
+/// and kept with the icon. One set serves a window, which owns it; the
+/// theme's dock factory holds another, which KDDockWidgets keeps until the
+/// process exits. For the GUI thread only.
 class IconSet {
 public:
     /// The icon drawn in `:/lilivy/icons/<name>.svg`; a null icon, with a
@@ -45,7 +45,7 @@ public:
     [[nodiscard]] QIcon icon(std::string_view name) const;
 
 private:
-    mutable std::map<std::string, QIcon, std::less<>> rendered_;
+    mutable std::map<std::string, QIcon, std::less<>> icons_;
 };
 
 }  // namespace lilivy::ui

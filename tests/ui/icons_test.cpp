@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/icons.hpp"
 
+#include <QApplication>
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QIcon>
@@ -14,6 +16,10 @@
 #include <QStringList>
 #include <QTest>
 
+#include <array>
+#include <cstddef>
+
+#include "lilivy/ui/theme.hpp"
 #include "suites.hpp"
 
 namespace lilivy::ui::test {
@@ -105,6 +111,41 @@ private Q_SLOTS:
                 QVERIFY2(selected.toImage() == normal.toImage(), qPrintable(name));
             }
         }
+    }
+
+    // An icon handed out before a change of theme is drawn in the new one
+    // after it, in each of its looks, and in the old one's pixels again
+    // once that is back: buttons keep the icon they were given.
+    void icons_follow_the_theme() {
+        auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
+        QVERIFY(app != nullptr);
+        const IconSet icons;
+        const QIcon icon = icons.icon("layer-current");
+        const auto looks = [&icon] {
+            const QSize size(kPanelIconSize, kPanelIconSize);
+            return std::array{icon.pixmap(size, 1.0, QIcon::Normal).toImage(),
+                              icon.pixmap(size, 1.0, QIcon::Normal, QIcon::On).toImage(),
+                              icon.pixmap(size, 1.0, QIcon::Disabled).toImage()};
+        };
+        const auto green = looks();
+        set_theme(*app, Theme::Light);
+        const auto light = looks();
+        set_theme(*app, Theme::Green);
+        const auto again = looks();
+        for (std::size_t look = 0; look < green.size(); ++look) {
+            QVERIFY2(green.at(look) != light.at(look), qPrintable(QString::number(look)));
+            QVERIFY2(green.at(look) == again.at(look), qPrintable(QString::number(look)));
+        }
+        QVERIFY(green.at(0) != green.at(1));  // Checked has an accent of its own.
+    }
+
+    // An icon is rendered for the pixel ratio asked for, not scaled to it.
+    void icons_render_at_the_pixel_ratio() {
+        const IconSet icons;
+        const QPixmap sharp = icons.icon("add").pixmap(QSize(kPanelIconSize, kPanelIconSize), 2.0);
+        QCOMPARE(sharp.size(), QSize(2 * kPanelIconSize, 2 * kPanelIconSize));
+        QCOMPARE(sharp.devicePixelRatio(), 2.0);
+        QVERIFY(has_ink(sharp));
     }
 
     // A name with no file gives a null icon, and a warning.
