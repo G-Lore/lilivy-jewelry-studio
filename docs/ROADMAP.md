@@ -51,16 +51,27 @@ a design comes last, once what it would drive is fit to release.
 ## Current position
 
 As of [PROGRESS's snapshot](PROGRESS.md), the only dated status: M0, M1,
-M2, M3 and M4 have landed. M4, interchange, brought openNURBS in through
-a vcpkg port of our own (ADR026) and, on it, a reader and a writer of
-Rhino `.3dm` files. Imported meshes, STL's and Rhino's, are now welded,
-checked and united where they overlap with Manifold, and built into solids
-without sewing where they close (ADR027). Every import, and the `.3dm`
-export, runs on the worker thread with Cancel, and Export for Printing can
+M2, M3, M4 and M5 have landed. M5, the render studio, makes pictures of a
+design with Blender's Cycles, which the user installs and Lilivy runs as a
+separate program (ADR028). Every gem material has its dispersion and its
+colour by depth, every alloy its colour, each with its source or marked as
+the project's choice ([rendering.md](rendering.md)). The `render` command
+and the Render dock show the picture as it forms while the design can go on
+being edited, and save it as PNG, or its scene as `.blend`. `batch` and
+`turntable` write many pictures to a folder with nobody there: views by
+metals, or all the way round the design. The owner looked at the pictures
+of a whole ring and accepted them. Next is M6, a first release.
+
+M4, interchange, brought openNURBS in through a vcpkg port of our own
+(ADR026) and, on it, a reader and a writer of Rhino `.3dm` files. Imported
+meshes, STL's and Rhino's, are now welded, checked and united where they
+overlap with Manifold, and built into solids without sewing where they
+close (ADR027). Every import, and the `.3dm` export, runs on the worker
+thread with Cancel, and Export for Printing can
 unite overlapping parts instead of refusing them, when asked. So a design
 can start from a Rhino file and go back to one. The tests check both
 directions through openNURBS; a check by hand, with real files and in
-Rhino itself, is still to be done (#167). Next is M5, the render studio.
+Rhino itself, is still to be done (#167).
 
 M3 ran as two tracks of pull requests. The first,
 gems and rings, built a native `.lilivy` file and the File menu to keep a
@@ -95,6 +106,10 @@ grid with a status bar of modeling aids.
   before the MCP server (M7) and pieces made from a description (M8), since
   an assistant would run the same commands a person does, and meet the same
   bugs.
+- **2026-12-22** — Rendered with Blender 5.3 or newer, run as a separate
+  program that the user installs, and not with LuxCoreRender linked in:
+  Cycles keeps one wavelength along a whole path, which a gem's fire needs,
+  and LuxCoreRender does not (ADR028, which amends ADR007).
 - **2026-12-20** — Repaired an imported mesh with Manifold, serial and
   inside `geometry`, where repair means weld, check and unite and nothing
   more (no hole filling, no decimation), and built its solids directly
