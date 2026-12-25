@@ -6,19 +6,23 @@
 #include <kddockwidgets/core/ViewFactory.h>
 
 #include <QApplication>
+#include <QColor>
 #include <QCoreApplication>
 #include <QIcon>
 #include <QImage>
 #include <QObject>
 #include <QPalette>
 #include <QPixmap>
+#include <QSettings>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QStyle>
 #include <QTest>
+#include <QtLogging>
 
 #include <utility>
+#include <vector>
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/ui/icons.hpp"
@@ -33,6 +37,15 @@ using namespace Qt::StringLiterals;
 constexpr double kTextContrast = 4.5;
 constexpr double kOutlineContrast = 3.0;
 
+QApplication& application() {
+    auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
+    if (app == nullptr) {
+        qFatal("The tests run in a QApplication");
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    return *app;
+}
+
 double contrast(Token foreground, Token background) {
     return core::contrast_ratio(colour(foreground), colour(background));
 }
@@ -41,18 +54,22 @@ class ThemeTest final : public QObject {
     Q_OBJECT
 
 private Q_SLOTS:
+    // The other tests expect the green theme, and no setting.
+    void cleanup() {
+        QSettings{}.clear();
+        set_theme(application(), Theme::Green);
+    }
+
     // tests/ui/main.cpp themes the application as src/app/main.cpp does.
     void application_is_fusion_with_the_token_palette() {
         // With a style sheet set, the application's style is Qt's style
         // sheet style, which wraps the real one and has no name: the real
         // one shows while the sheet is away.
-        auto* application = qobject_cast<QApplication*>(QCoreApplication::instance());
-        QVERIFY(application != nullptr);
-        const QString sheet = application->styleSheet();
+        const QString sheet = application().styleSheet();
         QVERIFY(!sheet.isEmpty());
-        application->setStyleSheet({});
+        application().setStyleSheet({});
         const QString style = QApplication::style()->name().toLower();
-        application->setStyleSheet(sheet);
+        application().setStyleSheet(sheet);
         QCOMPARE(style, u"fusion"_s);
         const QPalette palette = QApplication::palette();
         QCOMPARE(palette.color(QPalette::Window), qcolour(Token::BgPanel));
@@ -61,29 +78,91 @@ private Q_SLOTS:
         QCOMPARE(palette.color(QPalette::Disabled, QPalette::Text), qcolour(Token::TextDisabled));
     }
 
-    // Every text token reads at 4.5:1 or more on each surface it is set on,
-    // and a control's outline at 3:1 against what it sits on. Disabled text
-    // is exempt in WCAG, and is not checked.
+    // Every theme's key names it, and any other text is the green theme's:
+    // the first start, or a settings file from a later Lilivy.
+    void theme_keys_round_trip() {
+        for (const Theme theme : kThemes) {
+            QCOMPARE(theme_from_key(theme_key(theme)), theme);
+            QVERIFY(!theme_title(theme).isEmpty());
+        }
+        QCOMPARE(theme_from_key(u"solarized"), Theme::Green);
+        QCOMPARE(theme_from_key({}), Theme::Green);
+    }
+
+    // The application starts in the theme the settings keep, and in green
+    // when they keep none, or one it does not know.
+    void application_starts_in_the_kept_theme() {
+        QSettings{}.setValue(kThemeSetting, u"blue"_s);
+        apply_theme(application());
+        QCOMPARE(current_theme(), Theme::Blue);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(0x00, 0x1C, 0x40));
+        QSettings{}.setValue(kThemeSetting, u"solarized"_s);
+        apply_theme(application());
+        QCOMPARE(current_theme(), Theme::Green);
+        QSettings{}.remove(kThemeSetting);
+        set_theme(application(), Theme::Gray);
+        apply_theme(application());
+        QCOMPARE(current_theme(), Theme::Green);
+    }
+
+    // A theme changes the palette, the style sheet and the colour scheme
+    // together, and is not kept by it.
+    void set_theme_changes_the_application() {
+        for (const Theme theme : kThemes) {
+            set_theme(application(), theme);
+            QCOMPARE(current_theme(), theme);
+            QCOMPARE(QApplication::palette().color(QPalette::Window), qcolour(Token::BgPanel));
+            QVERIFY(application().styleSheet().contains(qcolour(Token::AccentStrong).name()));
+        }
+        QVERIFY(!QSettings{}.contains(kThemeSetting));
+    }
+
+    // In every theme, every text token reads at 4.5:1 or more on each
+    // surface it is set on, a control's outline at 3:1 against what it sits
+    // on, and what the views mark at 3:1 against their background. Disabled
+    // text is exempt in WCAG, and is not checked.
     void text_tokens_meet_wcag() {
+        struct Pair {
+            Token foreground;
+            Token background;
+            double least;
+        };
+        std::vector<Pair> pairs;
         for (const Token text : {Token::TextPrimary, Token::TextSecondary, Token::TextTertiary}) {
             for (const Token surface : {Token::BgPanel, Token::BgRaised, Token::BgInput}) {
-                QVERIFY2(
-                    contrast(text, surface) >= kTextContrast,
-                    qPrintable(u"text token %1 on surface %2: %3"_s.arg(std::to_underlying(text))
-                                   .arg(std::to_underlying(surface))
-                                   .arg(contrast(text, surface))));
+                pairs.push_back({text, surface, kTextContrast});
             }
         }
         for (const Token surface : {Token::BgSelected, Token::BgHover, Token::BgPressed}) {
-            QVERIFY(contrast(Token::TextPrimary, surface) >= kTextContrast);
+            pairs.push_back({Token::TextPrimary, surface, kTextContrast});
         }
         for (const Token text : {Token::Accent, Token::Danger, Token::Warning}) {
-            QVERIFY(contrast(text, Token::BgPanel) >= kTextContrast);
-            QVERIFY(contrast(text, Token::BgInput) >= kTextContrast);
+            pairs.push_back({text, Token::BgPanel, kTextContrast});
+            pairs.push_back({text, Token::BgInput, kTextContrast});
         }
-        QVERIFY(contrast(Token::TextSecondary, Token::ViewBackground) >= kTextContrast);
-        QVERIFY(contrast(Token::BorderControl, Token::BgPanel) >= kOutlineContrast);
-        QVERIFY(contrast(Token::BorderControl, Token::BgInput) >= kOutlineContrast);
+        // A hovered tab or chip, a view's title, also of one that cannot draw,
+        // and the snap marker's label.
+        pairs.push_back({Token::TextSecondary, Token::BgHover, kTextContrast});
+        pairs.push_back({Token::TextSecondary, Token::ViewBackground, kTextContrast});
+        pairs.push_back({Token::Danger, Token::ViewBackground, kTextContrast});
+        pairs.push_back({Token::ViewSnap, Token::BgWindow, kTextContrast});
+        pairs.push_back({Token::BorderControl, Token::BgPanel, kOutlineContrast});
+        pairs.push_back({Token::BorderControl, Token::BgInput, kOutlineContrast});
+        for (const Token mark : {Token::ViewHighlight, Token::ViewPicked, Token::ViewSnap,
+                                 Token::ViewHandleX, Token::ViewHandleY, Token::ViewHandleZ}) {
+            pairs.push_back({mark, Token::ViewBackground, kOutlineContrast});
+        }
+        for (const Theme theme : kThemes) {
+            set_theme(application(), theme);
+            for (const Pair& pair : pairs) {
+                const double ratio = contrast(pair.foreground, pair.background);
+                QVERIFY2(ratio >= pair.least,
+                         qPrintable(u"%1: token %2 on token %3: %4"_s.arg(theme_key(theme))
+                                        .arg(std::to_underlying(pair.foreground))
+                                        .arg(std::to_underlying(pair.background))
+                                        .arg(ratio)));
+            }
+        }
     }
 
     // The docks' title bars show our close and float icons: KDDockWidgets'

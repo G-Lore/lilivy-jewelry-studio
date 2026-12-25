@@ -68,6 +68,7 @@ Rules marked **[tool]** are enforced automatically in CI and block merges.
 3. No floating-point loop counters. **[tool: cert-flp30-c]**
 4. Floating-point values are compared with an explicit tolerance.
 5. No mutable global state. Constants are `constexpr` in an anonymous namespace.
+   The one exception is the theme in use (ADR029).
 6. Every `switch` over an `enum class` handles all values, without `default`.
 
 ## 5. Concurrency

@@ -22,8 +22,8 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR014](adr014-modeling-tolerances-and-deflection-floor.md) | Modeling tolerances and the display deflection floor: one micrometre, rejected below | Accepted |
 | [ADR015](adr015-ubsan-alignment-suppressed-in-opencascade-headers.md) | UBSan's alignment check is suppressed in OpenCASCADE's headers (amended for #111: and in one `std::min` its mesher reaches) | Accepted |
 | [ADR016](adr016-interchange-representation.md) | Interchange: STEP through XCAF with names, layers and colours; STL imported as a polyhedral B-rep (amended by ADR027: built without sewing when it closes) | Accepted |
-| [ADR017](adr017-own-svg-icons-through-qt-svg.md) | Icons are our own SVG set, rendered and tinted through Qt Svg | Accepted |
-| [ADR018](adr018-themed-shell-from-one-token-table.md) | The shell is themed with Fusion, a palette and a style sheet built from one token table; dark only | Accepted |
+| [ADR017](adr017-own-svg-icons-through-qt-svg.md) | Icons are our own SVG set, rendered and tinted through Qt Svg (amended by ADR029: by an icon engine, as they are painted) | Accepted |
+| [ADR018](adr018-themed-shell-from-one-token-table.md) | The shell is themed with Fusion, a palette and a style sheet built from one token table; dark only (amended by ADR029: five themes) | Accepted |
 | [ADR019](adr019-one-command-table-buttons-run-by-name.md) | One command table drives the ribbon and Quick Commands; a button runs its command by name through the command line | Accepted |
 | [ADR020](adr020-valgrind-memcheck-runs-in-ci.md) | Valgrind memcheck is a required CI gate, and leaves the local gate list | Superseded by [ADR023](adr023-valgrind-memcheck-runs-locally-only.md) |
 | [ADR021](adr021-native-document-format.md) | The native document format: one `.lilivy` file, a JSON manifest read through SAX, shapes in OpenCASCADE's binary B-rep | Accepted |
@@ -34,6 +34,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR026](adr026-opennurbs-through-an-overlay-port.md) | openNURBS comes through an overlay vcpkg port, static, and stays in `geometry`; a `.3dm` file is untrusted input | Accepted |
 | [ADR027](adr027-mesh-repair-with-manifold.md) | An imported mesh is welded, checked and united with Manifold, and built without sewing; sewn only where it does not close (amended: overlapping parts united for printing, on request) | Accepted |
 | [ADR028](adr028-blender-as-a-separate-program.md) | Renders are made by Blender 5.3 or newer, run as a separate program with one fixed script; nothing of it is linked | Accepted |
+| [ADR029](adr029-five-themes-switched-live.md) | Five themes, one token table each, switched live; the icons and the docks' borders are drawn by us | Accepted |
 
 ## When to write one
 

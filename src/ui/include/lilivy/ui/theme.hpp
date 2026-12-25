@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QPalette>
 #include <QString>
+#include <QStringView>
 
 #include <array>
 #include <cstdint>
@@ -14,10 +15,46 @@ class QApplication;
 
 namespace lilivy::ui {
 
-/// The interface's colours, named by role: one table that the palette, the
-/// style sheet, the viewports and the icons all read (ADR018). The values
-/// are the brand's tones and its "Interface tones" (`docs/brand/README.md`),
-/// which that file keeps as the single source.
+/// The interface's colour themes (ADR029), chosen in View > Theme. Green is
+/// the brand's, and the first start's.
+enum class Theme : std::uint8_t {
+    Green,
+    Dark,
+    Light,
+    Gray,
+    Blue,
+};
+
+/// Every theme, in declaration order, which is the menu's.
+inline constexpr std::array kThemes{Theme::Green, Theme::Dark, Theme::Light, Theme::Gray,
+                                    Theme::Blue};
+
+/// The setting (`QSettings`) that keeps the theme, by its key.
+inline constexpr QStringView kThemeSetting = u"ui/theme";
+
+/// The word a theme is kept under in the settings, never translated: `green`.
+[[nodiscard]] QString theme_key(Theme theme);
+
+/// The theme's name as the menu shows it, translated.
+[[nodiscard]] QString theme_title(Theme theme);
+
+/// The theme whose key is `key`; Green for any other text, none included.
+[[nodiscard]] Theme theme_from_key(QStringView key);
+
+/// The theme in use. For the GUI thread, as everything that reads a colour.
+[[nodiscard]] Theme current_theme() noexcept;
+
+/// Changes the whole application to `theme`, at once: the palette, the style
+/// sheet and the colour scheme (Light for Light, Dark for the others, which
+/// the platform draws window frames in). Changing the palette repaints every
+/// widget, the viewports included, and all of them read their colours as
+/// they paint. Does not keep the choice (`kThemeSetting`).
+void set_theme(QApplication& app, Theme theme);
+
+/// The interface's colours, named by role: one table per theme that the
+/// palette, the style sheet, the viewports and the icons all read (ADR018,
+/// ADR029). The values, and where they come from, are listed in
+/// `docs/brand/README.md`. The names in brackets are Green's.
 enum class Token : std::uint8_t {
     BgWindow,        ///< Behind docks; separators, splitter handles.
     BgPanel,         ///< Dock contents, menus (Night).
@@ -46,6 +83,9 @@ enum class Token : std::uint8_t {
     ViewGridMajor,   ///< 10 mm grid lines.
     ViewAxisX,       ///< The grid's x axis.
     ViewAxisY,       ///< The grid's y axis.
+    ViewHandleX,     ///< The gumball's handles, by axis: 3:1 on the view.
+    ViewHandleY,
+    ViewHandleZ,
 };
 
 /// Every token, in declaration order: for whatever walks the table.
@@ -56,9 +96,10 @@ inline constexpr std::array kTokens{
     Token::TextDisabled,  Token::Accent,      Token::AccentStrong,   Token::AccentDim,
     Token::Danger,        Token::Warning,     Token::ViewBackground, Token::ViewEdge,
     Token::ViewHighlight, Token::ViewPicked,  Token::ViewSnap,       Token::ViewGridMinor,
-    Token::ViewGridMajor, Token::ViewAxisX,   Token::ViewAxisY};
+    Token::ViewGridMajor, Token::ViewAxisX,   Token::ViewAxisY,      Token::ViewHandleX,
+    Token::ViewHandleY,   Token::ViewHandleZ};
 
-/// The token's colour.
+/// The token's colour in the current theme.
 [[nodiscard]] core::Rgb colour(Token token) noexcept;
 
 /// The token's colour as Qt takes it.
@@ -76,12 +117,13 @@ inline constexpr std::array kTokens{
 /// never by a bare type, so that it styles only what asks for it.
 [[nodiscard]] QString theme_stylesheet();
 
-/// Themes `app`: the Fusion style (the same drawing on every platform), the
-/// dark colour scheme, `theme_palette`, `theme_stylesheet`, the platform's UI
-/// font at a fixed pixel size, and our own icons (`IconSet`) on the close and
-/// float buttons of the docks' title bars. Called once, after KDDockWidgets'
+/// Themes `app` as it starts: the Fusion style (the same drawing on every
+/// platform), the platform's UI font at a fixed pixel size, the theme kept
+/// in the settings (`set_theme`), and our own icons (`IconSet`) on the close
+/// and float buttons of the docks' title bars. Called once, after the
+/// application is named, which says whose settings to read, and KDDockWidgets'
 /// front end is chosen (the library's configuration aborts the process
-/// without one) and before any widget exists. Dark only: there is no light theme (ADR018).
+/// without one), and before any widget exists.
 void apply_theme(QApplication& app);
 
 }  // namespace lilivy::ui
