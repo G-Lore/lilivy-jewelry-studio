@@ -4,6 +4,9 @@
 #include <kddockwidgets/Config.h>
 #include <kddockwidgets/KDDockWidgets.h>
 #include <kddockwidgets/core/ViewFactory.h>
+#include <kddockwidgets/qtwidgets/views/DockWidget.h>
+#include <kddockwidgets/qtwidgets/views/Group.h>
+#include <kddockwidgets/qtwidgets/views/MainWindow.h>
 
 #include <QApplication>
 #include <QColor>
@@ -19,13 +22,16 @@
 #include <QStringList>
 #include <QStyle>
 #include <QTest>
+#include <QWidget>
 #include <QtLogging>
 
+#include <cmath>
 #include <utility>
 #include <vector>
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/ui/icons.hpp"
+#include "lilivy/ui/make_child.hpp"
 #include "suites.hpp"
 
 namespace lilivy::ui::test {
@@ -161,6 +167,74 @@ private Q_SLOTS:
                                         .arg(std::to_underlying(pair.foreground))
                                         .arg(std::to_underlying(pair.background))
                                         .arg(ratio)));
+            }
+        }
+    }
+
+    // A dock's body is the panel's colour and the line around it the subtle
+    // border's (#63), in a window that was there before the theme changed:
+    // KDDockWidgets draws neither, its views being ours.
+    void docks_take_the_theme() {
+        using KDDockWidgets::QtWidgets::DockWidget;
+        KDDockWidgets::QtWidgets::MainWindow window(
+            u"themed_window"_s, KDDockWidgets::MainWindowOption_HasCentralWidget);
+        // After the window, so deleted before the layout that holds it, as
+        // MainWindow does with its docks.
+        DockWidget dock(u"themed"_s);
+        dock.setWidget(&make_child<QWidget>(dock));
+        window.addDockWidget(&dock, KDDockWidgets::Location_OnLeft);
+        window.resize(400, 300);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QWidget* group = dock.parentWidget();
+        while (group != nullptr &&
+               qobject_cast<KDDockWidgets::QtWidgets::Group*>(group) == nullptr) {
+            group = group->parentWidget();
+        }
+        QVERIFY(group != nullptr);
+        for (const Theme theme : {Theme::Green, Theme::Light, Theme::Blue}) {
+            set_theme(application(), theme);
+            const QColor border = qcolour(Token::BorderSubtle);
+            const QColor body = qcolour(Token::BgPanel);
+            // 1.5 is Windows' 150 %, where a line may miss a device pixel.
+            for (const double ratio : {1.0, 1.5}) {
+                QImage drawn((group->size().toSizeF() * ratio).toSize(), QImage::Format_RGB32);
+                drawn.setDevicePixelRatio(ratio);
+                group->render(&drawn);
+                const int middle = drawn.height() / 2;
+                QCOMPARE(drawn.pixelColor(0, middle), border);
+                QCOMPARE(drawn.pixelColor(drawn.width() - 1, middle), border);
+                QCOMPARE(drawn.pixelColor(drawn.width() / 2, drawn.height() - 1), border);
+                // From the line inwards: the frame of the pane, then the contents.
+                for (int x = static_cast<int>(std::ceil(ratio)); x < drawn.width() / 2; ++x) {
+                    QCOMPARE(drawn.pixelColor(x, middle), body);
+                }
+            }
+        }
+    }
+
+    // A dock floating in a window of its own has the same line around that
+    // window, and only that one: the pane inside draws none.
+    void floating_docks_take_the_theme() {
+        using KDDockWidgets::QtWidgets::DockWidget;
+        DockWidget dock(u"floating"_s);
+        dock.setWidget(&make_child<QWidget>(dock));
+        dock.resize(300, 200);
+        dock.open();
+        QWidget* const window = dock.QWidget::window();
+        QVERIFY(window != &dock);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        for (const Theme theme : {Theme::Green, Theme::Light, Theme::Blue}) {
+            set_theme(application(), theme);
+            const QColor border = qcolour(Token::BorderSubtle);
+            QImage drawn(window->size(), QImage::Format_RGB32);
+            window->render(&drawn);
+            const int middle = drawn.height() / 2;
+            QCOMPARE(drawn.pixelColor(0, middle), border);
+            QCOMPARE(drawn.pixelColor(drawn.width() - 1, middle), border);
+            QCOMPARE(drawn.pixelColor(drawn.width() / 2, drawn.height() - 1), border);
+            for (int x = 1; x < drawn.width() / 2; ++x) {
+                QCOMPARE(drawn.pixelColor(x, middle), qcolour(Token::BgPanel));
             }
         }
     }

@@ -3,6 +3,9 @@
 
 #include <kddockwidgets/Config.h>
 #include <kddockwidgets/KDDockWidgets.h>
+#include <kddockwidgets/core/MainWindow.h>
+#include <kddockwidgets/core/View.h>
+#include <kddockwidgets/qtcommon/View.h>
 #include <kddockwidgets/qtwidgets/ViewFactory.h>
 
 #include <QApplication>
@@ -12,6 +15,7 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QMainWindow>
 #include <QSettings>
 #include <QString>
 #include <QStringView>
@@ -25,12 +29,14 @@
 #include <string_view>
 #include <utility>
 
+#include "dock_views.hpp"
 #include "lilivy/ui/icons.hpp"
 #include "theme_colours.hpp"
 
 namespace lilivy::ui {
 namespace {
 
+using KDDockWidgets::QtCommon::View_qt;
 using namespace Qt::StringLiterals;
 
 /// The body text's size, in pixels: fixed, since the platforms' default
@@ -177,7 +183,8 @@ QToolButton[icon_button="true"]:focus { border-color: @accent.strong@; }
 #command_input:focus { border-color: @accent.strong@; }
 )";
 
-/// KDDockWidgets' factory of views, with our own icons on the title bars'
+/// KDDockWidgets' factory of views: its docks drawn in the theme's colours
+/// (`dock_views.hpp`), with our own icons on the title bars'
 /// close and float buttons (the restore button shows the float icon, as in
 /// the library). The other buttons keep the library's icons.
 class ThemedViewFactory final : public KDDockWidgets::QtWidgets::ViewFactory {
@@ -199,6 +206,27 @@ public:
                 return KDDockWidgets::QtWidgets::ViewFactory::iconForButtonType(type, dpr);
         }
         std::unreachable();
+    }
+
+    // KDDockWidgets takes each view over and deletes it with its controller.
+    [[nodiscard]] KDDockWidgets::Core::View* createGroup(
+        KDDockWidgets::Core::Group* controller, KDDockWidgets::Core::View* parent) const override {
+        return std::make_unique<detail::ThemedGroup>(controller, View_qt::asQWidget(parent))
+            .release();
+    }
+
+    [[nodiscard]] KDDockWidgets::Core::View* createStack(
+        KDDockWidgets::Core::Stack* controller, KDDockWidgets::Core::View* parent) const override {
+        return std::make_unique<detail::ThemedStack>(controller, View_qt::asQWidget(parent))
+            .release();
+    }
+
+    [[nodiscard]] KDDockWidgets::Core::View* createFloatingWindow(
+        KDDockWidgets::Core::FloatingWindow* controller, KDDockWidgets::Core::MainWindow* parent,
+        Qt::WindowFlags flags) const override {
+        auto* const window = qobject_cast<QMainWindow*>(
+            View_qt::asQWidget(parent != nullptr ? parent->view() : nullptr));
+        return std::make_unique<detail::ThemedFloatingWindow>(controller, window, flags).release();
     }
 
 private:

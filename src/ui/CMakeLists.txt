@@ -51,6 +51,8 @@ add_library(lilivy_ui STATIC
     src/command_prompts.cpp
     src/command_render.cpp
     src/command_rings.cpp
+    src/dock_views.cpp
+    src/dock_views.hpp
     src/document_controller.cpp
     src/gem_titles.cpp
     src/geometry_jobs.cpp
