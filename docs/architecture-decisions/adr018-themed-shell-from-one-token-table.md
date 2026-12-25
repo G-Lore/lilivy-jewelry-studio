@@ -1,6 +1,6 @@
 # ADR018: The shell is themed with Fusion, a palette and a style sheet built from one token table; dark only
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR029](adr029-five-themes-switched-live.md): five themes, not one
 - Date: 2026-12-08
 
 ## Context
@@ -51,6 +51,10 @@ source of the palette, and a test checks every text token against WCAG 2's
 We will ship one theme, dark. Rejected: a light theme now (it halves visual
 QA, and a viewport-first CAD is used dark), a `.qss` file, a `QProxyStyle`,
 and per-widget colours, for the reasons above.
+
+*Amended 2026-12-25 by [ADR029](adr029-five-themes-switched-live.md):* there
+are now five themes, one table of values each, switched while the
+application runs. The rest of this record stands.
 
 ## Consequences
 

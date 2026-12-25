@@ -81,6 +81,7 @@ add_library(lilivy_ui STATIC
     src/studio_settings.cpp
     src/view_area.cpp
     src/theme.cpp
+    src/theme_colours.hpp
     src/viewport.cpp
     src/viewport_grid.cpp)
 add_library(lilivy::ui ALIAS lilivy_ui)

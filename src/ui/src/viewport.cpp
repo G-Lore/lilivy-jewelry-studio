@@ -66,11 +66,6 @@ std::array<float, 3> gl_colour(Token token) noexcept {
             static_cast<float>(rgb.blue) / kChannelMax};
 }
 
-/// The gumball's handles, by axis, and the one under the cursor or dragged.
-constexpr std::array<float, 3> kXColour{0.90F, 0.22F, 0.22F};
-constexpr std::array<float, 3> kYColour{0.30F, 0.80F, 0.30F};
-constexpr std::array<float, 3> kZColour{0.30F, 0.50F, 1.00F};
-
 /// The uniform locations the shaders fix (`layout(location = ...)`).
 constexpr GLint kModelViewLocation = 0;
 constexpr GLint kProjectionLocation = 1;
@@ -814,15 +809,15 @@ void Viewport::paint_gumball(QOpenGLFunctions_4_5_Core& gl, const core::Mat4& vi
     GLint first = 0;
     for (const core::GumballLine& line : lines) {
         const auto count = static_cast<GLsizei>(line.line.points.size());
-        std::array<float, 3> handle_colour = kZColour;
+        Token handle_colour = Token::ViewHandleZ;
         if (hovered_handle_ == line.handle) {
-            handle_colour = gl_colour(Token::ViewHighlight);
+            handle_colour = Token::ViewHighlight;
         } else if (line.handle.axis == core::GumballAxis::X) {
-            handle_colour = kXColour;
+            handle_colour = Token::ViewHandleX;
         } else if (line.handle.axis == core::GumballAxis::Y) {
-            handle_colour = kYColour;
+            handle_colour = Token::ViewHandleY;
         }
-        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, handle_colour.data());
+        gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, gl_colour(handle_colour).data());
         gl.glDrawArrays(GL_LINE_STRIP, first, count);
         first += count;
     }

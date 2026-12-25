@@ -7,23 +7,26 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QCoreApplication>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QSettings>
+#include <QString>
 #include <QStringView>
 #include <QStyleHints>
+#include <QtGlobal>
 #include <QtLogging>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <memory>
-#include <ranges>
 #include <string_view>
 #include <utility>
 
 #include "lilivy/ui/icons.hpp"
+#include "theme_colours.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -92,6 +95,12 @@ QString token_name(Token token) {
             return u"view.axis.x"_s;
         case Token::ViewAxisY:
             return u"view.axis.y"_s;
+        case Token::ViewHandleX:
+            return u"view.handle.x"_s;
+        case Token::ViewHandleY:
+            return u"view.handle.y"_s;
+        case Token::ViewHandleZ:
+            return u"view.handle.z"_s;
     }
     std::unreachable();
 }
@@ -196,53 +205,64 @@ private:
     IconSet icons_;
 };
 
-/// Each token's colour, in the order `Token` declares them (checked below).
-struct TokenColour {
-    Token token;
-    core::Rgb rgb;
-};
-
-constexpr std::array kTokenColours{
-    TokenColour{.token = Token::BgWindow, .rgb = {.red = 0x14, .green = 0x18, .blue = 0x0F}},
-    TokenColour{.token = Token::BgPanel, .rgb = {.red = 0x1E, .green = 0x24, .blue = 0x16}},
-    TokenColour{.token = Token::BgRaised, .rgb = {.red = 0x26, .green = 0x2D, .blue = 0x1C}},
-    TokenColour{.token = Token::BgInput, .rgb = {.red = 0x17, .green = 0x1C, .blue = 0x11}},
-    TokenColour{.token = Token::BgHover, .rgb = {.red = 0x32, .green = 0x3B, .blue = 0x25}},
-    TokenColour{.token = Token::BgPressed, .rgb = {.red = 0x3D, .green = 0x48, .blue = 0x2D}},
-    TokenColour{.token = Token::BgSelected, .rgb = {.red = 0x4E, .green = 0x5E, .blue = 0x2E}},
-    TokenColour{.token = Token::BorderSubtle, .rgb = {.red = 0x39, .green = 0x43, .blue = 0x2B}},
-    TokenColour{.token = Token::BorderControl, .rgb = {.red = 0x70, .green = 0x7E, .blue = 0x55}},
-    TokenColour{.token = Token::TextPrimary, .rgb = {.red = 0xF2, .green = 0xEC, .blue = 0xD0}},
-    TokenColour{.token = Token::TextSecondary, .rgb = {.red = 0xBD, .green = 0xB9, .blue = 0x9C}},
-    TokenColour{.token = Token::TextTertiary, .rgb = {.red = 0x9A, .green = 0x9C, .blue = 0x80}},
-    TokenColour{.token = Token::TextDisabled, .rgb = {.red = 0x6B, .green = 0x6F, .blue = 0x58}},
-    TokenColour{.token = Token::Accent, .rgb = {.red = 0x9A, .green = 0xAA, .blue = 0x65}},
-    TokenColour{.token = Token::AccentStrong, .rgb = {.red = 0xA6, .green = 0xB3, .blue = 0x70}},
-    TokenColour{.token = Token::AccentDim, .rgb = {.red = 0x7D, .green = 0x91, .blue = 0x4D}},
-    TokenColour{.token = Token::Danger, .rgb = {.red = 0xE5, .green = 0x78, .blue = 0x6A}},
-    TokenColour{.token = Token::Warning, .rgb = {.red = 0xD4, .green = 0xAF, .blue = 0x37}},
-    TokenColour{.token = Token::ViewBackground, .rgb = {.red = 0x2A, .green = 0x2E, .blue = 0x28}},
-    TokenColour{.token = Token::ViewEdge, .rgb = {.red = 0x0F, .green = 0x0F, .blue = 0x12}},
-    TokenColour{.token = Token::ViewHighlight, .rgb = {.red = 0xFF, .green = 0xD6, .blue = 0x00}},
-    TokenColour{.token = Token::ViewPicked, .rgb = {.red = 0xFF, .green = 0x45, .blue = 0x00}},
-    TokenColour{.token = Token::ViewSnap, .rgb = {.red = 0xFF, .green = 0xD0, .blue = 0x00}},
-    TokenColour{.token = Token::ViewGridMinor, .rgb = {.red = 0x35, .green = 0x3A, .blue = 0x32}},
-    TokenColour{.token = Token::ViewGridMajor, .rgb = {.red = 0x4C, .green = 0x53, .blue = 0x48}},
-    TokenColour{.token = Token::ViewAxisX, .rgb = {.red = 0xA8, .green = 0x44, .blue = 0x3F}},
-    TokenColour{.token = Token::ViewAxisY, .rgb = {.red = 0x4C, .green = 0x8A, .blue = 0x4C}},
-};
-static_assert(kTokenColours.size() == kTokens.size());
-static_assert(std::ranges::all_of(std::views::iota(std::size_t{0}, kTokenColours.size()),
-                                  [](std::size_t index) {
-                                      return kTokenColours.at(index).token == kTokens.at(index);
-                                  }),
-              "kTokenColours lists the tokens in declaration order");
+/// The theme in use. The application has one, as it has one palette.
+Theme& theme_in_use() noexcept {
+    static Theme theme = Theme::Green;
+    return theme;
+}
 
 }  // namespace
 
+QString theme_key(Theme theme) {
+    switch (theme) {
+        case Theme::Green:
+            return u"green"_s;
+        case Theme::Dark:
+            return u"dark"_s;
+        case Theme::Light:
+            return u"light"_s;
+        case Theme::Gray:
+            return u"gray"_s;
+        case Theme::Blue:
+            return u"blue"_s;
+    }
+    std::unreachable();
+}
+
+QString theme_title(Theme theme) {
+    // Each literal is marked where it stands, so that lupdate finds it.
+    const auto title = [](const char* text) {
+        return QCoreApplication::translate("lilivy::ui::Theme", text);
+    };
+    switch (theme) {
+        case Theme::Green:
+            return title(QT_TRANSLATE_NOOP("lilivy::ui::Theme", "Green"));
+        case Theme::Dark:
+            return title(QT_TRANSLATE_NOOP("lilivy::ui::Theme", "Dark"));
+        case Theme::Light:
+            return title(QT_TRANSLATE_NOOP("lilivy::ui::Theme", "Light"));
+        case Theme::Gray:
+            return title(QT_TRANSLATE_NOOP("lilivy::ui::Theme", "Gray"));
+        case Theme::Blue:
+            return title(QT_TRANSLATE_NOOP("lilivy::ui::Theme", "Blue"));
+    }
+    std::unreachable();
+}
+
+Theme theme_from_key(QStringView key) {
+    const auto index = static_cast<std::size_t>(std::ranges::distance(
+        kThemes.begin(),
+        std::ranges::find_if(kThemes, [key](Theme theme) { return theme_key(theme) == key; })));
+    return index < kThemes.size() ? kThemes.at(index) : Theme::Green;
+}
+
+Theme current_theme() noexcept { return theme_in_use(); }
+
 core::Rgb colour(Token token) noexcept {
-    // In range: kTokenColours has a row for every token, in order.
-    return kTokenColours.at(std::to_underlying(token)).rgb;
+    // In range: every theme has a row, and every token one in it, in order.
+    return detail::kThemeRows.at(std::to_underlying(current_theme()))
+        .colours.at(std::to_underlying(token))
+        .rgb;
 }
 
 QColor qcolour(Token token) {
@@ -299,17 +319,23 @@ QString theme_stylesheet() {
     return sheet;
 }
 
+void set_theme(QApplication& app, Theme theme) {
+    theme_in_use() = theme;
+    QGuiApplication::styleHints()->setColorScheme(theme == Theme::Light ? Qt::ColorScheme::Light
+                                                                        : Qt::ColorScheme::Dark);
+    QApplication::setPalette(theme_palette());
+    app.setStyleSheet(theme_stylesheet());
+}
+
 void apply_theme(QApplication& app) {
     // The string overload: Qt makes the style and owns it.
     if (QApplication::setStyle(u"Fusion"_s) == nullptr) {
         qWarning("Theme: Qt has no Fusion style; the platform's style draws the shell");
     }
-    QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
-    QApplication::setPalette(theme_palette());
     QFont font = QApplication::font();
     font.setPixelSize(kBodyPixels);
     QApplication::setFont(font);
-    app.setStyleSheet(theme_stylesheet());
+    set_theme(app, theme_from_key(QSettings{}.value(kThemeSetting).toString()));
     // KDDockWidgets takes the factory over and deletes it, as it documents.
     KDDockWidgets::Config::self().setViewFactory(std::make_unique<ThemedViewFactory>().release());
 }

@@ -2,6 +2,7 @@
 #include "lilivy/ui/viewport.hpp"
 
 #include <QAction>
+#include <QApplication>
 #include <QColor>
 #include <QCoreApplication>
 #include <QEvent>
@@ -10,8 +11,10 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QObject>
+#include <QPaintEvent>
 #include <QPoint>
 #include <QPointF>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QString>
 #include <QSurfaceFormat>
@@ -130,6 +133,28 @@ Samples sample(Viewport& view) {
             .corner = image.pixelColor(1, 1)};
 }
 
+// Counts the times a widget is painted whole, from its making on.
+class WholePaints final : public QObject {
+public:
+    explicit WholePaints(QWidget& widget) { widget.installEventFilter(this); }
+
+    [[nodiscard]] int count() const noexcept { return count_; }
+
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        const auto* const widget = qobject_cast<QWidget*>(watched);
+        if (event->type() == QEvent::Paint && widget != nullptr) {
+            const auto* const paint = dynamic_cast<QPaintEvent*>(event);
+            if (paint != nullptr && paint->rect().contains(widget->rect())) {
+                ++count_;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    int count_ = 0;
+};
+
 class ViewportTest final : public QObject {
     Q_OBJECT
 
@@ -166,6 +191,73 @@ private Q_SLOTS:
         grid.set_scene({});
         const Samples cleared = sample(front);
         QCOMPARE(cleared.centre, cleared.corner);
+    }
+
+    // A change of theme alone repaints the whole of a view already shown, and
+    // its empty corner is then the new theme's view background.
+    void theme_change_repaints_a_view() {
+        auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
+        QVERIFY(app != nullptr);
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& front = grid.viewport(StandardView::Front);
+        static_cast<void>(sample(front));
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        const auto back_to_green = qScopeGuard([app] { set_theme(*app, Theme::Green); });
+        for (const Theme theme : {Theme::Light, Theme::Gray, Theme::Blue, Theme::Dark}) {
+            QCoreApplication::processEvents();  // What was still to be painted.
+            WholePaints paints(front);
+            set_theme(*app, theme);
+            QTRY_VERIFY2(paints.count() > 0, qPrintable(theme_key(theme)));
+            QCOMPARE(sample(front).corner, qcolour(Token::ViewBackground));
+        }
+    }
+
+    // The gumball's handles are drawn in the theme's colour for each axis, by
+    // a view that was there before the theme changed.
+    void gumball_is_drawn_in_the_theme() {
+        auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
+        QVERIFY(app != nullptr);
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& front = grid.viewport(StandardView::Front);
+        static_cast<void>(sample(front));
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        front.set_gumball(core::Point3{});
+        const auto back_to_green = qScopeGuard([app] { set_theme(*app, Theme::Green); });
+        for (const Theme theme : kThemes) {
+            set_theme(*app, theme);
+            const QImage drawn = front.grabFramebuffer();
+            for (const Token handle :
+                 {Token::ViewHandleX, Token::ViewHandleY, Token::ViewHandleZ}) {
+                int pixels = 0;
+                for (int y = 0; y < drawn.height(); ++y) {
+                    for (int x = 0; x < drawn.width(); ++x) {
+                        pixels += drawn.pixelColor(x, y) == qcolour(handle) ? 1 : 0;
+                    }
+                }
+                QVERIFY2(
+                    pixels > 0,
+                    qPrintable(
+                        u"%1: token %2"_s.arg(theme_key(theme)).arg(std::to_underlying(handle))));
+            }
+        }
     }
 
     // The camera a hidden view would be seen through has the fit it has yet
