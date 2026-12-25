@@ -7,8 +7,9 @@ on OpenCASCADE with a Qt interface (ADR007). The bet that orders everything
 below: **the generic CAD plumbing comes before the jewelry tools** — a
 viewport, selection, snaps, a gumball, undo and file I/O are what every
 jewelry tool stands on, and building a halo generator before them would
-mean building it twice. Rendering comes last, because a design that cannot
-yet be modeled has nothing to render.
+mean building it twice. Rendering comes after both, because a design that
+cannot yet be modeled has nothing to render; and an assistant that works in
+a design comes last, once what it would drive is fit to release.
 
 ## Ship order
 
@@ -34,6 +35,18 @@ yet be modeled has nothing to render.
 - **M5 — Render studio.** Metal and gem materials, Blender's Cycles
   (5.3 or newer, run as a separate program: ADR028) with dispersion, batch
   renders. Depends on M3.
+- **M6 — First release.** The open
+  [bugs](https://github.com/G-Lore/lilivy-jewelry-studio/labels/bug), the
+  release build among them (#147); the checks still to be made by hand
+  (#58, #100, #103, #167); packages for Windows and Linux. Depends on M4
+  and M5.
+- **M7 — An assistant's way in.** An MCP server through which an AI
+  assistant reads an open design, runs commands on it and checks the result
+  (#174); its reach and its safety are for an ADR to settle first. Depends
+  on M6.
+- **M8 — A piece from a description.** A written description becomes an
+  ordinary design, made with the same commands a person uses (#175).
+  Depends on M7.
 
 ## Current position
 
@@ -78,6 +91,10 @@ grid with a status bar of modeling aids.
 
 ### Path history
 
+- **2026-12-25** — Put a first release (M6) after the render studio and
+  before the MCP server (M7) and pieces made from a description (M8), since
+  an assistant would run the same commands a person does, and meet the same
+  bugs.
 - **2026-12-20** — Repaired an imported mesh with Manifold, serial and
   inside `geometry`, where repair means weld, check and unite and nothing
   more (no hole filling, no decimation), and built its solids directly
