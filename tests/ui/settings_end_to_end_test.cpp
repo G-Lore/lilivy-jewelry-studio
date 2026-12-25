@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <utility>
 #include <variant>
@@ -160,9 +161,8 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_settings_end_to_end_tests(int argc, char** argv) {
-    SettingsEndToEndTest test;
-    return QTest::qExec(&test, argc, argv);
+std::unique_ptr<QObject> make_settings_end_to_end_tests() {
+    return std::make_unique<SettingsEndToEndTest>();
 }
 
 }  // namespace lilivy::ui::test

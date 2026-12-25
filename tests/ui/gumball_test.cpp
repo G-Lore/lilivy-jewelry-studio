@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -383,10 +384,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_gumball_tests(int argc, char** argv) {
-    GumballTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_gumball_tests() { return std::make_unique<GumballTest>(); }
 
 }  // namespace lilivy::ui::test
 

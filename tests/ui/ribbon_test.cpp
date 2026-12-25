@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -440,10 +441,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_ribbon_tests(int argc, char** argv) {
-    RibbonTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_ribbon_tests() { return std::make_unique<RibbonTest>(); }
 
 }  // namespace lilivy::ui::test
 

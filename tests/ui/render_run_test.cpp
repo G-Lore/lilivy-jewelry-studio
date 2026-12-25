@@ -1084,10 +1084,7 @@ private Q_SLOTS:
     }
 };
 
-int run_render_run_tests(int argc, char** argv) {
-    RenderRunTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_render_run_tests() { return std::make_unique<RenderRunTest>(); }
 
 }  // namespace lilivy::ui::test
 

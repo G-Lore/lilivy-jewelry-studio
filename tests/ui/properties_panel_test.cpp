@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -364,9 +365,8 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_properties_panel_tests(int argc, char** argv) {
-    PropertiesPanelTest test;
-    return QTest::qExec(&test, argc, argv);
+std::unique_ptr<QObject> make_properties_panel_tests() {
+    return std::make_unique<PropertiesPanelTest>();
 }
 
 }  // namespace lilivy::ui::test

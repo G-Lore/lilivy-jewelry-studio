@@ -26,6 +26,7 @@
 #include <QtLogging>
 
 #include <cmath>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -290,10 +291,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_theme_tests(int argc, char** argv) {
-    ThemeTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_theme_tests() { return std::make_unique<ThemeTest>(); }
 
 }  // namespace lilivy::ui::test
 

@@ -1753,10 +1753,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_main_window_tests(int argc, char** argv) {
-    MainWindowTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_main_window_tests() { return std::make_unique<MainWindowTest>(); }
 
 }  // namespace lilivy::ui::test
 

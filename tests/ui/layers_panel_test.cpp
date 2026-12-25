@@ -19,6 +19,7 @@
 #include <QToolButton>
 #include <QWidget>
 
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -321,10 +322,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_layers_panel_tests(int argc, char** argv) {
-    LayersPanelTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_layers_panel_tests() { return std::make_unique<LayersPanelTest>(); }
 
 }  // namespace lilivy::ui::test
 
