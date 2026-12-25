@@ -42,6 +42,11 @@ and its tests, the ASan + UBSan build and its tests, lint, and the MSVC
 job. The `workflow_dispatch` input that added `--track-origins=yes` to
 CI's memcheck goes with the step; `VALGRIND_OPTS` adds it to a local run.
 
+*Amended 2026-12-25 (#198):* the run is `scripts/memcheck.sh`, not a fixed
+`-j 4`, which was the right number for one machine's 16 GB. The script runs
+as many tests at a time as the memory available when it starts has room
+for. When and where memcheck runs is unchanged.
+
 We rejected option 1 on its cost: every pull request and every push to
 `master` paid a memcheck run on four cores of a hosted runner, about as
 long as its longest test plus everything that queued behind it.

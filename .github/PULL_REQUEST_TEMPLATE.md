@@ -23,8 +23,8 @@
       idea — `scripts/check-series.sh` green, and no commit undoes or reworks
       an earlier one of this series
 - [ ] Gate list run locally (CONTRIBUTING §Gates): `scripts/check-format.sh`,
-      `debug` build + `ctest`, Valgrind memcheck (local only: CI does not
-      run it; its wall time in the body), `asan` build + `ctest`,
+      `debug` build + `ctest`, `scripts/memcheck.sh` (Valgrind, local only: CI
+      does not run it; its wall time in the body), `asan` build + `ctest`,
       `scripts/lint.sh`
 - [ ] `/code-review` was offered to the user before the push (it is never
       auto-run); if run, its findings acted on and the fixes put back through the
