@@ -6,7 +6,16 @@
 // the rest of the command line is that suite's: QtTest's options work as
 // documented, a test function named there included. CTest runs every suite
 // so, each in a process of its own (tests/CMakeLists.txt), which lets
-// `ctest -j` run them side by side. Without `--suite`, every suite runs, in
+// `ctest -j` run them side by side.
+//
+// `--shard <index>/<count>`, right after the suite's name, runs only that
+// share of the suite's test functions: every <count>th one, in the order they
+// are declared, from number <index>, counted from 0. The <count> shards
+// together run every function once. CTest runs the longest suites so. A
+// shard that is out of range, or that no function falls to, is an error, not
+// a pass. Name no test function after it: QtTest would add it to the share.
+//
+// Without `--suite`, every suite runs, in
 // one process, with the same command line, so QtTest's options are not
 // split between them: a test function named there is unknown to the other
 // suites, which report it as a failure, and an `-o` file is rewritten by
@@ -21,17 +30,24 @@
 #include <kddockwidgets/KDDockWidgets.h>
 
 #include <QApplication>
+#include <QByteArray>
+#include <QMetaMethod>
+#include <QMetaObject>
 #include <QObject>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtLogging>
 
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "lilivy/ui/theme.hpp"
@@ -74,12 +90,84 @@ constexpr std::array kSuites{
 };
 
 constexpr std::string_view kSuiteOption = "--suite";
+constexpr std::string_view kShardOption = "--shard";
+
+struct Shard {
+    int index;
+    int count;
+};
+
+/// `text` as a whole number, or nothing.
+std::optional<int> number(std::string_view text) {
+    int value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+/// The shard `<index>/<count>` says, or nothing unless 0 <= index < count.
+std::optional<Shard> shard_from(std::string_view text) {
+    const std::size_t slash = text.find('/');
+    if (slash == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::optional<int> index = number(text.substr(0, slash));
+    const std::optional<int> count = number(text.substr(slash + 1));
+    if (!index || !count || *index < 0 || *index >= *count) {
+        return std::nullopt;
+    }
+    return Shard{*index, *count};
+}
+
+/// The names of the test functions of `test`, in the order they are declared:
+/// its private slots without parameters, but for the functions QtTest calls
+/// around them and the `_data` ones. A slot counted here that QtTest does not
+/// take for a test function fails the run ("Function not found"), so the two
+/// cannot come to differ in silence.
+std::vector<QByteArray> test_functions(const QObject& test) {
+    constexpr std::array<std::string_view, 4> kAround{"initTestCase", "cleanupTestCase", "init",
+                                                      "cleanup"};
+    std::vector<QByteArray> names;
+    const QMetaObject& type = *test.metaObject();
+    for (int i = 0; i < type.methodCount(); ++i) {
+        const QMetaMethod method = type.method(i);
+        const QByteArray name = method.name();
+        if (method.methodType() == QMetaMethod::Slot && method.access() == QMetaMethod::Private &&
+            method.parameterCount() == 0 && !name.endsWith("_data") &&
+            std::ranges::find(kAround, std::string_view{name}) == kAround.end()) {
+            names.push_back(name);
+        }
+    }
+    return names;
+}
 
 /// Runs `suite` with `arguments`, the program's name first; the number of its
 /// test functions that failed.
 int run(const Suite& suite, std::span<char*> arguments) {
     const std::unique_ptr<QObject> test = suite.make();
     return QTest::qExec(test.get(), static_cast<int>(arguments.size()), arguments.data());
+}
+
+/// Runs the test functions of `suite` that fall to `shard`, with `arguments`;
+/// 0 when every one passed.
+int run_shard(const Suite& suite, Shard shard, std::span<char*> arguments) {
+    const std::unique_ptr<QObject> test = suite.make();
+    std::vector<QByteArray> functions = test_functions(*test);
+    std::vector<char*> rest{arguments.begin(), arguments.end()};
+    const std::size_t given = rest.size();
+    for (auto i = static_cast<std::size_t>(shard.index); i < functions.size();
+         i += static_cast<std::size_t>(shard.count)) {
+        rest.push_back(functions[i].data());
+    }
+    // With no function named, QtTest would run every one.
+    if (rest.size() == given) {
+        qCritical("Shard %d of %d has no test function: the suite has %zu", shard.index,
+                  shard.count, functions.size());
+        return 2;
+    }
+    return QTest::qExec(test.get(), static_cast<int>(rest.size()), rest.data()) == 0 ? 0 : 1;
 }
 
 /// Runs the suite `--suite` names with the rest of the command line, or
@@ -99,10 +187,23 @@ int run(std::span<char*> arguments) {
     const std::string_view name = arguments[2];
     for (const Suite& suite : kSuites) {
         if (suite.name == name) {
-            // The program's name, then what follows the suite's name.
+            const bool sharded = arguments.size() > 3 && arguments[3] == kShardOption;
+            // The program's name, then what follows the suite's name, and the
+            // shard's.
             std::vector<char*> rest{arguments[0]};
-            rest.insert(rest.end(), arguments.begin() + 3, arguments.end());
-            return run(suite, rest) == 0 ? 0 : 1;
+            const std::size_t taken = std::min<std::size_t>(sharded ? 5 : 3, arguments.size());
+            rest.insert(rest.end(), arguments.begin() + static_cast<std::ptrdiff_t>(taken),
+                        arguments.end());
+            if (!sharded) {
+                return run(suite, rest) == 0 ? 0 : 1;
+            }
+            const std::optional<Shard> shard =
+                arguments.size() > 4 ? shard_from(arguments[4]) : std::nullopt;
+            if (!shard) {
+                qCritical("--shard needs <index>/<count>, with the index from 0 to count - 1");
+                return 2;
+            }
+            return run_shard(suite, *shard, rest);
         }
     }
     qCritical("No ui test suite is named \"%.*s\". The suites:", static_cast<int>(name.size()),

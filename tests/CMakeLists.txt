@@ -36,7 +36,7 @@ include(GoogleTest)
 #
 # An hour each, as the ui suites have (below): a shard that hangs still
 # fails, well inside the CI job's limit. COST places the shards in the ui
-# suites' order (below), so CTest starts them after the two longest suites.
+# suites' order (below), whose costs count down from the number of suites.
 function(lilivy_add_sharded_test executable shards cost)
     math(EXPR last "${shards} - 1")
     foreach(index RANGE ${last})
@@ -80,8 +80,9 @@ lilivy_set_warnings(lilivy_core_tests)
 
 # As one process under Valgrind it took 1,297 s on CI's runner (run
 # 49346188977), most of it the fancy cuts' sweeps over every corner of the
-# proportion ranges.
-lilivy_add_sharded_test(lilivy_core_tests 3 11.4)
+# proportion ranges. Four shards rather than three part the two longest
+# cases, which took one shard to 729 s.
+lilivy_add_sharded_test(lilivy_core_tests 4 21)
 
 add_executable(lilivy_render_tests
     render/optics_test.cpp
@@ -160,8 +161,11 @@ target_compile_definitions(lilivy_geometry_tests PRIVATE
     LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
 # As one process under Valgrind it took 2,826 s on CI's runner (run
-# 49346188977), the longest test of the memcheck run.
-lilivy_add_sharded_test(lilivy_geometry_tests 6 11.5)
+# 49346188977), the longest test of the memcheck run, and as six shards up
+# to 1,201 s: with the ui suites split too, the longest again. Its longest
+# case alone (MakeHead's pear) is most of what a shard now takes, so more
+# than twelve buy little. They start first.
+lilivy_add_sharded_test(lilivy_geometry_tests 12 22)
 
 # The native reader's fuzz target (ADR021), with Clang and AddressSanitizer
 # only: libFuzzer comes with Clang, and MSVC's has no place in the gates.
@@ -231,28 +235,33 @@ lilivy_set_warnings(lilivy_fake_blender)
 # files and its CTest tests (below): a suite in ui/main.cpp's table but not
 # here is not compiled, and its entry does not link; one here but not in the
 # table fails its test.
+#
+# `<suite>:<shards>` runs the suite as that many CTest tests,
+# lilivy_ui_tests.<suite>.<i>, each a share of its test functions
+# (`--shard`, ui/main.cpp).
 set(lilivy_ui_suites
-    command_panel
+    settings:3
+    main_window:3
     settings_end_to_end
-    main_window
-    ribbon
+    command_panel:3
     gumball
-    geometry_jobs
-    settings
+    ribbon
     selection
-    viewport
-    layers_panel
-    recent_commands_panel
-    view_area
-    properties_panel
     render_panel
+    geometry_jobs
+    viewport
     render_studio
-    render_order
+    layers_panel
+    properties_panel
     render_run
-    make_child
+    view_area
+    theme
+    recent_commands_panel
+    render_order
     icons
-    theme)
-list(TRANSFORM lilivy_ui_suites REPLACE "(.+)" "ui/\\1_test.cpp" OUTPUT_VARIABLE lilivy_ui_sources)
+    make_child)
+list(TRANSFORM lilivy_ui_suites REPLACE "^([a-z_]+)(:[0-9]+)?$" "ui/\\1_test.cpp"
+    OUTPUT_VARIABLE lilivy_ui_sources)
 add_executable(lilivy_ui_tests ui/main.cpp ${lilivy_ui_sources})
 # Each test process starts its own X server on Linux (ui/own_display.hpp).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -276,32 +285,53 @@ add_dependencies(lilivy_ui_tests lilivy_fake_blender)
 # plugins.
 lilivy_qt_runtime(lilivy_ui_tests)
 
-# One CTest test per suite, each running the executable with `--suite`
-# (ui/main.cpp). Under Valgrind a process runs on one core, and a main
-# window costs tens of seconds in it, most of it styling widgets and
-# rendering icons: in one process the suites ran one after the other, while
-# apart `ctest -j` runs them side by side.
-# Each test's COST follows its place in the list, longest first: CTest
-# starts the costliest tests first, so the longest suite never starts last.
+# One CTest test per suite, or per shard of it, each running the executable
+# with `--suite` and `--shard` (ui/main.cpp). Under Valgrind a process runs on
+# one core, and a main window costs tens of seconds in it, most of it styling
+# widgets and rendering icons: in one process the suites ran one after the
+# other, while apart `ctest -j` runs them side by side.
+# Each test's COST follows its suite's place in the list, longest first:
+# CTest starts the costliest tests first, so the longest never starts last.
 # An explicit COST also overrides the timings CTest records
 # (CTestCostData.txt), so this is the order on every run.
 list(LENGTH lilivy_ui_suites cost)
-foreach(suite IN LISTS lilivy_ui_suites)
-    set(test lilivy_ui_tests.${suite})
-    add_test(NAME ${test} COMMAND lilivy_ui_tests --suite ${suite})
-    # Under Valgrind the longest suite, Command Panel, took 1185 s on CI's
-    # runner with --track-origins=yes, which a reproduction adds back
-    # (VALGRIND_OPTS), close enough to CTest's default of 1500 s to fail on
-    # a slow day. An hour, well inside the CI job's limit; a test that hangs
-    # still fails.
-    set_tests_properties(${test} PROPERTIES COST ${cost} TIMEOUT 3600)
+set(lilivy_ui_cases)
+foreach(entry IN LISTS lilivy_ui_suites)
+    # The indices and the count each test is given come from the one number,
+    # so no shard can be missing; main refuses one that no function falls to.
+    if(entry MATCHES "^([a-z_]+):([1-9][0-9]*)$")
+        set(suite ${CMAKE_MATCH_1})
+        set(shards ${CMAKE_MATCH_2})
+        math(EXPR last "${shards} - 1")
+        foreach(index RANGE ${last})
+            set(test lilivy_ui_tests.${suite}.${index})
+            add_test(NAME ${test}
+                COMMAND lilivy_ui_tests --suite ${suite} --shard ${index}/${shards})
+            set_tests_properties(${test} PROPERTIES COST ${cost})
+            list(APPEND lilivy_ui_cases ${test})
+        endforeach()
+    else()
+        set(suite ${entry})
+        set(test lilivy_ui_tests.${suite})
+        add_test(NAME ${test} COMMAND lilivy_ui_tests --suite ${suite})
+        set_tests_properties(${test} PROPERTIES COST ${cost})
+        list(APPEND lilivy_ui_cases ${test})
+    endif()
+    math(EXPR cost "${cost} - 1")
+endforeach()
+foreach(test IN LISTS lilivy_ui_cases)
+    # Under Valgrind Command Panel, then one process and the longest suite,
+    # took 1185 s on CI's runner with --track-origins=yes, which a
+    # reproduction adds back (VALGRIND_OPTS), close enough to CTest's default
+    # of 1500 s to fail on a slow day. An hour, well inside the CI job's
+    # limit; a test that hangs still fails.
+    set_tests_properties(${test} PROPERTIES TIMEOUT 3600)
     # QtTest gives each test function 300 s of its own and then aborts it;
     # under Valgrind the track's end-to-end test (MainWindowTest::
     # track_end_to_end: a shank, gems, cutters, a boolean, undo, a file and
     # a print) runs past that. The same hour as the suite's, so CTest's
     # timeout, not QtTest's, is the one that catches a hang.
     set(function_timeout "QTEST_FUNCTION_TIMEOUT=3600000")
-    math(EXPR cost "${cost} - 1")
     # On Linux the test needs an X display, and starts an Xvfb server of its
     # own (LILIVY_UI_TESTS_OWN_DISPLAY, ui/own_display.hpp), so ctest needs
     # no xvfb-run, and suites run side by side never share a display, whose
@@ -332,6 +362,8 @@ foreach(suite IN LISTS lilivy_ui_suites)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(${test} PROPERTIES RESOURCE_LOCK desktop)
     endif()
+    # File > Import's tests read the Rhino fixtures as files.
+    if(test MATCHES "^lilivy_ui_tests\\.main_window")
+        set_tests_properties(${test} PROPERTIES FIXTURES_REQUIRED rhino_corpus)
+    endif()
 endforeach()
-# File > Import's tests read the Rhino fixtures as files.
-set_tests_properties(lilivy_ui_tests.main_window PROPERTIES FIXTURES_REQUIRED rhino_corpus)

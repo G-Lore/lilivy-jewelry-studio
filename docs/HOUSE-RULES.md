@@ -206,13 +206,14 @@ run · `convention` = discipline, not machine-checked.
   the local gate list only, before every push; CI runs the sanitizers
   (ADR023).
   `CI`/`convention` · [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates
-- **A few shards per GoogleTest executable, one CTest test per ui suite,
-  and `ctest -j`.** Valgrind then starts a few processes per executable or
-  one per suite rather than one per test case, which keeps the memcheck
-  gate affordable; it gives each process one core, so `-j` runs the shards
-  (`GTEST_TOTAL_SHARDS`/`GTEST_SHARD_INDEX`) and the ui suites side by
-  side, the suites from the one `lilivy_ui_tests` executable
-  (`--suite <name>`).
+- **A few shards per GoogleTest executable and per long ui suite, one CTest
+  test per other ui suite, and `ctest -j`.** Valgrind then starts a few
+  processes per executable or suite rather than one per test case, which
+  keeps the memcheck gate affordable; it gives each process one core, so
+  `-j` runs the shards (`GTEST_TOTAL_SHARDS`/`GTEST_SHARD_INDEX`) and the ui
+  suites side by side, the suites from the one `lilivy_ui_tests` executable
+  (`--suite <name>`, `--shard <i>/<count>`). A shard that would run nothing
+  fails.
   `convention` · [`tests/CMakeLists.txt`](../tests/CMakeLists.txt)
 - **A factory's tests cover its rejections**, not only the happy path — the
   rejection is what makes "valid by construction" true. `convention`
