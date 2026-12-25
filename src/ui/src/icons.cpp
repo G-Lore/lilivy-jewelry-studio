@@ -3,25 +3,29 @@
 
 #include <QByteArray>
 #include <QByteArrayView>
-#include <QColor>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIconEngine>
+#include <QList>
+#include <QPaintDevice>
 #include <QPainter>
 #include <QPixmap>
+#include <QRect>
 #include <QRectF>
 #include <QRegularExpression>
-#include <QScreen>
+#include <QSize>
 #include <QString>
 #include <QSvgRenderer>
 #include <QtLogging>
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
-#include <iterator>
+#include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
-#include <vector>
 
 #include "lilivy/ui/theme.hpp"
 
@@ -38,82 +42,152 @@ constexpr auto kAuthoredAccent = "#7D914D";
 /// The width of a file's grid, in its own units.
 constexpr double kGridUnits = 24.0;
 
-/// How wide the stroke is drawn, in pixels, at each of `kIconSizes`.
-constexpr std::array kStrokePixels{1.5, 1.5, 2.0};
-static_assert(kStrokePixels.size() == kIconSizes.size());
+/// How wide the stroke is drawn, in pixels: at the ribbon's size, in
+/// proportion above it, and at every smaller size.
+constexpr double kRibbonStroke = 2.0;
+constexpr double kSmallStroke = 1.5;
 
-/// What the two authored colours become in one rendering of an icon.
+double stroke_pixels(int size) {
+    return size < kRibbonIconSize ? kSmallStroke : kRibbonStroke * size / kRibbonIconSize;
+}
+
+/// The three ways an icon is drawn. A hovered or a selected one is drawn as
+/// a normal one: Qt would darken it with the highlight colour.
+enum class Look : std::uint8_t { Normal, Checked, Disabled };
+
+Look look_of(QIcon::Mode mode, QIcon::State state) {
+    if (mode == QIcon::Disabled) {
+        return Look::Disabled;
+    }
+    return state == QIcon::On ? Look::Checked : Look::Normal;
+}
+
+/// What the two authored colours become in one look.
 struct Tint {
     Token ink;
     Token accent;
 };
 
-/// The two renderings an icon is drawn in: normal, which a selected row
-/// shows too (without a pixmap of its own, Qt would darken the normal one
-/// with the highlight colour), and checked (`QIcon::On`). The disabled form,
-/// both colours `text.disabled`, is the normal one's silhouette in that
-/// colour, with no third rendering: rendering is what an icon costs, and
-/// a window renders every icon it shows as it opens.
-constexpr Tint kNormal{.ink = Token::TextPrimary, .accent = Token::Accent};
-constexpr Tint kChecked{.ink = Token::TextPrimary, .accent = Token::AccentStrong};
-
-/// Device pixel ratios closer than this are the same.
-constexpr double kRatioTolerance = 1e-6;
-
-/// The device pixel ratios of the application's screens, 1 always among
-/// them: an icon is rendered once for each.
-std::vector<double> pixel_ratios() {
-    std::vector<double> ratios{1.0};
-    for (const QScreen* screen : QGuiApplication::screens()) {
-        const double ratio = screen->devicePixelRatio();
-        if (std::ranges::none_of(ratios, [ratio](double known) {
-                return std::abs(known - ratio) < kRatioTolerance;
-            })) {
-            ratios.push_back(ratio);
-        }
+Tint tint_of(Look look) {
+    switch (look) {
+        case Look::Normal:
+            return {.ink = Token::TextPrimary, .accent = Token::Accent};
+        case Look::Checked:
+            return {.ink = Token::TextPrimary, .accent = Token::AccentStrong};
+        case Look::Disabled:
+            return {.ink = Token::TextDisabled, .accent = Token::TextDisabled};
     }
-    return ratios;
+    std::unreachable();
 }
 
-/// `source` with its authored colours replaced as `tint` says, and its
-/// stroke width set to draw `stroke_pixels` wide at `size` pixels.
-QByteArray tinted(const QString& source, const Tint& tint, int size, double stroke_pixels) {
+/// `source` with its authored colours replaced by the current theme's, as
+/// `look` says, and its stroke width set for `size` pixels.
+QByteArray tinted(const QString& source, Look look, int size) {
+    const Tint tint = tint_of(look);
     QString svg = source;
     svg.replace(QLatin1StringView(kAuthoredInk), qcolour(tint.ink).name());
     svg.replace(QLatin1StringView(kAuthoredAccent), qcolour(tint.accent).name());
-    const double units = stroke_pixels * kGridUnits / static_cast<double>(size);
+    const double units = stroke_pixels(size) * kGridUnits / static_cast<double>(size);
     static const QRegularExpression width(uR"(stroke-width="[^"]*")"_s);
     svg.replace(width, u"stroke-width=\"%1\""_s.arg(units));
     return svg.toUtf8();
 }
 
-/// What `renderer` draws in a square of `size` pixels at `ratio`.
-QPixmap rendered_at(QSvgRenderer& renderer, int size, double ratio) {
-    const auto pixels = static_cast<int>(std::lround(static_cast<double>(size) * ratio));
-    QPixmap pixmap(pixels, pixels);
-    pixmap.setDevicePixelRatio(ratio);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    renderer.render(&painter, QRectF(0, 0, size, size));
-    painter.end();
-    return pixmap;
-}
+/// One icon's file and what has been rendered of it so far, shared by every
+/// copy of its `QIcon`.
+class Drawing final {
+public:
+    explicit Drawing(QString source) : source_{std::move(source)} {}
 
-/// `pixmap`'s shape, every pixel `colour` at the pixel's own coverage.
-QPixmap silhouette(const QPixmap& pixmap, const QColor& colour) {
-    QPixmap shape = pixmap;
-    QPainter painter(&shape);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(shape.rect(), colour);
-    painter.end();
-    return shape;
-}
+    /// The icon in the current theme, in a square of `size` pixels at
+    /// `ratio` device pixels each: rendered at its first request, then kept.
+    [[nodiscard]] QPixmap pixmap(int size, double ratio, Look look) {
+        const auto pixels = static_cast<int>(std::lround(static_cast<double>(size) * ratio));
+        if (pixels <= 0) {
+            return {};
+        }
+        const Key key{current_theme(), size, pixels, look};
+        if (const auto found = rendered_.find(key); found != rendered_.end()) {
+            return found->second;
+        }
+        QSvgRenderer renderer(tinted(source_, look, size));
+        QPixmap pixmap(pixels, pixels);
+        pixmap.setDevicePixelRatio(ratio);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        renderer.render(&painter, QRectF(0, 0, size, size));
+        painter.end();
+        rendered_.emplace(key, pixmap);
+        return pixmap;
+    }
+
+private:
+    /// The theme, the size, the device pixels a side, and the look.
+    using Key = std::tuple<Theme, int, int, Look>;
+
+    QString source_;
+    std::map<Key, QPixmap> rendered_;
+};
+
+/// The side of the square an icon fills in `size`.
+int side_of(const QSize& size) { return std::min(size.width(), size.height()); }
+
+/// Draws a `Drawing` in the theme of the moment, so that an icon handed out
+/// before a change of theme follows it (ADR029).
+class TintedIconEngine final : public QIconEngine {
+public:
+    explicit TintedIconEngine(std::shared_ptr<Drawing> drawing) : drawing_{std::move(drawing)} {}
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode,
+               QIcon::State state) override {
+        const int side = side_of(rect.size());
+        QRect square(0, 0, side, side);
+        square.moveCenter(rect.center());
+        const QPaintDevice* device = painter->device();
+        const double ratio =
+            device != nullptr ? device->devicePixelRatio() : qGuiApp->devicePixelRatio();
+        painter->drawPixmap(square, drawing_->pixmap(side, ratio, look_of(mode, state)));
+    }
+
+    [[nodiscard]] QSize actualSize(const QSize& size, QIcon::Mode /*mode*/,
+                                   QIcon::State /*state*/) override {
+        return {side_of(size), side_of(size)};
+    }
+
+    [[nodiscard]] QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override {
+        return drawing_->pixmap(side_of(size), 1.0, look_of(mode, state));
+    }
+
+    [[nodiscard]] QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state,
+                                       qreal scale) override {
+        return drawing_->pixmap(side_of(size), scale, look_of(mode, state));
+    }
+
+    [[nodiscard]] QList<QSize> availableSizes(QIcon::Mode /*mode*/,
+                                              QIcon::State /*state*/) override {
+        QList<QSize> sizes;
+        for (const int size : kIconSizes) {
+            sizes.emplaceBack(size, size);
+        }
+        return sizes;
+    }
+
+    [[nodiscard]] QString key() const override { return u"lilivy-tinted"_s; }
+
+    // Qt documents that the QIcon asking for the clone owns it.
+    [[nodiscard]] QIconEngine* clone() const override {
+        return std::make_unique<TintedIconEngine>(drawing_).release();
+    }
+
+private:
+    std::shared_ptr<Drawing> drawing_;
+};
 
 }  // namespace
 
 QIcon IconSet::icon(std::string_view name) const {
-    if (const auto found = rendered_.find(name); found != rendered_.end()) {
+    if (const auto found = icons_.find(name); found != icons_.end()) {
         return found->second;
     }
     const QString path = u":/lilivy/icons/"_s + QString::fromUtf8(QByteArrayView(name)) + u".svg"_s;
@@ -122,33 +196,16 @@ QIcon IconSet::icon(std::string_view name) const {
         qWarning("Icons: there is no icon %s", qUtf8Printable(path));
         return {};
     }
-    const QString source = QString::fromUtf8(file.readAll());
-
-    QIcon icon;
-    const std::vector<double> ratios = pixel_ratios();
-    const QColor disabled = qcolour(Token::TextDisabled);
-    for (std::size_t index = 0; index < kIconSizes.size(); ++index) {
-        const int size = kIconSizes.at(index);
-        const double stroke = kStrokePixels.at(index);
-        QSvgRenderer normal(tinted(source, kNormal, size, stroke));
-        QSvgRenderer checked(tinted(source, kChecked, size, stroke));
-        if (!normal.isValid() || !checked.isValid()) {
-            qWarning("Icons: Qt Svg cannot read %s", qUtf8Printable(path));
-            return {};
-        }
-        for (const double ratio : ratios) {
-            const QPixmap off = rendered_at(normal, size, ratio);
-            const QPixmap on = rendered_at(checked, size, ratio);
-            const QPixmap greyed = silhouette(off, disabled);
-            icon.addPixmap(off, QIcon::Normal, QIcon::Off);
-            icon.addPixmap(off, QIcon::Selected, QIcon::Off);
-            icon.addPixmap(on, QIcon::Normal, QIcon::On);
-            icon.addPixmap(on, QIcon::Selected, QIcon::On);
-            icon.addPixmap(greyed, QIcon::Disabled, QIcon::Off);
-            icon.addPixmap(greyed, QIcon::Disabled, QIcon::On);
-        }
+    const QByteArray svg = file.readAll();
+    if (!QSvgRenderer(svg).isValid()) {
+        qWarning("Icons: Qt Svg cannot read %s", qUtf8Printable(path));
+        return {};
     }
-    rendered_.emplace(std::string(name), icon);
+    // QIcon takes the engine over and deletes it, as it documents.
+    const QIcon icon(
+        std::make_unique<TintedIconEngine>(std::make_shared<Drawing>(QString::fromUtf8(svg)))
+            .release());
+    icons_.emplace(std::string(name), icon);
     return icon;
 }
 
