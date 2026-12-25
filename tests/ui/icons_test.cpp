@@ -18,6 +18,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 
 #include "lilivy/ui/theme.hpp"
 #include "suites.hpp"
@@ -158,10 +159,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_icons_tests(int argc, char** argv) {
-    IconsTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_icons_tests() { return std::make_unique<IconsTest>(); }
 
 }  // namespace lilivy::ui::test
 

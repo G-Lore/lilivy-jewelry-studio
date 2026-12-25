@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -901,10 +902,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_viewport_tests(int argc, char** argv) {
-    ViewportTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_viewport_tests() { return std::make_unique<ViewportTest>(); }
 
 }  // namespace lilivy::ui::test
 

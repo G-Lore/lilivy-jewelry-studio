@@ -15,6 +15,7 @@
 #include <QTest>
 #include <QtLogging>
 
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -165,9 +166,8 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_recent_commands_panel_tests(int argc, char** argv) {
-    RecentCommandsPanelTest test;
-    return QTest::qExec(&test, argc, argv);
+std::unique_ptr<QObject> make_recent_commands_panel_tests() {
+    return std::make_unique<RecentCommandsPanelTest>();
 }
 
 }  // namespace lilivy::ui::test

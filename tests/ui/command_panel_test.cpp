@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -1921,10 +1922,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_command_panel_tests(int argc, char** argv) {
-    CommandPanelTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_command_panel_tests() { return std::make_unique<CommandPanelTest>(); }
 
 }  // namespace lilivy::ui::test
 

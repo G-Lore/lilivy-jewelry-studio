@@ -9,6 +9,7 @@
 #include <QTabBar>
 #include <QTest>
 
+#include <memory>
 #include <optional>
 
 #include "lilivy/core/camera.hpp"
@@ -107,10 +108,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_view_area_tests(int argc, char** argv) {
-    ViewAreaTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_view_area_tests() { return std::make_unique<ViewAreaTest>(); }
 
 }  // namespace lilivy::ui::test
 

@@ -73,10 +73,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_make_child_tests(int argc, char** argv) {
-    MakeChildTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_make_child_tests() { return std::make_unique<MakeChildTest>(); }
 
 }  // namespace lilivy::ui::test
 

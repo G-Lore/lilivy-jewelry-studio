@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <expected>
 #include <latch>
+#include <memory>
 #include <numbers>
 #include <span>
 #include <string>
@@ -363,10 +364,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_geometry_jobs_tests(int argc, char** argv) {
-    GeometryJobsTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_geometry_jobs_tests() { return std::make_unique<GeometryJobsTest>(); }
 
 }  // namespace lilivy::ui::test
 

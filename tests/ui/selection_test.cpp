@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -403,10 +404,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_selection_tests(int argc, char** argv) {
-    SelectionTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_selection_tests() { return std::make_unique<SelectionTest>(); }
 
 }  // namespace lilivy::ui::test
 

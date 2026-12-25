@@ -21,12 +21,15 @@
 #include <kddockwidgets/KDDockWidgets.h>
 
 #include <QApplication>
+#include <QObject>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QtLogging>
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -39,7 +42,7 @@ namespace {
 
 struct Suite {
     std::string_view name;
-    int (*run)(int argc, char** argv);
+    std::unique_ptr<QObject> (*make)();
 };
 
 // Every suite, by the name `--suite` takes, which is its source file's name
@@ -48,29 +51,36 @@ struct Suite {
 // here for a suite not in that list does not link; a suite there with no row
 // here fails its test.
 constexpr std::array kSuites{
-    Suite{"make_child", &lilivy::ui::test::run_make_child_tests},
-    Suite{"main_window", &lilivy::ui::test::run_main_window_tests},
-    Suite{"viewport", &lilivy::ui::test::run_viewport_tests},
-    Suite{"view_area", &lilivy::ui::test::run_view_area_tests},
-    Suite{"layers_panel", &lilivy::ui::test::run_layers_panel_tests},
-    Suite{"properties_panel", &lilivy::ui::test::run_properties_panel_tests},
-    Suite{"command_panel", &lilivy::ui::test::run_command_panel_tests},
-    Suite{"selection", &lilivy::ui::test::run_selection_tests},
-    Suite{"gumball", &lilivy::ui::test::run_gumball_tests},
-    Suite{"geometry_jobs", &lilivy::ui::test::run_geometry_jobs_tests},
-    Suite{"settings", &lilivy::ui::test::run_settings_tests},
-    Suite{"settings_end_to_end", &lilivy::ui::test::run_settings_end_to_end_tests},
-    Suite{"theme", &lilivy::ui::test::run_theme_tests},
-    Suite{"icons", &lilivy::ui::test::run_icons_tests},
-    Suite{"render_run", &lilivy::ui::test::run_render_run_tests},
-    Suite{"render_order", &lilivy::ui::test::run_render_order_tests},
-    Suite{"render_panel", &lilivy::ui::test::run_render_panel_tests},
-    Suite{"render_studio", &lilivy::ui::test::run_render_studio_tests},
-    Suite{"ribbon", &lilivy::ui::test::run_ribbon_tests},
-    Suite{"recent_commands_panel", &lilivy::ui::test::run_recent_commands_panel_tests},
+    Suite{"make_child", &lilivy::ui::test::make_make_child_tests},
+    Suite{"main_window", &lilivy::ui::test::make_main_window_tests},
+    Suite{"viewport", &lilivy::ui::test::make_viewport_tests},
+    Suite{"view_area", &lilivy::ui::test::make_view_area_tests},
+    Suite{"layers_panel", &lilivy::ui::test::make_layers_panel_tests},
+    Suite{"properties_panel", &lilivy::ui::test::make_properties_panel_tests},
+    Suite{"command_panel", &lilivy::ui::test::make_command_panel_tests},
+    Suite{"selection", &lilivy::ui::test::make_selection_tests},
+    Suite{"gumball", &lilivy::ui::test::make_gumball_tests},
+    Suite{"geometry_jobs", &lilivy::ui::test::make_geometry_jobs_tests},
+    Suite{"settings", &lilivy::ui::test::make_settings_tests},
+    Suite{"settings_end_to_end", &lilivy::ui::test::make_settings_end_to_end_tests},
+    Suite{"theme", &lilivy::ui::test::make_theme_tests},
+    Suite{"icons", &lilivy::ui::test::make_icons_tests},
+    Suite{"render_run", &lilivy::ui::test::make_render_run_tests},
+    Suite{"render_order", &lilivy::ui::test::make_render_order_tests},
+    Suite{"render_panel", &lilivy::ui::test::make_render_panel_tests},
+    Suite{"render_studio", &lilivy::ui::test::make_render_studio_tests},
+    Suite{"ribbon", &lilivy::ui::test::make_ribbon_tests},
+    Suite{"recent_commands_panel", &lilivy::ui::test::make_recent_commands_panel_tests},
 };
 
 constexpr std::string_view kSuiteOption = "--suite";
+
+/// Runs `suite` with `arguments`, the program's name first; the number of its
+/// test functions that failed.
+int run(const Suite& suite, std::span<char*> arguments) {
+    const std::unique_ptr<QObject> test = suite.make();
+    return QTest::qExec(test.get(), static_cast<int>(arguments.size()), arguments.data());
+}
 
 /// Runs the suite `--suite` names with the rest of the command line, or
 /// every suite with all of it; 0 when every test function passed.
@@ -78,7 +88,7 @@ int run(std::span<char*> arguments) {
     if (arguments.size() < 2 || arguments[1] != kSuiteOption) {
         int failures = 0;
         for (const Suite& suite : kSuites) {
-            failures += suite.run(static_cast<int>(arguments.size()), arguments.data());
+            failures += run(suite, arguments);
         }
         return failures == 0 ? 0 : 1;
     }
@@ -92,7 +102,7 @@ int run(std::span<char*> arguments) {
             // The program's name, then what follows the suite's name.
             std::vector<char*> rest{arguments[0]};
             rest.insert(rest.end(), arguments.begin() + 3, arguments.end());
-            return suite.run(static_cast<int>(rest.size()), rest.data()) == 0 ? 0 : 1;
+            return run(suite, rest) == 0 ? 0 : 1;
         }
     }
     qCritical("No ui test suite is named \"%.*s\". The suites:", static_cast<int>(name.size()),

@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <utility>
 #include <variant>
@@ -899,10 +900,7 @@ private:
 
 }  // namespace
 
-int run_settings_tests(int argc, char** argv) {
-    SettingsTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_settings_tests() { return std::make_unique<SettingsTest>(); }
 
 }  // namespace lilivy::ui::test
 

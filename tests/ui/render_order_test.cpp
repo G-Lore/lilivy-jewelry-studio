@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -383,10 +384,7 @@ private:
 
 }  // namespace
 
-int run_render_order_tests(int argc, char** argv) {
-    RenderOrderTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_render_order_tests() { return std::make_unique<RenderOrderTest>(); }
 
 }  // namespace lilivy::ui::test
 

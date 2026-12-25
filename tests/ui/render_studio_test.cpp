@@ -34,6 +34,7 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -997,10 +998,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_render_studio_tests(int argc, char** argv) {
-    RenderStudioTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_render_studio_tests() { return std::make_unique<RenderStudioTest>(); }
 
 }  // namespace lilivy::ui::test
 

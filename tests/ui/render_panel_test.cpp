@@ -44,6 +44,7 @@
 #include <QtLogging>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -770,10 +771,7 @@ private Q_SLOTS:
 
 }  // namespace
 
-int run_render_panel_tests(int argc, char** argv) {
-    RenderPanelTest test;
-    return QTest::qExec(&test, argc, argv);
-}
+std::unique_ptr<QObject> make_render_panel_tests() { return std::make_unique<RenderPanelTest>(); }
 
 }  // namespace lilivy::ui::test
 
