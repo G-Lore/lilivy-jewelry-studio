@@ -70,6 +70,11 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
   per machine and per dependency change, not once per preset.
 - GoogleTest is fetched by CMake at configure time, so the first configure
   needs network access.
+- Optional: **ccache** (`sudo apt install ccache`). Where it is installed, the
+  Linux builds compile through it (`cmake/CompilerCache.cmake`; a tree
+  configured before takes it in at its next configure); without it they work
+  the same. `-DLILIVY_CCACHE=OFF` leaves it out, and a
+  `CMAKE_CXX_COMPILER_LAUNCHER` of your own wins over it.
 - Optional, on Windows: Visual Studio 2022 for the `msvc-debug` preset
   (triplet `x64-windows`), with *Desktop development with C++* and its *C++
   CMake tools for Windows*. vcpkg is either a full clone with `VCPKG_ROOT`
@@ -241,7 +246,7 @@ N × build+test (§Enforcement) — so it stays with the author.
 ### Gate optimizations (for iterative work)
 
 A per-commit walk costs N × build+test, and the rule is only kept if the walk
-stays affordable. `scripts/check-series.sh` has three levers, cheapest first,
+stays affordable. `scripts/check-series.sh` has four levers, cheapest first,
 each safe for a stated reason (its header has the reasoning):
 
 - **Docs-only commits are not built.** A commit that changes no build input
@@ -255,19 +260,17 @@ each safe for a stated reason (its header has the reasoning):
   variable falls back to the whole suite. CTest's whole suite is cheap at this
   size; write both when it stops being so.
 - **`--quick`** drops the tests — a first pass, not a verdict.
+- **ccache**, where it is installed (§Prerequisites), keeps what a walk
+  compiled. Every walk starts in a new, empty worktree, so without it the
+  first commit is compiled from nothing each time, and again after every
+  rebase or review fix; with it, a later walk compiles only what no earlier
+  one did, and the few tests that are given a path into the checkout.
+  Linking and running the tests are never cached.
 
 `FAIL_FAST=1` is the other variable the hooks honour: a hook that
 collects every gate's result before reporting stops at the first failure
 instead, which is what you want while fixing one thing and re-pushing. The
 shipped hook already stops at the first failure.
-
-The lever not shipped here is a **kept build cache** — the walk's worktree and
-build output persisted per checkout between runs, under the user's cache
-directory and locked against a parallel run, so a second walk rebuilds only
-what changed. It is what makes the rule survive a large project (a seven-commit
-series once took forty minutes without it). It belongs under `~/.cache`
-rather than `/tmp`, so it survives a reboot, and behind a lock, so two walks
-never share a worktree. Add it when a walk here starts to hurt.
 
 ## Landing a pull request
 

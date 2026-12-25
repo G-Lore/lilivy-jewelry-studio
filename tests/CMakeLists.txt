@@ -98,7 +98,10 @@ target_include_directories(lilivy_render_tests PRIVATE ${PROJECT_SOURCE_DIR}/src
 target_link_libraries(lilivy_render_tests PRIVATE
     lilivy::render nlohmann_json::nlohmann_json GTest::gtest_main)
 lilivy_set_warnings(lilivy_render_tests)
-target_compile_definitions(lilivy_render_tests PRIVATE
+# Paths of this checkout go to the files that read them and to no other, here
+# and below: ccache (cmake/CompilerCache.cmake) finds a file another checkout
+# compiled only if nothing on its command line names the checkout.
+set_source_files_properties(render/scene_files_test.cpp PROPERTIES COMPILE_DEFINITIONS
     LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 # nlohmann-json's C4702 on MSVC, as in src/geometry/CMakeLists.txt.
 if(MSVC)
@@ -157,7 +160,7 @@ target_link_libraries(lilivy_geometry_tests PRIVATE
     TKDESTEP TKXCAF TKLCAF TKBO TKPrim TKTopAlgo TKBRep TKGeomBase TKG3d TKG2d TKMath TKernel GTest::gtest_main)
 lilivy_set_warnings(lilivy_geometry_tests)
 # The golden files every format version reads forever (ADR021).
-target_compile_definitions(lilivy_geometry_tests PRIVATE
+set_source_files_properties(geometry/native_test.cpp PROPERTIES COMPILE_DEFINITIONS
     LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
 # As one process under Valgrind it took 2,826 s on CI's runner (run
@@ -275,10 +278,11 @@ lilivy_set_warnings(lilivy_ui_tests)
 # The golden document files, which File > Open reads too (ADR021), and the
 # Rhino fixtures File > Import reads, which the main window suite needs
 # written first (`rhino_corpus`, below).
-target_compile_definitions(lilivy_ui_tests PRIVATE
-    LILIVY_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
-    LILIVY_RHINO_CORPUS_DIR="${lilivy_rhino_corpus_dir}"
-    LILIVY_FAKE_BLENDER_PATH="$<TARGET_FILE:lilivy_fake_blender>")
+set_source_files_properties(ui/main_window_test.cpp PROPERTIES COMPILE_DEFINITIONS
+    "LILIVY_TEST_DATA_DIR=\"${PROJECT_SOURCE_DIR}/tests/data\";LILIVY_RHINO_CORPUS_DIR=\"${lilivy_rhino_corpus_dir}\"")
+set_source_files_properties(ui/render_panel_test.cpp ui/render_run_test.cpp
+    ui/render_studio_test.cpp PROPERTIES COMPILE_DEFINITIONS
+    "LILIVY_FAKE_BLENDER_PATH=\"$<TARGET_FILE:lilivy_fake_blender>\"")
 add_dependencies(lilivy_ui_tests lilivy_fake_blender)
 # The same qt.conf as the application (cmake/QtRuntime.cmake), so the msvc
 # job's run of these tests is also the check that the program finds its

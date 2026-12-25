@@ -35,10 +35,11 @@
 #     Off by default: the rule is "passes the test suite", and narrowing is
 #     the operator's call.
 #   * --quick drops the tests altogether — a first pass, not a verdict.
-#   * Not shipped here: a kept per-checkout build cache (worktree + target
-#     directory persisted between runs under the user's cache dir, locked
-#     against a parallel run). It is the lever that turns a 40-minute walk into
-#     minutes once a project is large. Add it when a walk here starts to hurt.
+#   * ccache, where it is installed (cmake/CompilerCache.cmake), keeps what
+#     each walk compiled, so the next one, from its own empty worktree,
+#     compiles only what changed since, and the few tests that are given a
+#     path into the checkout (tests/CMakeLists.txt). Without it every walk
+#     compiles the first commit from nothing.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -161,6 +162,11 @@ no_build_inputs() {
 # The ui tests open windows, each on a virtual X display of its own that the
 # test starts (tests/ui/own_display.hpp), as in §Gates: never on the
 # desktop's display, if any.
+#
+# CCACHE_NOHASHDIR: the worktree has a new path on every run, and ccache would
+# otherwise take the build directory, which debug information names, into
+# account, and never find what an earlier run compiled.
+export CCACHE_NOHASHDIR=1
 build_one() {
 	(cd "$wt" && cmake --preset debug >/dev/null && cmake --build --preset debug >/dev/null)
 }
