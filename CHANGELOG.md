@@ -290,11 +290,14 @@ Headings within a section, in this order, omitting any that are empty:
   them, a square to scale them. They follow the cursor, snapping to the
   other objects; Esc cancels, and letting go of the button makes it one
   step that Ctrl+Z undoes.
-- **A dark theme, and icons of its own.** The whole window is dark and in
-  Lilivy's colours, the same on Linux and Windows, with the viewports a
+- **A look and icons of its own.** The whole window is in Lilivy's colours,
+  a dark green, the same on Linux and Windows, with the viewports close to a
   neutral grey so that gold, white metal and gem colours read true. The
   Layers panel and the panels' title bars use Lilivy's own icons, and the
   Osnap buttons are toggles that show when they are on.
+- **Five colour themes.** **View > Theme** changes the whole window at once,
+  views and icons included, to Green (Lilivy's own, and the first start's),
+  Dark, Light, Gray or Blue, and the choice is remembered.
 - **A ribbon and Quick Commands.** Every modeling command is also a button,
   with an icon of its own. The ribbon at the top groups them under Curve,
   Surface, Solid, Transform and View tabs, and remembers the tab last shown;

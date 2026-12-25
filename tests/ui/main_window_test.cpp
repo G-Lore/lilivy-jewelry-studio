@@ -88,6 +88,7 @@
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/properties_panel.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
@@ -1674,6 +1675,31 @@ private Q_SLOTS:
             QVERIFY(!panel->grid_snap().has_value());
             QVERIFY(!panel->ortho());
         }
+    }
+
+    // View > Theme lists the five themes, the one in use checked; choosing
+    // one changes the application at once and is kept for the next start.
+    void theme_menu_changes_and_keeps_the_theme() {
+        auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
+        QVERIFY(app != nullptr);
+        const auto back_to_green = qScopeGuard([app] { set_theme(*app, Theme::Green); });
+        DocumentController document;
+        MainWindow window(document);
+        const auto* const menu = window.findChild<QMenu*>(u"theme"_s);
+        QVERIFY(menu != nullptr);
+        QCOMPARE(menu->actions().size(), static_cast<qsizetype>(kThemes.size()));
+        QAction* const green = menu_action(window, u"theme"_s, u"theme_green"_s);
+        QAction* const light = menu_action(window, u"theme"_s, u"theme_light"_s);
+        QVERIFY(green != nullptr && light != nullptr);
+        QVERIFY(green->isChecked());
+        QVERIFY(!light->isChecked());
+
+        light->trigger();
+        QCOMPARE(current_theme(), Theme::Light);
+        QCOMPARE(window.palette().color(QPalette::Window), qcolour(Token::BgPanel));
+        QVERIFY(light->isChecked());
+        QVERIFY(!green->isChecked());
+        QCOMPARE(QSettings{}.value(kThemeSetting).toString(), u"light"_s);
     }
 
     // The status bar shows where a click under the cursor would put a

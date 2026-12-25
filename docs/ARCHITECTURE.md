@@ -364,14 +364,20 @@ from a `.lilivy` file.
   beside the file and moved over it (`staged_file.hpp`), so that a failure or
   a cancel leaves the one that was there.
 - **The theme:** `apply_theme` (`theme.hpp`) gives the whole application
-  the Fusion style, the dark colour scheme, a palette and a style sheet,
-  all built from one table of colour tokens named by role (`ui::Token`,
-  ADR018), which the viewports' colours come from too. The style sheet
+  the Fusion style and the theme kept in the settings; `set_theme` changes
+  it while the application runs. Each of the five themes (`ui::Theme`,
+  ADR029) is one table of colour tokens named by role (`ui::Token`, ADR018),
+  from which come the palette, the style sheet and the viewports' colours.
+  Whatever draws in a token reads it as it paints, so the repaint that a new
+  palette brings is all a change takes. The style sheet
   only says what a palette cannot, and every rule names an object or a
   dynamic property, so a widget asks for a look by name (`chip="true"`,
   `#view_label`). `IconSet` (`icons.hpp`) renders our own SVG icons
   (`src/ui/icons/`, under `:/lilivy/icons/`) with Qt Svg, tinted with
-  the tokens per state, at 16, 20 and 32 px (ADR017).
+  the tokens per state as they are painted, through an icon engine of our
+  own (ADR017, ADR029). The docks' borders and bodies are drawn by our
+  subclasses of KDDockWidgets' views (`dock_views.hpp`), made by the view
+  factory that `apply_theme` sets.
 - **Commands as buttons:** one `constexpr` table (`kCommands`,
   `command_catalogue.hpp`) describes every command the command line
   registers, once: label, tooltip, ribbon tab and group, whether it is on
