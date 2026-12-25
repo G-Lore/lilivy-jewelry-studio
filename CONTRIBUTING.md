@@ -518,26 +518,28 @@ order (`.github/workflows/ci.yml`), on every pull request, on every push to
 scripts/check-format.sh                          # clang-format, no rewrite
 cmake --preset debug && cmake --build --preset debug   # GCC, -Werror
 ctest --preset debug -j "$(nproc)"               # unit tests
-ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind: local only
+scripts/memcheck.sh                              # Valgrind: local only
 cmake --preset asan && cmake --build --preset asan     # Clang, ASan + UBSan
 ctest --preset asan -j "$(nproc)"                # unit tests under sanitizers
 scripts/lint.sh                                  # clang-tidy + cppcheck
 ```
 
 Valgrind memcheck is the local list's line alone: CI does not run it, and no
-required check stands for it (ADR023). It runs on the whole list, `-j 4`,
-before every push, and again before the push of any commit that answers
-review findings; the pull request says so, with its wall time. On the
-16-core WSL machine the whole run took 1,195 s on its first sharded run:
-about 4,500 s of work over four processes, the longest test (Main Window)
-721 s. A branch that has not run it
-is not ready to push, however green CI is.
+required check stands for it (ADR023). It runs on the whole list before every
+push, and again before the push of any commit that answers review findings;
+the pull request says so, with its wall time. On the owner's WSL machine (24
+threads, 31 GB) the whole run took 1,087 s with nothing beside it, 17 tests at
+a time; the longest, a geometry shard, took 916 s, which no larger number
+would shorten. A branch that has not run it is not ready to push, however
+green CI is.
 
 To reproduce or fix a memcheck failure, run the one failing CTest test,
 with origins tracked; for the gumball's suite, say:
-`VALGRIND_OPTS=--track-origins=yes ctest --test-dir build/debug -T memcheck --output-on-failure -R '^lilivy_ui_tests\.gumball$'`
-(its log is `build/debug/Testing/Temporary/MemoryChecker.<n>.log`). The
-fix's regression test is shown red and green under the same command.
+`VALGRIND_OPTS=--track-origins=yes scripts/memcheck.sh -R '^lilivy_ui_tests\.gumball$'`
+(its log is `build/debug/Testing/Temporary/MemoryChecker.<n>.log`; a suite
+split into shards has the shard in the name, `main_window\.2`, and a pattern
+that matches no test is an error). The fix's regression test is shown red
+and green under the same command.
 
 The gate's options leave out `--track-origins=yes`, which doubles the run
 and only says where an uninitialised value was created; `VALGRIND_OPTS`
@@ -558,9 +560,11 @@ the longest suites several, their shards (`lilivy_ui_tests.<suite>.<i>`,
 with `--shard <i>/<count>` after the suite), and each GoogleTest executable
 several too (`lilivy_geometry_tests.<i>`, the executable with GoogleTest's
 `GTEST_TOTAL_SHARDS` and `GTEST_SHARD_INDEX`; `-R lilivy_geometry_tests`
-still runs them all). Memcheck's `-j` is fixed at 4: a process under
-Valgrind takes up to about 2 GB, so a machine with more cores than memory for
-them runs out of memory at `-j "$(nproc)"`.
+still runs them all). Memcheck's `-j` follows the memory, not the cores: a
+process under Valgrind takes up to about 1.3 GB, so a machine with more cores
+than memory for them runs out of memory at `-j "$(nproc)"`.
+`scripts/memcheck.sh` counts how many the memory available when it starts has
+room for; `MEMCHECK_JOBS=<n>` sets the number by hand.
 
 Valgrind and the sanitizers are never combined in one build: they instrument
 memory in incompatible ways, so Valgrind runs on the plain GCC `debug` build

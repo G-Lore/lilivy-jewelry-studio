@@ -25,7 +25,7 @@ Everything in the repository — commits, PRs, issues, comments, docs — is in
 scripts/check-format.sh            # format check (--fix rewrites)
 cmake --preset debug && cmake --build --preset debug     # GCC build
 ctest --preset debug -j "$(nproc)"   # unit tests (the ui tests start their own Xvfb)
-ctest --test-dir build/debug -T memcheck --output-on-failure -j 4   # Valgrind: local only, before every push (ADR023)
+scripts/memcheck.sh                # Valgrind: local only, before every push (ADR023)
 cmake --preset asan && cmake --build --preset asan       # Clang 19, ASan+UBSan
 ctest --preset asan -j "$(nproc)"    # tests under sanitizers
 scripts/lint.sh                    # clang-tidy + cppcheck (needs the asan build)
