@@ -41,6 +41,9 @@ modeler.
   refraction, dispersion and caustics; and batches of them, one design in
   many metals and views, or all the way round it.
 
+- **In your language.** The interface is in English and Spanish, with
+  Portuguese and French to come; the commands you type are the same in all.
+
 ## How it is built
 
 Two choices shape the code more than any other.

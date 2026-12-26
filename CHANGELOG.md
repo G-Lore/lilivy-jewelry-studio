@@ -303,7 +303,9 @@ Headings within a section, in this order, omitting any that are empty:
   any other. **View > Language** changes it: Lilivy keeps the choice, and
   offers to restart at once and open the design again. The commands typed in
   the Command panel stay in English in every language, so an instruction
-  written for one works in all. The reasons some imports, exports and
+  written for one works in all. New objects and layers are named in the
+  language in use, and a design begun in one language goes on in another: a
+  gem lands on the "Gems" layer that is there. The reasons some imports, exports and
   modeling commands give for a failure are still in English.
 - **A design named on the command line is opened:** `lilivy ring.lilivy`.
 - **One bar at the top of the window, on Windows.** The menus, the design's

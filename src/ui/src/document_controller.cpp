@@ -13,6 +13,7 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/standard_layers.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -54,8 +55,7 @@ QString describe_one(geometry::ModelError error) {
 
 }  // namespace
 
-DocumentController::DocumentController() {
-    document_.mark_clean();
+DocumentController::DocumentController() : document_{new_document()} {
     connect(&jobs_, &GeometryJobs::busy_changed, this, &DocumentController::busy_changed);
 }
 

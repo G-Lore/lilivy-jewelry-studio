@@ -16,7 +16,8 @@ namespace lilivy::ui {
 [[nodiscard]] core::Rgb new_layer_colour(const core::LayerTable& layers);
 
 /// The layer every new gem goes on, made by the `gem` command when the
-/// document has none, and its colour: a light neutral, the near-white of a
+/// document has none, by its English name (`standard_layer_name` has it in
+/// the language in use; so for the two below), and its colour: a light neutral, the near-white of a
 /// diamond, that shows a stone apart from the Default layer's gold, which
 /// would hide it.
 inline constexpr std::string_view kGemsLayer = "Gems";

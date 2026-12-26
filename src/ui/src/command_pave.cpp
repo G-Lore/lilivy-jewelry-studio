@@ -50,7 +50,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/gem_titles.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
-#include "lilivy/ui/layer_colours.hpp"
+#include "lilivy/ui/standard_layers.hpp"
 
 namespace lilivy::ui {
 
@@ -432,7 +432,7 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
     std::vector<Edit> parts;
     parts.reserve(stones.size() + 3);
     if (order.add_gems) {
-        parts.push_back(Edit::add_layer(std::string{kGemsLayer}, kGemsLayerColour));
+        parts.push_back(add_standard_layer(StandardLayer::Gems));
     }
     auto addition = Edit::add_object(order.target_name, order.target_layer, result,
                                      kDisplayDeflection, order.role);
@@ -523,7 +523,7 @@ void CommandPanel::run_pave(const ParsedCommand& command) {
     // the id the table will give it is known before the group is applied,
     // and nothing changes the table while the job runs (busy).
     const core::LayerTable& layers = document_->document().layers();
-    const std::optional<core::LayerId> existing = layers.id_of(kGemsLayer);
+    const std::optional<core::LayerId> existing = known_layer(layers, StandardLayer::Gems);
     const QPointer<CommandPanel> panel{this};
     run_job(tr("Pavé"), std::array{ids[0], ids[1]},
             [panel, order = PaveOrder{.stone = *stone,

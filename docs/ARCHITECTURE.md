@@ -388,6 +388,8 @@ from a `.lilivy` file.
   always asks, and says `restart_asked`, on which `main` starts the program
   anew with the design's file. Numbers have a decimal point and no grouping in
   every language, and what is typed in the command line is never translated.
+  The layers made without asking (`StandardLayer`, `standard_layers.hpp`)
+  take their name from the language and are found again under it in any.
 - **The window's frame:** the main window draws its own (ADR030).
   `TitleBar` (`title_bar.hpp`) is one bar with the icon, the menus, the
   title and the window's buttons, set as the main window's menu widget;
