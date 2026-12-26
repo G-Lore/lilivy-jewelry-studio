@@ -307,6 +307,13 @@ Headings within a section, in this order, omitting any that are empty:
   `HKEY_CURRENT_USER\Software\Lilivy\Lilivy Jewelry Studio\window` in the
   registry, and start Lilivy again. The dialogs' title bars take the theme's
   colours on Windows 11.
+- **The same title bar on Linux.** Drag the bar to move the window,
+  double-click it to maximise or restore, and drag an edge or a corner to
+  resize. On a desktop that does not let a window without a frame of the
+  system's be moved, Lilivy goes back to the system's frame at the first try.
+  To have that frame always, add a section `[window]` with the line
+  `frame=system` to `~/.config/Lilivy/Lilivy Jewelry Studio.conf`, and start
+  Lilivy again.
 - **Lilivy has its icon**, on its windows and on `lilivy.exe`.
 - **A ribbon and Quick Commands.** Every modeling command is also a button,
   with an icon of its own. The ribbon at the top groups them under Curve,

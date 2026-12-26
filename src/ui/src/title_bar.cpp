@@ -6,6 +6,7 @@
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QLayout>
 #include <QMenuBar>
 #include <QObject>
 #include <QPaintEvent>
@@ -165,6 +166,9 @@ QRect TitleBar::title_room() const {
 }
 
 QString TitleBar::shown_title() const {
+    if (only_menus_) {
+        return {};
+    }
     return fontMetrics().elidedText(full_title(), Qt::ElideMiddle, title_room().width());
 }
 
@@ -195,9 +199,21 @@ void TitleBar::toggle_maximised() {
     }
 }
 
+void TitleBar::show_only_menus() {
+    only_menus_ = true;
+    for (QAbstractButton* const button : {minimise_, maximise_, close_}) {
+        button->hide();
+    }
+    layout()->setContentsMargins(0, 0, 0, 0);
+    update();
+}
+
 void TitleBar::paintEvent(QPaintEvent* /*event*/) {
     QPainter painter(this);
     painter.fillRect(rect(), qcolour(Token::BgRaised));
+    if (only_menus_) {
+        return;
+    }
     QRect icon(0, 0, kIconSide, kIconSide);
     icon.moveCenter(QRect(0, 0, kIconPlace, height()).center());
     icon_.paint(&painter, icon);

@@ -55,10 +55,12 @@ struct StudioSettings;
 /// after one has, the Command dock is opened if it was closed, and its line
 /// has the focus, where the command's prompt and errors are.
 ///
-/// On Windows the window draws its own frame (ADR030): a `TitleBar` over the
-/// ribbon holds the menus, the title and the window's buttons. Elsewhere, and
-/// with `window/frame` set to `system` (`draws_own_frame`), the system draws
-/// the frame and the menus are in a plain menu bar under it.
+/// The window draws its own frame (ADR030): a `TitleBar` over the ribbon
+/// holds the menus, the title and the window's buttons. With `window/frame`
+/// set to `system` (`draws_own_frame`), the system draws the frame and the
+/// menus are in a plain menu bar under it. On Linux the window is frameless
+/// and `WindowGrip` moves and resizes it, or, where the desktop refuses to,
+/// it goes back to the system's frame as it stands.
 ///
 /// The File menu (object name `file`) holds New (`new`, Ctrl+N), Open…
 /// (`open`, Ctrl+O), Save (`save`, Ctrl+S) and Save As… (`save_as`,
@@ -251,6 +253,9 @@ private:
     /// The menu bar the window's menus go in: that of our own title bar, where
     /// the window draws its frame, or else a plain one.
     [[nodiscard]] QMenuBar& add_menu_bar();
+    /// Has the system draw the frame of the window as it stands, and leaves
+    /// our bar the menus: once the system has refused to move or resize it.
+    void leave_frame_to_system();
     void document_changed();
     /// Sets the window's title from the design's file and whether it is saved.
     void update_title();

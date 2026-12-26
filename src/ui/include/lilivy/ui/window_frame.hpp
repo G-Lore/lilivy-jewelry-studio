@@ -14,7 +14,7 @@ namespace lilivy::ui {
 enum class FrameArea : std::uint8_t {
     Client,      ///< The window's own: its contents, and the menus in the bar.
     Caption,     ///< The bar itself: moves the window, and a double-click maximises it.
-    SystemMenu,  ///< The bar's icon, which opens the system's menu of the window.
+    SystemMenu,  ///< The bar's icon: the system's menu on Windows, `Caption` on Linux.
     Minimise,
     Maximise,  ///< Restore, while the window is maximised.
     Close,
@@ -51,8 +51,8 @@ struct FrameLayout {
 /// `system`, or anything else, none included, for us.
 inline constexpr QStringView kFrameSetting = u"window/frame";
 
-/// Whether the main window draws its own frame, by `kFrameSetting`. Never
-/// but on Windows: elsewhere the system draws it.
+/// Whether the main window draws its own frame, by `kFrameSetting`. Only on
+/// Windows and Linux: elsewhere the system draws it.
 [[nodiscard]] bool draws_own_frame();
 
 }  // namespace lilivy::ui

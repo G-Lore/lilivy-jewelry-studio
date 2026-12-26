@@ -33,7 +33,8 @@ namespace lilivy::ui {
 /// this one's place, and delete it.
 ///
 /// It moves and resizes nothing itself: `frame_layout` says where its parts
-/// are, and the platform's code asks `hit_area` what each point is.
+/// are, and what does (`WindowGrip`, or the system through the platform's
+/// code) asks `hit_area` what each point is.
 class TitleBar final : public QWidget {
     Q_OBJECT
 
@@ -67,6 +68,10 @@ public:
     /// Maximises or restores the window, as its button does.
     void toggle_maximised();
 
+    /// Shows the menus alone from now on, as a menu bar does: for a window
+    /// that goes back to the system's frame, which has the rest.
+    void show_only_menus();
+
 protected:
     void paintEvent(QPaintEvent* event) override;
     /// Follows the window's title, mark, state and activation.
@@ -89,6 +94,7 @@ private:
     QAbstractButton* minimise_;
     QAbstractButton* maximise_;
     QAbstractButton* close_;
+    bool only_menus_ = false;
 };
 
 }  // namespace lilivy::ui

@@ -4,7 +4,7 @@
 #include <QPoint>
 #include <QtGlobal>
 
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 #include <QSettings>
 #include <QString>
 #endif
@@ -69,7 +69,7 @@ FrameArea hit_area(const FrameLayout& layout, QPoint point) noexcept {
 }
 
 bool draws_own_frame() {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     return QSettings{}.value(kFrameSetting).toString() != QStringView(u"system");
 #else
     return false;
