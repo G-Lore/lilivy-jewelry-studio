@@ -298,6 +298,7 @@ Headings within a section, in this order, omitting any that are empty:
 - **Five colour themes.** **View > Theme** changes the whole window at once,
   views and icons included, to Green (Lilivy's own, and the first start's),
   Dark, Light, Gray or Blue, and the choice is remembered.
+- **Lilivy has its icon**, on its windows and on `lilivy.exe`.
 - **A ribbon and Quick Commands.** Every modeling command is also a button,
   with an icon of its own. The ribbon at the top groups them under Curve,
   Surface, Solid, Transform and View tabs, and remembers the tab last shown;

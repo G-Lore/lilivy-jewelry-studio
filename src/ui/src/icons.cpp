@@ -42,6 +42,9 @@ constexpr auto kAuthoredAccent = "#7D914D";
 /// The width of a file's grid, in its own units.
 constexpr double kGridUnits = 24.0;
 
+/// The largest size the brand's small icon is for (`docs/brand/README.md`).
+constexpr int kLargestSmallIcon = 32;
+
 /// How wide the stroke is drawn, in pixels: at the ribbon's size, in
 /// proportion above it, and at every smaller size.
 constexpr double kRibbonStroke = 2.0;
@@ -185,6 +188,22 @@ private:
 };
 
 }  // namespace
+
+QIcon application_icon() {
+    QSvgRenderer small(u":/lilivy/brand/icon-small.svg"_s);
+    QSvgRenderer large(u":/lilivy/brand/app-icon.svg"_s);
+    QIcon icon;
+    for (const int size : kApplicationIconSizes) {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        (size <= kLargestSmallIcon ? small : large).render(&painter, QRectF(0, 0, size, size));
+        painter.end();
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
 
 QIcon IconSet::icon(std::string_view name) const {
     if (const auto found = icons_.find(name); found != icons_.end()) {

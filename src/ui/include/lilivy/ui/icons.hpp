@@ -20,6 +20,14 @@ inline constexpr int kPanelIconSize = 20;
 inline constexpr int kRibbonIconSize = 32;
 inline constexpr std::array kIconSizes{kTitleBarIconSize, kPanelIconSize, kRibbonIconSize};
 
+/// Lilivy's own icon, for its windows: `docs/brand/icon-small.svg` up to 32
+/// pixels and `docs/brand/app-icon.svg` above, as the brand asks. `lilivy.exe`
+/// carries the same pictures (`src/app/lilivy.ico`).
+[[nodiscard]] QIcon application_icon();
+
+/// The pixel sizes `application_icon` holds, smallest first.
+inline constexpr std::array kApplicationIconSizes{16, 20, 24, 32, 48, 64, 256};
+
 /// The application's icons: our own SVG drawings under `:/lilivy/icons/`
 /// (`src/ui/icons/<name>.svg`), rendered with Qt Svg and tinted with the
 /// theme's tokens (ADR017).

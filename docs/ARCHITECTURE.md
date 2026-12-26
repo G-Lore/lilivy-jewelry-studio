@@ -593,10 +593,10 @@ from a `.lilivy` file.
   trip none of its checks, so the layer has no `.clang-tidy` of its own.
 
 The application's entry point, `src/app/main.cpp` (the `lilivy`
-executable), starts Qt and KDDockWidgets, themes the application,
-creates the `DocumentController`, which holds an empty document, and the
-`MainWindow` on it, and shows the window; it holds nothing a test would
-want to reach.
+executable), starts Qt and KDDockWidgets, themes the application
+and gives it its icon, creates the `DocumentController`, which holds an
+empty document, and the `MainWindow` on it, and shows the window; it holds
+nothing a test would want to reach.
 
 ## Components
 
