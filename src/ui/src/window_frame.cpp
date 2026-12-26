@@ -2,6 +2,12 @@
 #include "lilivy/ui/window_frame.hpp"
 
 #include <QPoint>
+#include <QtGlobal>
+
+#ifdef Q_OS_WIN
+#include <QSettings>
+#include <QString>
+#endif
 
 #include <algorithm>
 #include <optional>
@@ -60,6 +66,14 @@ FrameArea hit_area(const FrameLayout& layout, QPoint point) noexcept {
         return FrameArea::Client;
     }
     return layout.bar.contains(point) ? FrameArea::Caption : FrameArea::Client;
+}
+
+bool draws_own_frame() {
+#ifdef Q_OS_WIN
+    return QSettings{}.value(kFrameSetting).toString() != QStringView(u"system");
+#else
+    return false;
+#endif
 }
 
 }  // namespace lilivy::ui

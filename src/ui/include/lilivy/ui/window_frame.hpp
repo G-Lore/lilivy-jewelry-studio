@@ -3,6 +3,7 @@
 
 #include <QPoint>
 #include <QRect>
+#include <QStringView>
 
 #include <cstdint>
 
@@ -45,5 +46,13 @@ struct FrameLayout {
 /// along them as they are deep, so that it can be hit), and what is in the
 /// bar before the bar. A point outside the window is `Client`.
 [[nodiscard]] FrameArea hit_area(const FrameLayout& layout, QPoint point) noexcept;
+
+/// The setting (`QSettings`) that says who draws the main window's frame:
+/// `system`, or anything else, none included, for us.
+inline constexpr QStringView kFrameSetting = u"window/frame";
+
+/// Whether the main window draws its own frame, by `kFrameSetting`. Never
+/// but on Windows: elsewhere the system draws it.
+[[nodiscard]] bool draws_own_frame();
 
 }  // namespace lilivy::ui

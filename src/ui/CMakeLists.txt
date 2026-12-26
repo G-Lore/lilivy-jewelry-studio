@@ -89,7 +89,9 @@ add_library(lilivy_ui STATIC
     src/title_bar.cpp
     src/viewport.cpp
     src/viewport_grid.cpp
-    src/window_frame.cpp)
+    src/window_frame.cpp
+    src/window_frame_native.hpp
+    src/window_frame_win.cpp)
 add_library(lilivy::ui ALIAS lilivy_ui)
 
 set_target_properties(lilivy_ui PROPERTIES AUTOMOC ON)

@@ -42,6 +42,10 @@ Rules marked **[tool]** are enforced automatically in CI and block merges.
 
 1. No C-style casts; no `reinterpret_cast`; no `const_cast`.
    **[tool: -Wold-style-cast, cppcoreguidelines-pro-type-*]**
+   The one exception is Win32, whose interface passes pointers as integers
+   (ADR030): `src/ui/src/window_frame_win.cpp`, the only file under `src/`
+   that calls it, and its test, `tests/ui/window_frame_test.cpp`, may use
+   `reinterpret_cast` for them. clang-tidy does not see that code.
 2. No implicit narrowing or sign conversion. **[tool: -Wconversion -Wsign-conversion]**
 3. Physical quantities use strong types (`Millimetres`, not `double`).
 4. Classes enforce their invariants in the constructor or a factory; an

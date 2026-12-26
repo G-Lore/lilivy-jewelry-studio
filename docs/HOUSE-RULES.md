@@ -179,7 +179,8 @@ run · `convention` = discipline, not machine-checked.
   arrays, no implicit narrowing, errors returned as `std::expected`, no
   exception leaves our code. `CI` (clang-tidy `WarningsAsErrors: '*'`,
   cppcheck, `-Wconversion -Wold-style-cast …` under `-Werror`) for most of
-  it, `convention` for the rest ·
+  it, `convention` for the rest. `reinterpret_cast` is allowed in the one
+  Win32 file and its test (ADR030) ·
   [CODING_STANDARD.md](CODING_STANDARD.md),
   [ADR008](architecture-decisions/adr008-safe-cpp-subset.md)
 - **Warnings are errors on every compiler**, our targets only — third-party

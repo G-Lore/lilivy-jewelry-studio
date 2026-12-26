@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QByteArray>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QColor>
@@ -37,6 +38,7 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QtTypes>
 
 #include <algorithm>
 #include <expected>
@@ -80,10 +82,13 @@
 #include "lilivy/ui/status_toggles.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/theme.hpp"
+#include "lilivy/ui/title_bar.hpp"
 #include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
+#include "lilivy/ui/window_frame.hpp"
 #include "staged_file.hpp"
+#include "window_frame_native.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -225,9 +230,10 @@ MainWindow::MainWindow(DocumentController& document)
     addDockWidget(layers_.get(), KDDockWidgets::Location_OnRight);
     addDockWidget(properties_.get(), KDDockWidgets::Location_OnBottom, layers_.get());
 
+    QMenuBar& menus = add_menu_bar();
     // The menu bar owns the menus, and the menus their actions (Qt parent
     // ownership, inside Qt).
-    QMenu* file = menuBar()->addMenu(tr("&File"));
+    QMenu* file = menus.addMenu(tr("&File"));
     file->setObjectName(u"file"_s);
     QAction* new_action = file->addAction(tr("&New"));
     new_action->setObjectName(u"new"_s);
@@ -261,7 +267,7 @@ MainWindow::MainWindow(DocumentController& document)
     print_action->setObjectName(u"export_for_printing"_s);
     connect(print_action, &QAction::triggered, this, &MainWindow::choose_print);
 
-    QMenu* edit = menuBar()->addMenu(tr("&Edit"));
+    QMenu* edit = menus.addMenu(tr("&Edit"));
     edit->setObjectName(u"edit"_s);
     undo_ = edit->addAction(tr("&Undo"));
     undo_->setObjectName(u"undo"_s);
@@ -309,7 +315,7 @@ MainWindow::MainWindow(DocumentController& document)
             });
     }
 
-    QMenu* view = menuBar()->addMenu(tr("&View"));
+    QMenu* view = menus.addMenu(tr("&View"));
     view->setObjectName(u"view"_s);
     add_toggle(*view, *quick_);
     add_toggle(*view, *recent_);
@@ -408,6 +414,17 @@ MainWindow::MainWindow(DocumentController& document)
 // Out of line: DockWidget is incomplete in the header. The members delete the
 // docks here, while the layout that holds the open ones still exists.
 MainWindow::~MainWindow() = default;
+
+QMenuBar& MainWindow::add_menu_bar() {
+    // Only here is `menuBar()` called: it would replace our bar with an empty
+    // menu bar.
+    if (!draws_own_frame()) {
+        return *menuBar();
+    }
+    title_bar_ = &make_child<TitleBar>(*this, *this, icons_);
+    setMenuWidget(title_bar_);
+    return title_bar_->menu_bar();
+}
 
 void MainWindow::document_changed() {
     const geometry::Document& document = document_->document();
@@ -557,6 +574,16 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     } else {
         event->ignore();
     }
+}
+
+bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
+    if (title_bar_ != nullptr) {
+        if (const auto answer = detail::frame_message(*this, *title_bar_, type, message)) {
+            *result = *answer;
+            return true;
+        }
+    }
+    return KDDockWidgets::QtWidgets::MainWindow::nativeEvent(type, message, result);
 }
 
 void MainWindow::choose_new() {
