@@ -119,8 +119,9 @@ inline constexpr std::array kTokens{
 
 /// Themes `app` as it starts: the Fusion style (the same drawing on every
 /// platform), the platform's UI font at a fixed pixel size, the theme kept
-/// in the settings (`set_theme`), and our own icons (`IconSet`) on the close
-/// and float buttons of the docks' title bars. Called once, after the
+/// in the settings (`set_theme`), our own icons (`IconSet`) on the close and
+/// float buttons of the docks' title bars, and, on Windows, the theme's colours
+/// on the frames the system draws (`SystemFrames`). Called once, after the
 /// application is named, which says whose settings to read, and KDDockWidgets'
 /// front end is chosen (the library's configuration aborts the process
 /// without one), and before any widget exists.

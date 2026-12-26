@@ -36,6 +36,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/selection.hpp
     include/lilivy/ui/status_toggles.hpp
     include/lilivy/ui/studio_settings.hpp
+    include/lilivy/ui/system_frames.hpp
     include/lilivy/ui/view_area.hpp
     include/lilivy/ui/theme.hpp
     include/lilivy/ui/title_bar.hpp
@@ -83,6 +84,7 @@ add_library(lilivy_ui STATIC
     src/staged_file.hpp
     src/status_toggles.cpp
     src/studio_settings.cpp
+    src/system_frames.cpp
     src/view_area.cpp
     src/theme.cpp
     src/theme_colours.hpp
@@ -205,6 +207,10 @@ target_link_libraries(lilivy_ui
     # The icons are rendered from SVG by our own code (ADR017); no header of
     # the library names Qt Svg.
     PRIVATE Qt6::Svg Threads::Threads)
+if(WIN32)
+    # The colours of the frames Windows draws (window_frame_win.cpp).
+    target_link_libraries(lilivy_ui PRIVATE dwmapi)
+endif()
 
 target_compile_features(lilivy_ui PUBLIC cxx_std_23)
 lilivy_set_warnings(lilivy_ui)
