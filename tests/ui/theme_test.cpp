@@ -7,6 +7,7 @@
 #include <kddockwidgets/qtwidgets/views/DockWidget.h>
 #include <kddockwidgets/qtwidgets/views/Group.h>
 #include <kddockwidgets/qtwidgets/views/MainWindow.h>
+#include <kddockwidgets/qtwidgets/views/TitleBar.h>
 
 #include <QApplication>
 #include <QColor>
@@ -16,6 +17,8 @@
 #include <QObject>
 #include <QPalette>
 #include <QPixmap>
+#include <QPoint>
+#include <QRect>
 #include <QSettings>
 #include <QSize>
 #include <QString>
@@ -25,6 +28,7 @@
 #include <QWidget>
 #include <QtLogging>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -237,6 +241,47 @@ private Q_SLOTS:
             for (int x = 1; x < drawn.width() / 2; ++x) {
                 QCOMPARE(drawn.pixelColor(x, middle), qcolour(Token::BgPanel));
             }
+        }
+    }
+
+    // A floating dock's title bar follows the theme too, from one to the next
+    // while it floats: its body is the panel's colour, and the letters of its
+    // title go most of the way to the primary text's (they are thinner than a
+    // pixel here and there).
+    void floating_title_bars_take_the_theme() {
+        using KDDockWidgets::QtWidgets::DockWidget;
+        DockWidget dock(u"floating_title"_s);
+        dock.setTitle(u"HHHH"_s);
+        dock.setWidget(&make_child<QWidget>(dock));
+        dock.resize(400, 200);
+        dock.open();
+        QWidget* const window = dock.QWidget::window();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const QWidget* bar = nullptr;
+        for (const auto* const each : window->findChildren<KDDockWidgets::QtWidgets::TitleBar*>()) {
+            if (each->QWidget::isVisible()) {
+                bar = each;
+            }
+        }
+        QVERIFY(bar != nullptr);
+        for (const Theme theme : {Theme::Green, Theme::Light, Theme::Blue}) {
+            set_theme(application(), theme);
+            QImage drawn(window->size(), QImage::Format_RGB32);
+            window->render(&drawn);
+            const QImage title = drawn.copy(QRect(bar->mapTo(window, QPoint()), bar->size()));
+            const int body = qcolour(Token::BgPanel).lightness();
+            const int whole = qcolour(Token::TextPrimary).lightness() - body;
+            int most = 0;  // In hundredths of the way from the body to the text.
+            for (int y = 2; y < title.height(); ++y) {
+                for (int x = 2; x < title.width() / 2; ++x) {
+                    const int step = title.pixelColor(x, y).lightness() - body;
+                    most = std::max(most, step * 100 / whole);
+                }
+            }
+            QCOMPARE(title.pixelColor(title.width() / 2, title.height() / 2),
+                     qcolour(Token::BgPanel));
+            QVERIFY2(most > 60 && most <= 100,
+                     qPrintable(u"%1: %2 %"_s.arg(theme_key(theme)).arg(most)));
         }
     }
 
