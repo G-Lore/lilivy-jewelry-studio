@@ -30,9 +30,10 @@ using namespace Qt::StringLiterals;
 /// What plain solids are shown in when nothing in the design is metal.
 constexpr core::Alloy kFirstMetal = core::Alloy::Gold18kYellow;
 
-QString translated(const char* text) {
-    return QCoreApplication::translate("lilivy::ui::Studio", text);
-}
+/// What this file says to the user, in the context of the studio.
+struct Texts {
+    Q_DECLARE_TR_FUNCTIONS(lilivy::ui::Studio)
+};
 
 /// How many objects are cast in one alloy.
 struct Cast {
@@ -85,8 +86,8 @@ std::expected<RenderOrder, QString> render_order(const geometry::Document& docum
     if (order.parts.empty()) {
         return std::unexpected(
             document.model().objects().empty()
-                ? translated("Nothing to render: the document is empty")
-                : translated("Nothing to render: no object on a visible layer has a surface"));
+                ? Texts::tr("Nothing to render: the document is empty")
+                : Texts::tr("Nothing to render: no object on a visible layer has a surface"));
     }
     order.plain = plain.size();
     order.plain_metal = settings.metal.value_or(most_used(casts));
@@ -97,17 +98,17 @@ std::expected<RenderOrder, QString> render_order(const geometry::Document& docum
 }
 
 QString render_summary(const RenderOrder& order) {
-    QStringList said{order.parts.size() == 1 ? translated("1 object")
-                                             : translated("%1 objects").arg(order.parts.size())};
+    QStringList said{order.parts.size() == 1 ? Texts::tr("1 object")
+                                             : Texts::tr("%1 objects").arg(order.parts.size())};
     if (order.plain > 0) {
-        said << translated("%1 with no metal of its own, shown in %2")
+        said << Texts::tr("%1 with no metal of its own, shown in %2")
                     .arg(order.plain)
                     .arg(alloy_title(order.plain_metal));
     }
     if (order.without_surface > 0) {
         said << (order.without_surface == 1
-                     ? translated("1 curve left out")
-                     : translated("%1 curves left out").arg(order.without_surface));
+                     ? Texts::tr("1 curve left out")
+                     : Texts::tr("%1 curves left out").arg(order.without_surface));
     }
     return said.join(u"; "_s);
 }

@@ -32,6 +32,12 @@ inline QString command_placeholder() {
     return CommandPanel::tr("Type a command; Tab completes it");
 }
 
+/// What `argument` is called when it is asked for, translated, in lower
+/// case: "radius", or "centre point" for the point named `centre`. Empty for
+/// one that has no title, which no required argument may be. The names in
+/// the specs stay in English, as what is typed does.
+[[nodiscard]] QString argument_title(const core::ArgumentSpec& argument);
+
 using Made = std::expected<geometry::Shape, geometry::GeometryError>;
 
 /// How near neighbouring girdles of stones set by a command may come under

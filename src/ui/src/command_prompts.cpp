@@ -2,14 +2,17 @@
 // The command panel's waits: for the arguments a command was typed
 // without, and for the edges a fillet or a chamfer rounds. The commands
 // themselves are in command_panel.cpp.
+#include <QCoreApplication>
 #include <QCursor>
 #include <QGuiApplication>
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
+#include <QtGlobal>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +20,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -56,6 +60,7 @@ using core::ArgumentKind;
 using core::ArgumentSpec;
 using core::Millimetres;
 using core::ParsedCommand;
+using detail::argument_title;
 using detail::command_placeholder;
 using detail::kPrompt;
 using detail::length_at;
@@ -82,6 +87,46 @@ bool takes_a_click(const ArgumentSpec& spec) {
     return spec.kind == ArgumentKind::Point && !name.ends_with("direction") &&
            !name.ends_with("vector");
 }
+
+/// Every argument a command asks for, as a person calls it. A point that its
+/// name does not say is one has " point" after it.
+constexpr std::array kArgumentTitles{
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "alloy"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "angle"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "axis direction"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "axis point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "base point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "base radius"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "centre point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "corner point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "cut"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "degrees"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "distance"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "end point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "factor"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "from point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "gap"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "height"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "kind"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "major"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "minor"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "name"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "opposite point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "radius"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "scale"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "size"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "start point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "thickness"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "through point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "to point"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "top radius"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "vector"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "width"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "x"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "y"),
+    QT_TRANSLATE_NOOP("lilivy::ui::Arguments", "z"),
+};
 
 core::Vec3 to_vec(const core::Point3& point) noexcept {
     return {.x = static_cast<float>(point.x),
@@ -230,6 +275,20 @@ QString surface_question() { return CommandPanel::tr("Point on surface; Enter or
 
 }  // namespace
 
+QString detail::argument_title(const core::ArgumentSpec& argument) {
+    const std::string_view name = argument.name;
+    const bool says_what =
+        name.ends_with("point") || name.ends_with("direction") || name.ends_with("vector");
+    std::string english = argument.name;
+    if (argument.kind == ArgumentKind::Point && !says_what) {
+        english += " point";
+    }
+    const std::span<const char* const> titles{kArgumentTitles};
+    const auto title = std::ranges::find(titles, std::string_view{english});
+    return title == titles.end() ? QString{}
+                                 : QCoreApplication::translate("lilivy::ui::Arguments", *title);
+}
+
 void CommandPanel::run_or_ask(core::ParsedCommand command) {
     const auto spec = registry_.spec_of(command.handler);
     if (!spec) {
@@ -286,14 +345,7 @@ void CommandPanel::ask_next() {
         run_prompted();
         return;
     }
-    // "centre" asks for the "Centre point"; a name that says what it is
-    // ("axis point", "axis direction", "vector") stands as it is.
-    QString name = QString::fromStdString(next->name);
-    const bool says_what =
-        name.endsWith(u"point"_s) || name.endsWith(u"direction"_s) || name.endsWith(u"vector"_s);
-    if (next->kind == ArgumentKind::Point && !says_what) {
-        name += u" point"_s;
-    }
+    QString name = argument_title(*next);
     QString asked;
     if (asking->command.arguments.size() >= asking->arguments.size()) {
         // One more of a repeating last argument: Enter on nothing ends it.
@@ -336,8 +388,7 @@ void CommandPanel::answer(const QString& line) {
             return;
         }
         // No command has a default for an argument yet: ask again.
-        report(tr("The %1 has no default: type it, or Esc to cancel")
-                   .arg(QString::fromStdString(next->name)));
+        report(tr("The %1 has no default: type it, or Esc to cancel").arg(argument_title(*next)));
         return;
     }
     report(kPrompt.toString() + line);
@@ -506,8 +557,8 @@ void CommandPanel::start_edge_prompt(EdgeOperation operation, const ParsedComman
     const Millimetres size = length_at(command, 0);
     if (!(size >= geometry::kModelingTolerance && size <= geometry::kModelingExtent)) {
         report_error(command.arguments.at(0).column,
-                     tr("The %1 must be from %2 mm to %3 mm")
-                         .arg(rounds ? tr("radius") : tr("distance"))
+                     (rounds ? tr("The radius must be from %1 mm to %2 mm")
+                             : tr("The distance must be from %1 mm to %2 mm"))
                          .arg(geometry::kModelingTolerance.value())
                          .arg(geometry::kModelingExtent.value()));
         return;
@@ -548,12 +599,12 @@ bool CommandPanel::take_click(const PickRequest& request) {
         const std::optional<core::ArgumentSpec> next = next_argument();
         if (!next || next->kind != ArgumentKind::Point) {
             report(tr("Type the %1: a click gives only points")
-                       .arg(next ? QString::fromStdString(next->name) : QString{}));
+                       .arg(next ? argument_title(*next) : QString{}));
             return true;
         }
         if (!takes_a_click(*next)) {
             report(tr("Type the %1: a click gives a place, not a direction")
-                       .arg(QString::fromStdString(next->name)));
+                       .arg(argument_title(*next)));
             return true;
         }
         const std::optional<ClickedPoint> clicked = clicked_point(request);

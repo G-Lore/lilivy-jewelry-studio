@@ -387,6 +387,28 @@ std::optional<QString> halo_refusal(
     return std::nullopt;
 }
 
+/// That `count` objects are in `alloy` already, or in none.
+QString already_cast(std::size_t count, const std::optional<core::Alloy>& alloy) {
+    if (!alloy) {
+        return count == 1 ? CommandPanel::tr("The object is already plain")
+                          : CommandPanel::tr("The %1 objects are already plain").arg(count);
+    }
+    const QString title = alloy_title(*alloy);
+    return count == 1 ? CommandPanel::tr("The object is already %1").arg(title)
+                      : CommandPanel::tr("The %1 objects are already %2").arg(count).arg(title);
+}
+
+/// That `count` objects have been put in `alloy`, or in none.
+QString now_cast(std::size_t count, const std::optional<core::Alloy>& alloy) {
+    if (!alloy) {
+        return count == 1 ? CommandPanel::tr("1 object is now plain")
+                          : CommandPanel::tr("%1 objects are now plain").arg(count);
+    }
+    const QString title = alloy_title(*alloy);
+    return count == 1 ? CommandPanel::tr("1 object is now %1").arg(title)
+                      : CommandPanel::tr("%1 objects are now %2").arg(count).arg(title);
+}
+
 /// The shapes of a job's inputs, in their order: owned by the job.
 std::vector<geometry::Shape> shapes_of(std::span<const JobInput> inputs) {
     std::vector<geometry::Shape> shapes;
@@ -616,6 +638,12 @@ bool CommandPanel::eventFilter(QObject* watched, QEvent* event) {
 
 void CommandPanel::add_command(const std::string& name, std::vector<ArgumentSpec> arguments,
                                Handler handler) {
+    // One without a title could not be asked for in any other language.
+    for (const ArgumentSpec& argument : arguments) {
+        if (!argument.optional && detail::argument_title(argument).isEmpty()) {
+            qFatal("The argument '%s' of '%s' has no title", argument.name.c_str(), name.c_str());
+        }
+    }
     const core::HandlerId id{static_cast<std::uint32_t>(handlers_.size())};
     if (!registry_.add({.name = name, .arguments = std::move(arguments), .handler = id})) {
         qFatal("Cannot register the command '%s'", name.c_str());
@@ -780,7 +808,7 @@ void CommandPanel::run_box(const ParsedCommand& command) {
     const Millimetres size_x = length_at(command, 0);
     const Millimetres size_y = length_at(command, 1);
     const Millimetres size_z = length_at(command, 2);
-    add_shape("Box", geometry::make_box(size_x, size_y, size_z),
+    add_shape(tr("Box"), geometry::make_box(size_x, size_y, size_z),
               tr("Added a %1 × %2 × %3 mm box")
                   .arg(size_x.value())
                   .arg(size_y.value())
@@ -880,32 +908,32 @@ void CommandPanel::run_select_none(const ParsedCommand& /*command*/) {
 }
 
 void CommandPanel::run_line(const ParsedCommand& command) {
-    add_shape("Line", geometry::make_line(point_at(command, 0), point_at(command, 1)),
+    add_shape(tr("Line"), geometry::make_line(point_at(command, 0), point_at(command, 1)),
               tr("Added a line"));
 }
 
 void CommandPanel::run_polyline(const ParsedCommand& command) {
     const Run run = run_from(command);
-    add_shape("Polyline", geometry::make_polyline(run.points, run.closed),
+    add_shape(tr("Polyline"), geometry::make_polyline(run.points, run.closed),
               run.closed ? tr("Added a closed polyline of %1 points").arg(run.points.size())
                          : tr("Added a polyline of %1 points").arg(run.points.size()));
 }
 
 void CommandPanel::run_circle(const ParsedCommand& command) {
     const Millimetres radius = length_at(command, 1);
-    add_shape("Circle", geometry::make_circle(point_at(command, 0), kUp, radius),
+    add_shape(tr("Circle"), geometry::make_circle(point_at(command, 0), kUp, radius),
               tr("Added a circle of radius %1 mm").arg(radius.value()));
 }
 
 void CommandPanel::run_arc(const ParsedCommand& command) {
-    add_shape("Arc",
+    add_shape(tr("Arc"),
               geometry::make_arc(point_at(command, 0), point_at(command, 1), point_at(command, 2)),
               tr("Added an arc"));
 }
 
 void CommandPanel::run_curve(const ParsedCommand& command) {
     const Run run = run_from(command);
-    add_shape("Curve", geometry::make_interpolated_curve(run.points, run.closed),
+    add_shape(tr("Curve"), geometry::make_interpolated_curve(run.points, run.closed),
               run.closed ? tr("Added a closed curve through %1 points").arg(run.points.size())
                          : tr("Added a curve through %1 points").arg(run.points.size()));
 }
@@ -913,7 +941,7 @@ void CommandPanel::run_curve(const ParsedCommand& command) {
 void CommandPanel::run_rectangle(const ParsedCommand& command) {
     const core::Point3 corner = point_at(command, 0);
     const core::Point3 opposite = point_at(command, 1);
-    add_shape("Rectangle", geometry::make_rectangle(corner, opposite),
+    add_shape(tr("Rectangle"), geometry::make_rectangle(corner, opposite),
               tr("Added a %1 × %2 mm rectangle")
                   .arg(std::abs(opposite.x - corner.x))
                   .arg(std::abs(opposite.y - corner.y)));
@@ -921,14 +949,14 @@ void CommandPanel::run_rectangle(const ParsedCommand& command) {
 
 void CommandPanel::run_sphere(const ParsedCommand& command) {
     const Millimetres radius = length_at(command, 1);
-    add_shape("Sphere", geometry::make_sphere(point_at(command, 0), radius),
+    add_shape(tr("Sphere"), geometry::make_sphere(point_at(command, 0), radius),
               tr("Added a sphere of radius %1 mm").arg(radius.value()));
 }
 
 void CommandPanel::run_cylinder(const ParsedCommand& command) {
     const Millimetres radius = length_at(command, 2);
     const Millimetres height = length_at(command, 3);
-    add_shape("Cylinder",
+    add_shape(tr("Cylinder"),
               geometry::make_cylinder(point_at(command, 0), vector_at(command, 1), radius, height),
               tr("Added a cylinder of radius %1 mm and height %2 mm")
                   .arg(radius.value())
@@ -939,7 +967,7 @@ void CommandPanel::run_cone(const ParsedCommand& command) {
     const Millimetres base_radius = length_at(command, 2);
     const Millimetres top_radius = length_at(command, 3);
     const Millimetres height = length_at(command, 4);
-    add_shape("Cone",
+    add_shape(tr("Cone"),
               geometry::make_cone(point_at(command, 0), vector_at(command, 1), base_radius,
                                   top_radius, height),
               tr("Added a cone of radii %1 and %2 mm and height %3 mm")
@@ -951,7 +979,7 @@ void CommandPanel::run_cone(const ParsedCommand& command) {
 void CommandPanel::run_torus(const ParsedCommand& command) {
     const Millimetres major = length_at(command, 2);
     const Millimetres minor = length_at(command, 3);
-    add_shape("Torus",
+    add_shape(tr("Torus"),
               geometry::make_torus(point_at(command, 0), vector_at(command, 1), major, minor),
               tr("Added a torus of radii %1 and %2 mm").arg(major.value()).arg(minor.value()));
 }
@@ -968,7 +996,7 @@ void CommandPanel::run_extrude(const ParsedCommand& command) {
         made.push_back(geometry::extrude(profile, along, geometry::is_flat_closed_curve(profile)));
     }
     add_shapes(
-        "Extrusion", made,
+        tr("Extrusion"), made,
         made.size() == 1 ? tr("Extruded 1 curve") : tr("Extruded %1 curves").arg(made.size()));
 }
 
@@ -986,7 +1014,7 @@ void CommandPanel::run_revolve(const ParsedCommand& command) {
         made.push_back(geometry::revolve(profile, axis_point, axis, static_cast<double>(degrees),
                                          geometry::is_flat_closed_curve(profile)));
     }
-    add_shapes("Revolution", made,
+    add_shapes(tr("Revolution"), made,
                made.size() == 1 ? tr("Revolved 1 curve %1°").arg(degrees)
                                 : tr("Revolved %1 curves %2°").arg(made.size()).arg(degrees));
 }
@@ -998,10 +1026,9 @@ void CommandPanel::run_sweep_one(const ParsedCommand& /*command*/) {
         return;
     }
     const auto profiles = std::span{*picked}.subspan(1);
-    add_shape(
-        "Sweep", geometry::sweep1(picked->front(), profiles, all_flat_closed(profiles)),
-        tr("Swept %1 along the rail")
-            .arg(profiles.size() == 1 ? tr("1 profile") : tr("%1 profiles").arg(profiles.size())));
+    add_shape(tr("Sweep"), geometry::sweep1(picked->front(), profiles, all_flat_closed(profiles)),
+              profiles.size() == 1 ? tr("Swept 1 profile along the rail")
+                                   : tr("Swept %1 profiles along the rail").arg(profiles.size()));
 }
 
 void CommandPanel::run_sweep_two(const ParsedCommand& /*command*/) {
@@ -1012,7 +1039,7 @@ void CommandPanel::run_sweep_two(const ParsedCommand& /*command*/) {
     }
     // Always a solid: the profile of a two-rail sweep is closed and flat,
     // or refused.
-    add_shape("Sweep", geometry::sweep2(picked->at(0), picked->at(1), picked->at(2), true),
+    add_shape(tr("Sweep"), geometry::sweep2(picked->at(0), picked->at(1), picked->at(2), true),
               tr("Swept the profile along the two rails"));
 }
 
@@ -1022,7 +1049,7 @@ void CommandPanel::run_loft(const ParsedCommand& /*command*/) {
     if (!sections) {
         return;
     }
-    add_shape("Loft", geometry::loft(*sections, all_flat_closed(*sections)),
+    add_shape(tr("Loft"), geometry::loft(*sections, all_flat_closed(*sections)),
               tr("Lofted %1 sections").arg(sections->size()));
 }
 
@@ -1059,7 +1086,8 @@ void CommandPanel::run_difference(const ParsedCommand& /*command*/) {
             return geometry::boolean_difference(shapes.front(), std::span{shapes}.subspan(1),
                                                 interrupt);
         },
-        tr("Took %1 from the target").arg(tools == 1 ? tr("1 tool") : tr("%1 tools").arg(tools)));
+        tools == 1 ? tr("Took 1 tool from the target")
+                   : tr("Took %1 tools from the target").arg(tools));
 }
 
 void CommandPanel::run_intersection(const ParsedCommand& /*command*/) {
@@ -1112,7 +1140,6 @@ void CommandPanel::run_metal(const ParsedCommand& command) {
         }
         alloy = *parsed;
     }
-    const QString what = alloy ? alloy_title(*alloy) : tr("plain");
     const core::ObjectRole target =
         alloy ? core::ObjectRole{core::Metal{.alloy = *alloy}} : core::ObjectRole{core::Plain{}};
     // Only the objects it changes: an edit that changes nothing would take a
@@ -1125,13 +1152,10 @@ void CommandPanel::run_metal(const ParsedCommand& command) {
         }
     }
     if (parts.empty()) {
-        report(ids.size() == 1 ? tr("The object is already %1").arg(what)
-                               : tr("The %1 objects are already %2").arg(ids.size()).arg(what));
+        report(already_cast(ids.size(), alloy));
         return;
     }
-    const QString done = parts.size() == 1
-                             ? tr("1 object is now %1").arg(what)
-                             : tr("%1 objects are now %2").arg(parts.size()).arg(what);
+    const QString done = now_cast(parts.size(), alloy);
     // One edit, one undo step; an object on a locked layer refuses all of it.
     push(Edit::group(std::move(parts)), done);
 }
@@ -1329,8 +1353,9 @@ void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
                                             QString::fromStdString(cutter.error().message))
                                        .toStdString()});
                 }
-                auto added =
-                    Edit::add_object("Cutter — " + stone.name, layer, *cutter, kDisplayDeflection);
+                auto added = Edit::add_object(
+                    tr("Cutter — %1").arg(QString::fromStdString(stone.name)).toStdString(), layer,
+                    *cutter, kDisplayDeflection);
                 if (!added) {
                     return std::unexpected(added.error());
                 }
@@ -1423,8 +1448,9 @@ void CommandPanel::run_head(const ParsedCommand& command) {
                                             QString::fromStdString(head.error().message))
                                        .toStdString()});
                 }
-                auto added =
-                    Edit::add_object("Head — " + stone.name, layer, *head, kDisplayDeflection);
+                auto added = Edit::add_object(
+                    tr("Head — %1").arg(QString::fromStdString(stone.name)).toStdString(), layer,
+                    *head, kDisplayDeflection);
                 if (!added) {
                     return std::unexpected(added.error());
                 }
@@ -1512,17 +1538,20 @@ void CommandPanel::run_halo(const ParsedCommand& command) {
                                   QString::fromStdString(centre_object.name));
     run_edit_job(
         tr("Halo"), {},
-        [order = HaloOrder{.centre = *centre,
-                           .halo = *halo,
-                           .prongs = prongs,
-                           .stones = layout->stones,
-                           .stone_name = gem_object_name(*probe),
-                           .frame_name = "Halo — " + centre_object.name,
-                           .gems_layer = gems_layer,
-                           .settings_layer = settings_layer,
-                           .add_gems = !gems_existing,
-                           .add_settings = !settings_existing}](
-            std::span<const JobInput> /*inputs*/, const geometry::Interrupt& interrupt) {
+        [order =
+             HaloOrder{
+                 .centre = *centre,
+                 .halo = *halo,
+                 .prongs = prongs,
+                 .stones = layout->stones,
+                 .stone_name = gem_object_name(*probe),
+                 .frame_name =
+                     tr("Halo — %1").arg(QString::fromStdString(centre_object.name)).toStdString(),
+                 .gems_layer = gems_layer,
+                 .settings_layer = settings_layer,
+                 .add_gems = !gems_existing,
+                 .add_settings = !settings_existing}](std::span<const JobInput> /*inputs*/,
+                                                      const geometry::Interrupt& interrupt) {
             return halo_edit(order, interrupt);
         },
         done);
@@ -2148,11 +2177,11 @@ void CommandPanel::replace_selection_job(QString title, ResultBody result, Shape
         std::move(done));
 }
 
-void CommandPanel::add_shape(const std::string& name,
+void CommandPanel::add_shape(const QString& name,
                              const std::expected<geometry::Shape, geometry::GeometryError>& shape,
                              const QString& done) {
     auto edit = shape.and_then([this, &name](const geometry::Shape& made) {
-        return Edit::add_object(name, document_->document().layers().current(), made,
+        return Edit::add_object(name.toStdString(), document_->document().layers().current(), made,
                                 kDisplayDeflection);
     });
     if (!edit) {
@@ -2162,14 +2191,14 @@ void CommandPanel::add_shape(const std::string& name,
     push(*std::move(edit), done);
 }
 
-void CommandPanel::add_shapes(const std::string& name, std::span<const Made> shapes,
+void CommandPanel::add_shapes(const QString& name, std::span<const Made> shapes,
                               const QString& done) {
     std::vector<Edit> additions;
     additions.reserve(shapes.size());
     const core::LayerId layer = document_->document().layers().current();
     for (std::size_t index = 0; index < shapes.size(); ++index) {
         auto edit = shapes[index].and_then([&](const geometry::Shape& made) {
-            return Edit::add_object(name, layer, made, kDisplayDeflection);
+            return Edit::add_object(name.toStdString(), layer, made, kDisplayDeflection);
         });
         if (!edit) {
             // Of several, say which: the curve's place in the selection.

@@ -341,7 +341,9 @@ QString paved_line(std::size_t count, std::size_t dropped, const QString& target
     const QString set =
         count == 1 ? CommandPanel::tr("Set 1 stone in '%1'").arg(target)
                    : CommandPanel::tr("Set %1 stones in '%2'").arg(QString::number(count), target);
-    const QString left = CommandPanel::tr("%1 dropped").arg(QString::number(dropped));
+    const QString left = dropped == 1
+                             ? CommandPanel::tr("1 dropped")
+                             : CommandPanel::tr("%1 dropped").arg(QString::number(dropped));
     if (count == 1) {
         return CommandPanel::tr("%1, %2").arg(set, left);
     }

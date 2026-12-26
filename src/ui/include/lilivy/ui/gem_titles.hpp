@@ -19,10 +19,10 @@ namespace lilivy::ui {
 /// context `lilivy::ui::Gems`.
 [[nodiscard]] QString gem_material_title(core::GemMaterial material);
 
-/// The name a new gem object takes: its cut, size and material, in
-/// English as every object's name is ("Box"), untranslated, since a name
-/// belongs to the document: "Round 1.50 mm Diamond", "Oval 7.00 x 5.00 mm
-/// Ruby".
+/// The name a new gem object takes: its cut, size and material, in the
+/// language in use, as every new object's name is (ADR031): "Round 1.50 mm
+/// Diamond", "Oval 7.00 x 5.00 mm Ruby". From then on it belongs to the
+/// document, and stays as it is in any language.
 [[nodiscard]] std::string gem_object_name(const core::Gem& gem);
 
 }  // namespace lilivy::ui

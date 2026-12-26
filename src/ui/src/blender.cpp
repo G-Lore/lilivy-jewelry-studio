@@ -44,7 +44,10 @@ constexpr auto kProgram = "blender.exe"_L1;
 constexpr auto kProgram = "blender"_L1;
 #endif
 
-QString words(const char* text) { return QCoreApplication::translate("lilivy::ui::Blender", text); }
+/// What this file says to the user, in a context lupdate sees.
+struct Texts {
+    Q_DECLARE_TR_FUNCTIONS(lilivy::ui::Blender)
+};
 
 QString in_words(const render::BlenderVersion& version) {
     return u"%1.%2.%3"_s.arg(version.major).arg(version.minor).arg(version.patch);
@@ -141,18 +144,18 @@ BlenderPlaces blender_places() {
 std::expected<Blender, QString> check_blender(const QString& path) {
     const QString program = program_for(path);
     if (program.isEmpty()) {
-        return std::unexpected(words("There is no program called \"%1\" on PATH").arg(path));
+        return std::unexpected(Texts::tr("There is no program called \"%1\" on PATH").arg(path));
     }
     const QString shown = QDir::toNativeSeparators(program);
     if (!QFileInfo(program).isFile()) {
-        return std::unexpected(words("There is no Blender at %1").arg(shown));
+        return std::unexpected(Texts::tr("There is no Blender at %1").arg(shown));
     }
 #ifdef Q_OS_WIN
     // Windows would run it in a shell, and ending that leaves the Blender
     // under it running. (On Linux both are ended: process_group.hpp.)
     const QString suffix = QFileInfo(program).suffix().toLower();
     if (suffix == "bat"_L1 || suffix == "cmd"_L1) {
-        return std::unexpected(words("%1 is a script: choose blender.exe itself").arg(shown));
+        return std::unexpected(Texts::tr("%1 is a script: choose blender.exe itself").arg(shown));
     }
 #endif
     QProcess process;
@@ -161,20 +164,21 @@ std::expected<Blender, QString> check_blender(const QString& path) {
     process.start(program, {u"--version"_s}, QIODevice::ReadOnly);
     if (!process.waitForStarted()) {
         return std::unexpected(
-            words("%1 could not be started: %2").arg(shown, process.errorString()));
+            Texts::tr("%1 could not be started: %2").arg(shown, process.errorString()));
     }
     if (!process.waitForFinished(static_cast<int>(kVersionLimit.count())) &&
         process.state() != QProcess::NotRunning) {
         detail::end_group(process);
         process.waitForFinished();
-        return std::unexpected(words("%1 did not say its version").arg(shown));
+        return std::unexpected(Texts::tr("%1 did not say its version").arg(shown));
     }
     const std::optional<render::BlenderVersion> version = version_in(process.readAll());
     if (!version) {
-        return std::unexpected(words("%1 is not Blender: it did not say its version").arg(shown));
+        return std::unexpected(
+            Texts::tr("%1 is not Blender: it did not say its version").arg(shown));
     }
     if (*version < render::kMinimumBlender) {
-        return std::unexpected(words("%1 is Blender %2, and rendering needs %3 or newer")
+        return std::unexpected(Texts::tr("%1 is Blender %2, and rendering needs %3 or newer")
                                    .arg(shown, in_words(*version), oldest()));
     }
     return Blender{.path = program, .version = *version};
@@ -202,7 +206,7 @@ std::expected<Blender, QString> find_blender(const BlenderPlaces& places) {
         }
     }
     return std::unexpected(refusal.value_or(
-        words("Blender was not found: rendering needs Blender %1 or newer").arg(oldest())));
+        Texts::tr("Blender was not found: rendering needs Blender %1 or newer").arg(oldest())));
 }
 
 }  // namespace lilivy::ui

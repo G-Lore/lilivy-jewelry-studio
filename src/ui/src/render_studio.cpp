@@ -212,9 +212,11 @@ std::expected<void, geometry::GeometryError> written(const QTemporaryDir& folder
                                                      const render::RenderScene& scene,
                                                      const geometry::Interrupt& interrupt) {
     if (!folder.isValid()) {
-        return std::unexpected(geometry::GeometryError{
-            .kind = geometry::GeometryErrorKind::KernelFailure,
-            .message = "no folder can be made for it: " + folder.errorString().toStdString()});
+        return std::unexpected(
+            geometry::GeometryError{.kind = geometry::GeometryErrorKind::KernelFailure,
+                                    .message = RenderStudio::tr("no folder can be made for it: %1")
+                                                   .arg(folder.errorString())
+                                                   .toStdString()});
     }
     if (interrupt.stopped()) {
         return std::unexpected(
