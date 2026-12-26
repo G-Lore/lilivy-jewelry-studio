@@ -8,23 +8,34 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QIODevice>
+#include <QList>
 #include <QLocale>
+#include <QMenu>
 #include <QObject>
+#include <QPlainTextEdit>
+#include <QRegularExpression>
+#include <QSet>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
 #include <QTest>
 #include <QTimer>
+#include <QTranslator>
 #include <QValidator>
+#include <QXmlStreamReader>
 #include <QtLogging>
 
 #include <memory>
 #include <utility>
+#include <vector>
 
+#include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "suites.hpp"
+#include "window_steps.hpp"
 
 namespace lilivy::ui::test {
 namespace {
@@ -48,6 +59,103 @@ QByteArray ts_file(const QByteArray& contexts) {
 )" + contexts +
            "</TS>\n";
 }
+
+/// Every message of the file `path`, as the file has it: the English text,
+/// and its translation with the state the file gives it.
+struct Written {
+    QString context;
+    QString source;
+    QString translation;
+    QString state;
+};
+std::vector<Written> written_in(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qFatal("There is no %ls", qUtf16Printable(path));
+    }
+    QXmlStreamReader xml(&file);
+    std::vector<Written> messages;
+    QString context;
+    while (!xml.atEnd()) {
+        if (xml.readNext() != QXmlStreamReader::StartElement) {
+            continue;
+        }
+        if (xml.name() == "name"_L1) {
+            context = xml.readElementText();
+        } else if (xml.name() == "source"_L1) {
+            messages.push_back({.context = context,
+                                .source = xml.readElementText(),
+                                .translation = {},
+                                .state = {}});
+        } else if (xml.name() == "translation"_L1) {
+            messages.back().state = xml.attributes().value("type"_L1).toString();
+            messages.back().translation = xml.readElementText();
+        }
+    }
+    if (xml.hasError()) {
+        qFatal("%ls is broken: %ls", qUtf16Printable(path), qUtf16Printable(xml.errorString()));
+    }
+    return messages;
+}
+
+/// The places for values (`%1`) in `text`, sorted.
+QStringList places(const QString& text) {
+    static const QRegularExpression place(u"%L?\\d+|%n"_s);
+    QStringList found;
+    for (const QRegularExpressionMatch& match : place.globalMatch(text)) {
+        found << match.captured();
+    }
+    found.sort();
+    return found;
+}
+
+/// The letter `text` takes with Alt, in lower case, or none.
+QString mnemonic(const QString& text) {
+    static const QRegularExpression marked(u"&([^&])"_s);
+    return marked.match(text).captured(1).toLower();
+}
+
+/// The whole of the Command panel's log.
+QString log_text(const CommandPanel& panel) {
+    const auto* log = panel.findChild<QPlainTextEdit*>(u"command_log"_s);
+    return log == nullptr ? QString{} : log->toPlainText();
+}
+
+/// Put under a translation, keeps what that did not have.
+class Misses final : public QTranslator {
+    Q_OBJECT
+
+public:
+    Misses() { QCoreApplication::installTranslator(this); }
+    ~Misses() override = default;
+    Misses(const Misses&) = delete;
+    Misses& operator=(const Misses&) = delete;
+    Misses(Misses&&) = delete;
+    Misses& operator=(Misses&&) = delete;
+
+    [[nodiscard]] QString translate(const char* context, const char* source, const char* comment,
+                                    int /*n*/) const override {
+        texts_.insert(u"%1: %2 (%3)"_s.arg(QString::fromUtf8(context), QString::fromUtf8(source),
+                                           QString::fromUtf8(comment)));
+        return {};
+    }
+    [[nodiscard]] bool isEmpty() const override { return false; }
+
+    /// What was missed, but for what is the same in every language.
+    [[nodiscard]] QStringList texts() const {
+        QStringList missed(texts_.begin(), texts_.end());
+        missed.removeIf([](const QString& text) {
+            return text.startsWith("QGuiApplication: QT_LAYOUT_DIRECTION"_L1) ||
+                   text.startsWith("QProgressBar: %p%"_L1) || text == "QWidget: * ()"_L1 ||
+                   text.startsWith("QShortcut: "_L1);
+        });
+        missed.sort();
+        return missed;
+    }
+
+private:
+    mutable QSet<QString> texts_;
+};
 
 /// Adds `text` to `translator` as a file; what `add` says.
 bool add(TsTranslator& translator, const QByteArray& text) {
@@ -265,9 +373,94 @@ private Q_SLOTS:
         // One the program has no files of is as if there were none.
         QSettings{}.setValue(kLanguageSetting, u"tlh"_s);
         QCOMPARE(kept_language(german), Language::English);
+        // The system's language, and the setting before it.
+        const QStringList argentina{u"es-AR"_s};
+        QCOMPARE(kept_language(argentina), Language::Spanish);
         QSettings{}.setValue(kLanguageSetting, u"en"_s);
-        QCOMPARE(kept_language({u"es-AR"_s}), Language::English);
-        QVERIFY(has_language(Language::English));
+        QCOMPARE(kept_language(argentina), Language::English);
+        QSettings{}.setValue(kLanguageSetting, u"es"_s);
+        QCOMPARE(kept_language(german), Language::Spanish);
+    }
+
+    // One of ours that the program does not have yet is passed over, not
+    // taken for English: the person may read the next one.
+    void a_language_not_there_leaves_the_next_one() {
+        for (const Language language : kLanguages) {
+            if (!has_language(language)) {
+                QCOMPARE(kept_language({language_key(language), u"es-AR"_s}), Language::Spanish);
+                QCOMPARE(kept_language({language_key(language)}), Language::English);
+            }
+        }
+        QCOMPARE(kept_language({u"de"_s, u"en-GB"_s, u"es"_s}), Language::English);
+    }
+
+    void every_translation_is_whole_data() {
+        QTest::addColumn<QString>("path");
+        for (const Language language : kLanguages) {
+            if (language == Language::English || !has_language(language)) {
+                continue;
+            }
+            for (const QString& file : {u"lilivy"_s, u"qt"_s}) {
+                const QString name = u"%1_%2.ts"_s.arg(file, language_key(language));
+                QTest::newRow(qPrintable(name)) << u":/lilivy/translations/"_s + name;
+            }
+        }
+    }
+    void every_translation_is_whole() {
+        QFETCH(QString, path);
+        const std::vector<Written> messages = written_in(path);
+        QVERIFY(messages.size() > 50);
+        const auto spaced = [](const QString& text) {
+            return std::pair(text.startsWith(u' '), text.endsWith(u' '));
+        };
+        for (const Written& message : messages) {
+            const QString what = message.context + u": "_s + message.source;
+            QVERIFY2(message.state.isEmpty() && !message.translation.isEmpty(), qPrintable(what));
+            QVERIFY2(places(message.translation) == places(message.source), qPrintable(what));
+            QVERIFY2(spaced(message.translation) == spaced(message.source), qPrintable(what));
+        }
+    }
+
+    void a_window_is_all_in_the_language() {
+        const Misses misses;
+        install_language(application(), Language::Spanish);
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        // What is made only once it is shown.
+        window.findChild<QAction*>(u"show_render"_s)->trigger();
+        const auto* const panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        for (const QString& line :
+             {u"box 4 5 6"_s, u"select all"_s, u"metal 18k-yellow"_s, u"box 1"_s, u"cylinder"_s}) {
+            type_line(*panel, line);
+        }
+        QCOMPARE(window.findChild<QMenu*>(u"file"_s)->title(), u"&Archivo"_s);
+        QVERIFY(log_text(*panel).contains(u"Se agregó una caja de 4 × 5 × 6 mm"_s));
+        QCOMPARE(document.document().model().objects().front().name, "Caja");
+        QCOMPARE(misses.texts().join(u'\n'), QString{});
+    }
+
+    void no_two_entries_of_a_menu_take_the_same_letter() {
+        install_language(application(), Language::Spanish);
+        DocumentController document;
+        const MainWindow window(document);
+        const auto taken_twice = [](const QList<QAction*>& actions) {
+            QStringList letters;
+            for (const QAction* action : actions) {
+                if (const QString letter = mnemonic(action->text()); !letter.isEmpty()) {
+                    letters << letter;
+                }
+            }
+            return letters.removeDuplicates() > 0;
+        };
+        const QStringList menus{u"file"_s, u"edit"_s, u"view"_s};
+        for (const QString& name : menus) {
+            const auto* const menu = window.findChild<QMenu*>(name);
+            QVERIFY2(menu != nullptr, qPrintable(name));
+            QVERIFY2(!taken_twice(menu->actions()), qPrintable(name));
+        }
     }
 };
 
