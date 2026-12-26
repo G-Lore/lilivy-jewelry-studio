@@ -38,8 +38,10 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/studio_settings.hpp
     include/lilivy/ui/view_area.hpp
     include/lilivy/ui/theme.hpp
+    include/lilivy/ui/title_bar.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
+    include/lilivy/ui/window_frame.hpp
     src/alloy_title.cpp
     src/batch_panel.cpp
     src/blender.cpp
@@ -84,8 +86,10 @@ add_library(lilivy_ui STATIC
     src/view_area.cpp
     src/theme.cpp
     src/theme_colours.hpp
+    src/title_bar.cpp
     src/viewport.cpp
-    src/viewport_grid.cpp)
+    src/viewport_grid.cpp
+    src/window_frame.cpp)
 add_library(lilivy::ui ALIAS lilivy_ui)
 
 set_target_properties(lilivy_ui PROPERTIES AUTOMOC ON)
@@ -165,6 +169,9 @@ qt_add_resources(lilivy_ui "icons"
         icons/view-perspective.svg
         icons/view-right.svg
         icons/view-top.svg
+        icons/window-maximise.svg
+        icons/window-minimise.svg
+        icons/window-restore.svg
         icons/zoom-extents.svg)
 
 # The application's own icon (docs/brand/README.md), under :/lilivy/brand/.

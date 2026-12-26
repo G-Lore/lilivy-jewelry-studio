@@ -36,10 +36,11 @@ using namespace Qt::StringLiterals;
 
 // The chrome icons drawn so far: the Layers panel and the title bars
 // show all but `chevron-down`, which waits for the drop-down menus to come.
-const QStringList kChromeIcons{u"layer-visible"_s,  u"layer-hidden"_s,  u"layer-locked"_s,
-                               u"layer-unlocked"_s, u"layer-current"_s, u"add"_s,
-                               u"remove"_s,         u"chevron-down"_s,  u"dock-close"_s,
-                               u"dock-float"_s};
+const QStringList kChromeIcons{u"layer-visible"_s,  u"layer-hidden"_s,    u"layer-locked"_s,
+                               u"layer-unlocked"_s, u"layer-current"_s,   u"add"_s,
+                               u"remove"_s,         u"chevron-down"_s,    u"dock-close"_s,
+                               u"dock-float"_s,     u"window-minimise"_s, u"window-maximise"_s,
+                               u"window-restore"_s};
 
 // The only colours a file may hold, spelled as IconSet replaces them.
 const QStringList kAuthoredColours{u"#262D1C"_s, u"#7D914D"_s};

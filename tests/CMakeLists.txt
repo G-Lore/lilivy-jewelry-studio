@@ -260,6 +260,7 @@ set(lilivy_ui_suites
     view_area
     theme
     recent_commands_panel
+    window_frame
     render_order
     icons
     make_child)

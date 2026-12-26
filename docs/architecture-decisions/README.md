@@ -35,6 +35,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR027](adr027-mesh-repair-with-manifold.md) | An imported mesh is welded, checked and united with Manifold, and built without sewing; sewn only where it does not close (amended: overlapping parts united for printing, on request) | Accepted |
 | [ADR028](adr028-blender-as-a-separate-program.md) | Renders are made by Blender 5.3 or newer, run as a separate program with one fixed script; nothing of it is linked | Accepted |
 | [ADR029](adr029-five-themes-switched-live.md) | Five themes, one token table each, switched live; the icons and the docks' borders are drawn by us | Accepted |
+| [ADR030](adr030-our-own-window-frame.md) | On Windows the main window draws its own frame; the system keeps the borders and the behaviour | Accepted |
 
 ## When to write one
 
