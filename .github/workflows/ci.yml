@@ -132,14 +132,19 @@ jobs:
             '^libxcb.*-dev' libx11-xcb-dev libxrender-dev libxi-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev \
             autoconf autoconf-archive automake libtool \
-            xvfb xauth libgl1-mesa-dri
+            xvfb xauth libgl1-mesa-dri qt6-l10n-tools
 
       # ── STACK GATES — CONTRIBUTING §Gates in its order, memcheck aside ─────
       - name: Format
         run: scripts/check-format.sh
 
-      # The dependencies go between the first gate and the first build: the
-      # format check needs none of them, and a cold install takes long enough
+      # lupdate comes from Ubuntu's qt6-l10n-tools: it only reads the source,
+      # so it need not be the Qt the program is built with.
+      - name: Translations
+        run: scripts/check-translations.sh
+
+      # The dependencies go between these gates and the first build: the
+      # two checks need none of them, and a cold install takes long enough
       # that a formatting slip should not wait for it.
       - name: Bootstrap vcpkg at the manifest baseline
         run: |

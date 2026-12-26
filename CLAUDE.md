@@ -23,6 +23,7 @@ Everything in the repository — commits, PRs, issues, comments, docs — is in
 ```sh
 # every configure needs VCPKG_ROOT (CONTRIBUTING.md §Prerequisites)
 scripts/check-format.sh            # format check (--fix rewrites)
+scripts/check-translations.sh      # every text translated (--update adds the new ones)
 cmake --preset debug && cmake --build --preset debug     # GCC build
 ctest --preset debug -j "$(nproc)"   # unit tests (the ui tests start their own Xvfb)
 scripts/memcheck.sh                # Valgrind: local only, before every push (ADR023)
