@@ -31,5 +31,6 @@ std::unique_ptr<QObject> make_render_studio_tests();
 std::unique_ptr<QObject> make_ribbon_tests();
 std::unique_ptr<QObject> make_view_area_tests();
 std::unique_ptr<QObject> make_viewport_tests();
+std::unique_ptr<QObject> make_window_frame_tests();
 
 }  // namespace lilivy::ui::test

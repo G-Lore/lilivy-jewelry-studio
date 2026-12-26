@@ -87,6 +87,7 @@ constexpr std::array kSuites{
     Suite{"render_studio", &lilivy::ui::test::make_render_studio_tests},
     Suite{"ribbon", &lilivy::ui::test::make_ribbon_tests},
     Suite{"recent_commands_panel", &lilivy::ui::test::make_recent_commands_panel_tests},
+    Suite{"window_frame", &lilivy::ui::test::make_window_frame_tests},
 };
 
 constexpr std::string_view kSuiteOption = "--suite";

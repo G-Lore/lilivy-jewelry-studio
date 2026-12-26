@@ -142,6 +142,14 @@ QToolButton[icon_button="true"]:hover { background: @bg.hover@; }
 QToolButton[icon_button="true"]:pressed { background: @bg.pressed@; }
 QToolButton[icon_button="true"]:focus { border-color: @accent.strong@; }
 
+#menus { background: transparent; border: none; }
+#menus::item {
+    color: @text.primary@; background: transparent; border-radius: 4px; padding: 4px 8px;
+}
+#menus[dimmed="true"]::item { color: @text.tertiary@; }
+#menus::item:selected { color: @text.primary@; background: @bg.hover@; }
+#menus::item:pressed { color: @text.primary@; background: @bg.pressed@; }
+
 #ribbon_bar {
     background: @bg.panel@; border: none; border-bottom: 1px solid @border.subtle@;
     padding: 0; spacing: 0;
