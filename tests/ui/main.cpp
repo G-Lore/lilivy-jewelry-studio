@@ -50,6 +50,7 @@
 #include <system_error>
 #include <vector>
 
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/theme.hpp"
 #include "own_display.hpp"
 #include "suites.hpp"
@@ -81,6 +82,7 @@ constexpr std::array kSuites{
     Suite{"settings_end_to_end", &lilivy::ui::test::make_settings_end_to_end_tests},
     Suite{"theme", &lilivy::ui::test::make_theme_tests},
     Suite{"icons", &lilivy::ui::test::make_icons_tests},
+    Suite{"language", &lilivy::ui::test::make_language_tests},
     Suite{"render_run", &lilivy::ui::test::make_render_run_tests},
     Suite{"render_order", &lilivy::ui::test::make_render_order_tests},
     Suite{"render_panel", &lilivy::ui::test::make_render_panel_tests},
@@ -231,6 +233,8 @@ int main(int argc, char** argv) {
     }
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
+    // In English whatever the machine's language, as the texts tested are.
+    lilivy::ui::install_language(application, lilivy::ui::Language::English);
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
     // Themed as the application is: the tests see what a user sees.
     lilivy::ui::apply_theme(application);

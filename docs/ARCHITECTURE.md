@@ -378,6 +378,13 @@ from a `.lilivy` file.
   own (ADR017, ADR029). The docks' borders and bodies are drawn by our
   subclasses of KDDockWidgets' views (`dock_views.hpp`), made by the view
   factory that `apply_theme` sets.
+- **The language:** `install_language` (`language.hpp`) puts the application
+  in one of its languages (`ui::Language`, ADR031) before the first widget:
+  the one kept in the settings, or the system's (`kept_language`). A
+  `TsTranslator` reads the `.ts` files of `src/ui/translations/`, under
+  `:/lilivy/translations/`, with no compiled `.qm` between, and what it does
+  not have shows in English. Numbers have a decimal point and no grouping in
+  every language, and what is typed in the command line is never translated.
 - **The window's frame:** the main window draws its own (ADR030).
   `TitleBar` (`title_bar.hpp`) is one bar with the icon, the menus, the
   title and the window's buttons, set as the main window's menu widget;
@@ -606,7 +613,7 @@ from a `.lilivy` file.
   trip none of its checks, so the layer has no `.clang-tidy` of its own.
 
 The application's entry point, `src/app/main.cpp` (the `lilivy`
-executable), starts Qt and KDDockWidgets, themes the application
+executable), starts Qt in the user's language and KDDockWidgets, themes the application
 and gives it its icon, creates the `DocumentController`, which holds an
 empty document, and the `MainWindow` on it, and shows the window; it holds
 nothing a test would want to reach.
@@ -622,7 +629,7 @@ nothing a test would want to reach.
 | `lilivy_native_reader_fuzz` | fuzz target (asan preset only) | `lilivy_geometry`, libFuzzer | The `.lilivy` reader on any bytes; CTest runs its seed corpus once (ADR021) |
 | `lilivy_render` | static library | `lilivy_core` | What the renderer is told: the optics of metals and gems, and the scene, written as files for Blender with the script that renders them |
 | `lilivy_render_tests` | test executable | `lilivy_render`, GoogleTest | Unit tests for `render` |
-| `lilivy_ui` | static library | `lilivy_geometry`, `lilivy_render`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the run of Blender, the theme and the icons, and Qt object ownership |
+| `lilivy_ui` | static library | `lilivy_geometry`, `lilivy_render`, Qt Widgets, OpenGL Widgets and Svg, KDDockWidgets | The main window, its docks and menus, the ribbon and Quick Commands, the Layers panel, the viewports, file import and export, the run of Blender, the theme and the icons, the languages, and Qt object ownership |
 | `lilivy` | executable | `lilivy_ui` | The application: `src/app/main.cpp` |
 | `lilivy_ui_tests` | test executable | `lilivy_ui`, QtTest | Tests for `ui`, run headless, each on an Xvfb server it starts |
 | `lilivy_fake_blender` | test executable | Qt Gui | A stand-in for Blender, which the tests of `ui` run in its place |

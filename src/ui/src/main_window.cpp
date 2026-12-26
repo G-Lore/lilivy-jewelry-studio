@@ -14,7 +14,6 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -66,6 +65,7 @@
 #include "lilivy/ui/command_actions.hpp"
 #include "lilivy/ui/command_catalogue.hpp"
 #include "lilivy/ui/command_panel.hpp"
+#include "lilivy/ui/decimal_spin_box.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
@@ -1043,7 +1043,7 @@ void MainWindow::choose_print() {
     dialog.setWindowTitle(tr("Export for Printing"));
     auto& form = make_child<QFormLayout>(dialog);
     dialog.setLayout(&form);
-    auto& deflection = make_child<QDoubleSpinBox>(dialog);
+    auto& deflection = make_child<DecimalSpinBox>(dialog);
     deflection.setObjectName(u"print_deflection"_s);
     deflection.setDecimals(kPrintDeflectionDecimals);
     deflection.setRange(geometry::kDeflectionFloor.value(), kCoarsestPrintDeflection);
@@ -1051,7 +1051,7 @@ void MainWindow::choose_print() {
     deflection.setValue(geometry::kPrintDeflection.value());
     deflection.setSuffix(tr(" mm"));
     form.addRow(tr("Deflection:"), &deflection);
-    auto& shrinkage = make_child<QDoubleSpinBox>(dialog);
+    auto& shrinkage = make_child<DecimalSpinBox>(dialog);
     shrinkage.setObjectName(u"print_shrinkage"_s);
     shrinkage.setDecimals(1);
     shrinkage.setRange(0.0, geometry::kMaxShrinkage * kPercent);

@@ -5,9 +5,11 @@
 #include <kddockwidgets/KDDockWidgets.h>
 
 #include <QApplication>
+#include <QLocale>
 
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/icons.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/theme.hpp"
 
@@ -25,6 +27,9 @@ int main(int argc, char** argv) {
     QApplication application(argc, argv);
     QApplication::setOrganizationName(u"Lilivy"_s);
     QApplication::setApplicationName(u"Lilivy Jewelry Studio"_s);
+    // Before the first widget: a text already shown is not translated again.
+    lilivy::ui::install_language(application,
+                                 lilivy::ui::kept_language(QLocale::system().uiLanguages()));
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
     // After the front end, before the first widget.
     lilivy::ui::apply_theme(application);
