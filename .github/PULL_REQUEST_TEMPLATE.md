@@ -23,6 +23,7 @@
       idea — `scripts/check-series.sh` green, and no commit undoes or reworks
       an earlier one of this series
 - [ ] Gate list run locally (CONTRIBUTING §Gates): `scripts/check-format.sh`,
+      `scripts/check-translations.sh`,
       `debug` build + `ctest`, `scripts/memcheck.sh` (Valgrind, local only: CI
       does not run it; its wall time in the body), `asan` build + `ctest`,
       `scripts/lint.sh`

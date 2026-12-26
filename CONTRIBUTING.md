@@ -33,7 +33,7 @@ sudo apt install build-essential cmake ninja-build valgrind \
                  '^libxcb.*-dev' libx11-xcb-dev libxrender-dev libxi-dev \
                  libxkbcommon-dev libxkbcommon-x11-dev libegl1-mesa-dev \
                  autoconf autoconf-archive automake libtool \
-                 xvfb xauth libgl1-mesa-dri
+                 xvfb xauth libgl1-mesa-dri qt6-l10n-tools
 git clone https://github.com/microsoft/vcpkg.git ~/vcpkg
 ~/vcpkg/bootstrap-vcpkg.sh -disableMetrics
 echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
@@ -63,6 +63,9 @@ echo 'export VCPKG_ROOT="$HOME/vcpkg"' >> ~/.bashrc   # then open a new shell
   runs one suite, and a test function named after it only that one. The
   application itself is `build/debug/src/app/lilivy`, and needs a real
   display (WSLg provides one on Windows 11).
+- **`qt6-l10n-tools`** brings `lupdate`, which `scripts/check-translations.sh`
+  runs. It only reads the source, so Ubuntu's own version serves; the build
+  does not use it (ADR031).
 - **The first configure builds OpenCASCADE and Qt from source**, which takes a long
   time (CI's measured figure is in ADR011). vcpkg keeps the result in its
   binary cache (`~/.cache/vcpkg/archives`), and the `debug` and `asan`
@@ -516,6 +519,7 @@ order (`.github/workflows/ci.yml`), on every pull request, on every push to
 
 ```sh
 scripts/check-format.sh                          # clang-format, no rewrite
+scripts/check-translations.sh                    # every text in every language
 cmake --preset debug && cmake --build --preset debug   # GCC, -Werror
 ctest --preset debug -j "$(nproc)"               # unit tests
 scripts/memcheck.sh                              # Valgrind: local only
@@ -619,6 +623,35 @@ of a script. Everything above checks mechanics; the review is the only pass
 aimed at meaning, and the defects it catches (a false claim in a doc comment, a
 colliding cache key, a test asserting the opposite of its name) are invisible to
 every script in this list by construction.
+
+## Adding or translating a text
+
+Every text of the interface is written in English in the source and has a
+translation in each file of
+[`src/ui/translations/`](src/ui/translations/) (ADR031). A change that adds
+or rewords one brings its translations with it:
+
+1. Write the text through `tr`, as a literal and as a whole sentence, with
+   `%1` where a value goes. A count is two texts, "1 object" and "%1
+   objects". A free function translates through a class with
+   `Q_DECLARE_TR_FUNCTIONS`, and a table marks its texts with
+   `QT_TRANSLATE_NOOP`.
+2. `scripts/check-translations.sh --update` adds it to every
+   `lilivy_<key>.ts`, marked `type="unfinished"`.
+3. Translate it there, by hand or in Qt Linguist, with the words of
+   [the glossary](docs/translation-glossary.md), and take the mark away.
+4. `scripts/check-translations.sh` passes, and so does the `language` suite.
+
+`qt_<key>.ts` has the texts of Qt and KDDockWidgets that we show, and is
+written by hand: `lupdate` must not be run on it. A new dialog or widget of
+Qt's may show texts that are not there yet.
+
+What is typed is never translated: the names of commands, of their arguments
+and of their options.
+
+**A new language** is one value of `ui::Language` with its key and title,
+its two files, listed in `src/ui/CMakeLists.txt`, and its column in the
+glossary.
 
 ## Local hooks — install them
 
