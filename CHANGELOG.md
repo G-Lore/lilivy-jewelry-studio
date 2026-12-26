@@ -401,6 +401,9 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Changed
 
+- **Numbers have a decimal point everywhere**, with no separator between
+  thousands. In a system set to a language with a decimal comma, some were
+  shown with a comma, which the command line does not take.
 - **STL import is faster, and joins overlapping parts.** A closed STL file
   is no longer sewn triangle by triangle: its faces are joined as they are
   built, about three and a half times faster than before. Closed parts of

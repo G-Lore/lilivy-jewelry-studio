@@ -10,6 +10,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/command_actions.hpp
     include/lilivy/ui/command_catalogue.hpp
     include/lilivy/ui/command_panel.hpp
+    include/lilivy/ui/decimal_spin_box.hpp
     include/lilivy/ui/document_controller.hpp
     include/lilivy/ui/gem_titles.hpp
     include/lilivy/ui/geometry_jobs.hpp
@@ -17,6 +18,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/gumball.hpp
     include/lilivy/ui/icons.hpp
     include/lilivy/ui/interchange.hpp
+    include/lilivy/ui/language.hpp
     include/lilivy/ui/layer_colours.hpp
     include/lilivy/ui/layers_panel.hpp
     include/lilivy/ui/main_window.hpp
@@ -55,6 +57,7 @@ add_library(lilivy_ui STATIC
     src/command_prompts.cpp
     src/command_render.cpp
     src/command_rings.cpp
+    src/decimal_spin_box.cpp
     src/dock_views.cpp
     src/dock_views.hpp
     src/document_controller.cpp
@@ -63,6 +66,7 @@ add_library(lilivy_ui STATIC
     src/gumball.cpp
     src/icons.cpp
     src/interchange.cpp
+    src/language.cpp
     src/layer_colours.cpp
     src/layers_panel.cpp
     src/osnap.cpp

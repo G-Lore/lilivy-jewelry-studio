@@ -40,8 +40,8 @@ enum class ObjectKind : std::uint8_t {
 /// (`ObjectKind`), its layer, the size of its bounds, its volume if it is a solid, and how many
 /// triangles and edges it is drawn with; with several, how many there are, a count of each kind,
 /// their shared layer or "Varies", and the size, volume and counts of them all together. A volume
-/// the kernel refuses shows a dash, with the reason as its tooltip. Numbers are written in the
-/// user's locale (`QLocale`).
+/// the kernel refuses shows a dash, with the reason as its tooltip. Numbers have a
+/// decimal point in every language (`install_language`).
 ///
 /// When any object shown is metal (`core::Metal`), a Metal row names its alloy, or says
 /// "Varies" when the objects are of several alloys or some are plain; and a Weight row gives

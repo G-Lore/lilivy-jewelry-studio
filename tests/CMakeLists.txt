@@ -262,6 +262,7 @@ set(lilivy_ui_suites
     recent_commands_panel
     window_frame
     render_order
+    language
     icons
     make_child)
 list(TRANSFORM lilivy_ui_suites REPLACE "^([a-z_]+)(:[0-9]+)?$" "ui/\\1_test.cpp"
