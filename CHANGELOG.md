@@ -298,6 +298,14 @@ Headings within a section, in this order, omitting any that are empty:
 - **Five colour themes.** **View > Theme** changes the whole window at once,
   views and icons included, to Green (Lilivy's own, and the first start's),
   Dark, Light, Gray or Blue, and the choice is remembered.
+- **Lilivy in Spanish.** Menus, buttons, tooltips, messages and the questions
+  in dialogs are in Spanish on a system in that language, and in English on
+  any other. **View > Language** changes it: Lilivy keeps the choice, and
+  offers to restart at once and open the design again. The commands typed in
+  the Command panel stay in English in every language, so an instruction
+  written for one works in all. The reasons some imports, exports and
+  modeling commands give for a failure are still in English.
+- **A design named on the command line is opened:** `lilivy ring.lilivy`.
 - **One bar at the top of the window, on Windows.** The menus, the design's
   name and the window's buttons share one bar in the theme's colours, in
   place of the system's title bar over a menu bar. The window still moves,

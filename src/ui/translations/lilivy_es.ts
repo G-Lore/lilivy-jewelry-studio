@@ -2186,6 +2186,30 @@
         <source>%1: the file cannot be replaced</source>
         <translation>%1: no se puede reemplazar el archivo</translation>
     </message>
+    <message>
+        <source>&amp;Language</source>
+        <translation>&amp;Idioma</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Idioma</translation>
+    </message>
+    <message>
+        <source>Lilivy will be in %1 the next time it starts.</source>
+        <translation>Lilivy estará en este idioma la próxima vez que se inicie: %1.</translation>
+    </message>
+    <message>
+        <source>Restart it now? The design is opened again.</source>
+        <translation>¿Reiniciarlo ahora? El diseño se vuelve a abrir.</translation>
+    </message>
+    <message>
+        <source>Restart Now</source>
+        <translation>Reiniciar ahora</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Más tarde</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Osnap</name>

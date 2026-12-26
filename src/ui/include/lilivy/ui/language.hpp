@@ -66,6 +66,10 @@ inline constexpr QStringView kLanguageSetting = u"ui/language";
 /// language takes the place of the former.
 void install_language(QApplication& app, Language language);
 
+/// The language `install_language` last put the application in, which is what
+/// its windows show; English before any.
+[[nodiscard]] Language current_language();
+
 /// Translations read from Qt Linguist's `.ts` files, the form they are
 /// edited and reviewed in, with no compiled `.qm` between (ADR031).
 ///
@@ -79,7 +83,10 @@ class TsTranslator final : public QTranslator {
     Q_OBJECT
 
 public:
-    explicit TsTranslator(QObject* parent = nullptr);
+    explicit TsTranslator(Language language, QObject* parent = nullptr);
+
+    /// The language it was made for, whatever its files say.
+    [[nodiscard]] Language target() const noexcept { return target_; }
 
     /// Adds the messages of the file `ts`, open for reading, in place of any
     /// already there for the same text. Returns false, and adds nothing, for
@@ -91,6 +98,7 @@ public:
     [[nodiscard]] bool isEmpty() const override;
 
 private:
+    Language target_;
     QHash<QByteArray, QString> messages_;
 };
 

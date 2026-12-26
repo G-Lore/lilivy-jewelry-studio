@@ -1,25 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/ui/language.hpp"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QBuffer>
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDialog>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QIODevice>
 #include <QList>
 #include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
 #include <QObject>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 #include <QTranslator>
@@ -27,14 +32,26 @@
 #include <QXmlStreamReader>
 #include <QtLogging>
 
+#include <algorithm>
+#include <cstddef>
+#include <expected>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <span>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/file_path.hpp"
+#include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "suites.hpp"
+#include "wait_for_job.hpp"
 #include "window_steps.hpp"
 
 namespace lilivy::ui::test {
@@ -121,6 +138,62 @@ QString log_text(const CommandPanel& panel) {
     return log == nullptr ? QString{} : log->toPlainText();
 }
 
+/// Answers, one after another, the questions a window asks: each step has a
+/// question's object name and what to press in it.
+class Answers final {
+public:
+    struct Step {
+        QString question;
+        std::function<QAbstractButton*(QMessageBox&)> button;
+    };
+    explicit Answers(std::vector<Step> steps) : steps_{std::move(steps)} {
+        QObject::connect(&timer_, &QTimer::timeout, &timer_, [this] {
+            auto* const question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (question == nullptr || answered_ == steps_.size() ||
+                question->objectName() != steps_.at(answered_).question) {
+                return;
+            }
+            // Counted first: pressing the button may ask the next one.
+            const Step& step = steps_.at(answered_++);
+            step.button(*question)->click();
+        });
+        timer_.start(kMilliseconds);
+    }
+
+    /// Whether every question was asked, in order.
+    [[nodiscard]] bool all_asked() const noexcept { return answered_ == steps_.size(); }
+
+private:
+    static constexpr int kMilliseconds = 10;
+    QTimer timer_;
+    std::vector<Step> steps_;
+    std::size_t answered_ = 0;
+};
+
+/// The answer to the restart question: now, or later.
+Answers::Step restart(bool now) {
+    return {.question = u"restart_for_language"_s, .button = [now](QMessageBox& question) {
+                const auto buttons = question.buttons();
+                return *std::ranges::find(
+                    buttons, now ? QMessageBox::AcceptRole : QMessageBox::RejectRole,
+                    [&question](QAbstractButton* button) { return question.buttonRole(button); });
+            }};
+}
+
+/// An answer to the question about unsaved changes.
+Answers::Step unsaved(QMessageBox::StandardButton answer) {
+    return {.question = u"unsaved_changes"_s,
+            .button = [answer](QMessageBox& question) { return question.button(answer); }};
+}
+
+/// Changes the design, so that closing it asks.
+void change(const DocumentController& document, const CommandPanel& panel) {
+    type_line(panel, u"box 1 2 3"_s);
+    if (document.document().is_clean()) {
+        qFatal("The design did not change");
+    }
+}
+
 /// Put under a translation, keeps what that did not have.
 class Misses final : public QTranslator {
     Q_OBJECT
@@ -175,7 +248,7 @@ private Q_SLOTS:
     }
 
     void a_message_is_found_by_its_context_and_comment() {
-        TsTranslator translator;
+        TsTranslator translator(Language::Spanish);
         QVERIFY(translator.isEmpty());
         QVERIFY(add(translator, ts_file(R"(
 <context>
@@ -217,7 +290,7 @@ private Q_SLOTS:
 
     // Null, and not empty text, is what makes Qt show the English.
     void a_message_not_translated_is_null() {
-        TsTranslator translator;
+        TsTranslator translator(Language::Spanish);
         QVERIFY(add(translator, ts_file(R"(
 <context>
     <name>One</name>
@@ -253,7 +326,7 @@ private Q_SLOTS:
     }
 
     void a_later_file_adds_to_the_former() {
-        TsTranslator translator;
+        TsTranslator translator(Language::Spanish);
         const auto file = [](const QByteArray& source, const QByteArray& translation) {
             return ts_file("<context><name>One</name><message><source>" + source +
                            "</source><translation>" + translation +
@@ -269,7 +342,7 @@ private Q_SLOTS:
         const QByteArray whole = ts_file(
             "<context><name>One</name><message><source>Box</source>"
             "<translation>Caja</translation></message></context>");
-        TsTranslator translator;
+        TsTranslator translator(Language::Spanish);
         QVERIFY(!add(translator, {}));
         QVERIFY(!add(translator, "Not XML"));
         QVERIFY(!add(translator, "<html/>"));
@@ -440,6 +513,123 @@ private Q_SLOTS:
         QVERIFY(log_text(*panel).contains(u"Se agregó una caja de 4 × 5 × 6 mm"_s));
         QCOMPARE(document.document().model().objects().front().name, "Caja");
         QCOMPARE(misses.texts().join(u'\n'), QString{});
+    }
+
+    void the_menu_has_the_languages_the_program_has() {
+        install_language(application(), Language::Spanish);
+        DocumentController document;
+        const MainWindow window(document);
+        const auto* const menu = window.findChild<QMenu*>(u"language"_s);
+        QVERIFY(menu != nullptr);
+        QStringList names;
+        QStringList checked;
+        for (const QAction* action : menu->actions()) {
+            names << action->text();
+            if (action->isChecked()) {
+                checked << action->objectName();
+            }
+        }
+        QCOMPARE(names, QStringList({u"English"_s, u"Español"_s}));
+        QCOMPARE(checked, QStringList{u"language_es"_s});
+    }
+
+    // Kept at once, whatever the answer; what is shown stays as it is.
+    void a_language_chosen_waits_for_the_next_start() {
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QSignalSpy asked(&window, &MainWindow::restart_asked);
+        const Answers later({restart(false)});
+        window.findChild<QAction*>(u"language_es"_s)->trigger();
+        QVERIFY(later.all_asked());
+        QCOMPARE(QSettings{}.value(kLanguageSetting).toString(), u"es"_s);
+        QCOMPARE(current_language(), Language::English);
+        QVERIFY(window.isVisible());
+        // Back to the one shown: there is nothing to start again for.
+        window.findChild<QAction*>(u"language_en"_s)->trigger();
+        QCOMPARE(QSettings{}.value(kLanguageSetting).toString(), u"en"_s);
+        window.close();
+        QCOMPARE(asked.count(), 0);
+    }
+
+    void a_restart_opens_the_same_design() {
+        const QTemporaryDir directory;
+        const QString path = directory.filePath(u"ring.lilivy"_s);
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(window.save_to(path));
+        change(document, *window.findChild<CommandPanel*>());
+        const QSignalSpy asked(&window, &MainWindow::restart_asked);
+        const Answers answers({restart(true), unsaved(QMessageBox::Save)});
+        window.findChild<QAction*>(u"language_es"_s)->trigger();
+        QVERIFY(answers.all_asked());
+        QVERIFY(!window.isVisible());
+        QCOMPARE(asked.count(), 1);
+        QCOMPARE(asked.first().first().toString(), path);
+        QVERIFY(document.document().is_clean());
+    }
+
+    // The window closes, and says so, only once the job has stopped.
+    void a_restart_waits_for_a_job_to_stop() {
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(document.jobs().start(
+            u"Endless"_s, {},
+            [](std::span<const JobInput> /*inputs*/, const geometry::Interrupt& interrupt)
+                -> std::expected<Landing, geometry::GeometryError> {
+                while (!interrupt.stopped()) {
+                    std::this_thread::yield();
+                }
+                return std::unexpected(
+                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                            .message = "the job was cancelled"});
+            }));
+        const QSignalSpy asked(&window, &MainWindow::restart_asked);
+        const Answers answers({restart(true)});
+        window.findChild<QAction*>(u"language_es"_s)->trigger();
+        QVERIFY(answers.all_asked());
+        QCOMPARE(asked.count(), 0);
+        QVERIFY(wait_for_job(document));
+        QTRY_COMPARE(asked.count(), 1);
+        QVERIFY(!window.isVisible());
+    }
+
+    // Nor does closing the window later, for another reason.
+    void a_restart_cancelled_restarts_nothing() {
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        change(document, *window.findChild<CommandPanel*>());
+        const QSignalSpy asked(&window, &MainWindow::restart_asked);
+        {
+            const Answers answers({restart(true), unsaved(QMessageBox::Cancel)});
+            window.findChild<QAction*>(u"language_es"_s)->trigger();
+            QVERIFY(answers.all_asked());
+        }
+        QVERIFY(window.isVisible());
+        QCOMPARE(asked.count(), 0);
+        {
+            const Answers answers({unsaved(QMessageBox::Discard)});
+            QVERIFY(window.close());
+            QVERIFY(answers.all_asked());
+        }
+        QCOMPARE(asked.count(), 0);
+    }
+
+    void the_command_line_names_a_design() {
+        QCOMPARE(design_argument({}), std::nullopt);
+        QCOMPARE(design_argument({u"lilivy"_s}), std::nullopt);
+        QCOMPARE(design_argument({u"lilivy"_s, QString{}}), std::nullopt);
+        QCOMPARE(design_argument({u"lilivy"_s, u"rings/a b.lilivy"_s, u"other"_s}),
+                 QDir::current().absoluteFilePath(u"rings/a b.lilivy"_s));
+        const QString full = QDir::temp().absoluteFilePath(u"ñandú.lilivy"_s);
+        QCOMPARE(design_argument({u"lilivy"_s, full}), full);
     }
 
     void no_two_entries_of_a_menu_take_the_same_letter() {
