@@ -305,7 +305,8 @@ Headings within a section, in this order, omitting any that are empty:
   as before. To have the system's title bar back, set the text value
   `frame` to `system` under
   `HKEY_CURRENT_USER\Software\Lilivy\Lilivy Jewelry Studio\window` in the
-  registry, and start Lilivy again.
+  registry, and start Lilivy again. The dialogs' title bars take the theme's
+  colours on Windows 11.
 - **Lilivy has its icon**, on its windows and on `lilivy.exe`.
 - **A ribbon and Quick Commands.** Every modeling command is also a button,
   with an icon of its own. The ribbon at the top groups them under Curve,

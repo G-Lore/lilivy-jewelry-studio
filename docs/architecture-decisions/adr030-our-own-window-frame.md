@@ -79,3 +79,17 @@ Elsewhere than on Windows the system draws the frame, for now.
   taskbar are checked by hand; the tests see only the messages behind them.
 - A Qt upgrade that changes how the Windows plugin measures frames
   (`WM_NCCALCSIZE` in `qwindowscontext.cpp`) must be read against that file.
+
+## Amendment: the frames Windows still draws (2026-12-26)
+
+**The frames the system draws on Windows take the theme's colours.**
+`SystemFrames` watches the application's windows and gives each that is shown,
+and all of them when the theme changes, the caption, text and border colours of
+our own bar through `DwmSetWindowAttribute`, in `window_frame_win.cpp`.
+Windows 10 refuses the three attributes, and its frames stay dark or light.
+Drawing the dialogs' frames ourselves was rejected: they need nothing from a
+frame but its colours. The system's own file dialogs are left as they are. On
+Linux a dialog's frame is the desktop's.
+
+- The colours asked of Windows cannot be read back from it. The tests check
+  what is asked for each window; that Windows shows it was checked by eye.

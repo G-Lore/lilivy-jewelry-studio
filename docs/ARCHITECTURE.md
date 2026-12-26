@@ -386,7 +386,9 @@ from a `.lilivy` file.
   questions to `src/ui/src/window_frame_win.cpp`, the only file with Win32,
   which takes over the place of the system's title bar and leaves it the
   borders. Elsewhere, and with the setting `window/frame` at `system`, the
-  system draws the frame over a plain menu bar.
+  system draws the frame over a plain menu bar. `SystemFrames`
+  (`system_frames.hpp`) gives the frames Windows draws, those of the dialogs,
+  the theme's colours.
 - **Commands as buttons:** one `constexpr` table (`kCommands`,
   `command_catalogue.hpp`) describes every command the command line
   registers, once: label, tooltip, ribbon tab and group, whether it is on

@@ -3,7 +3,10 @@
 
 #include <QAbstractButton>
 #include <QAction>
+#include <QApplication>
 #include <QColor>
+#include <QCoreApplication>
+#include <QDialog>
 #include <QFontMetrics>
 #include <QImage>
 #include <QMainWindow>
@@ -11,6 +14,7 @@
 #include <QMenuBar>
 #include <QObject>
 #include <QPoint>
+#include <QPushButton>
 #include <QRect>
 #include <QSettings>
 #include <QSize>
@@ -18,10 +22,13 @@
 #include <QTest>
 #include <QTimer>
 #include <QWidget>
+#include <Qt>
 #include <QtGlobal>
+#include <QtLogging>
 
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #ifdef Q_OS_WIN
@@ -37,6 +44,7 @@
 #include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/system_frames.hpp"
 #include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/title_bar.hpp"
 #include "suites.hpp"
@@ -97,6 +105,15 @@ private:
     TitleBar* bar_;  // The window's.
 };
 
+QApplication& application() {
+    auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
+    if (app == nullptr) {
+        qFatal("The tests run in a QApplication");
+        std::unreachable();  // qFatal does not return, which MSVC cannot see.
+    }
+    return *app;
+}
+
 #ifdef Q_OS_WIN
 HWND handle_of(const QWidget& window) { return reinterpret_cast<HWND>(window.winId()); }
 
@@ -151,7 +168,12 @@ class WindowFrameTest final : public QObject {
 
 private Q_SLOTS:
     void init() { QSettings{}.clear(); }
-    void cleanup() { QSettings{}.clear(); }
+    void cleanup() {
+        QSettings{}.clear();
+        if (current_theme() != Theme::Green) {
+            set_theme(application(), Theme::Green);
+        }
+    }
 
     // Each edge resizes from its outermost pixel to the border's depth, and
     // no further in.
@@ -367,6 +389,59 @@ private Q_SLOTS:
         QTest::keyClick(&barred.window(), Qt::Key_F, Qt::AltModifier);
         QTRY_VERIFY(file->isVisible());
         file->close();
+    }
+
+    // The frame the system draws for a window takes the theme's colours when
+    // it is shown, and again when the theme changes while it is; a tool
+    // window's is KDDockWidgets', and one that is hidden waits.
+    void system_frames_take_the_theme() {
+        struct Coloured {
+            const QWidget* window;
+            FrameColours colours;
+        };
+        std::vector<Coloured> coloured;
+        const SystemFrames frames(application(),
+                                  [&coloured](const QWidget& window, const FrameColours& colours) {
+                                      coloured.push_back({&window, colours});
+                                  });
+        QDialog dialog;
+        make_child<QPushButton>(dialog);
+        QWidget tool(nullptr, Qt::Tool);
+        QVERIFY(coloured.empty());
+        dialog.show();
+        tool.show();
+        for (const Theme theme : {Theme::Green, Theme::Light, Theme::Blue}) {
+            if (theme != Theme::Green) {
+                coloured.clear();
+                set_theme(application(), theme);
+            }
+            QVERIFY(!coloured.empty());
+            for (const Coloured& each : coloured) {
+                QCOMPARE(each.window, &dialog);
+            }
+            const FrameColours& last = coloured.back().colours;
+            QCOMPARE(last.caption, qcolour(Token::BgRaised));
+            QCOMPARE(last.text, qcolour(Token::TextSecondary));
+            QCOMPARE(last.border, qcolour(Token::BorderSubtle));
+        }
+        dialog.hide();
+        coloured.clear();
+        set_theme(application(), Theme::Green);
+        QVERIFY(coloured.empty());
+    }
+
+    // On Windows a themed application colours its frames so, by one watcher
+    // however often it is themed; elsewhere the desktop's are left alone. What
+    // Windows is asked for cannot be read back from it.
+    void the_application_colours_its_frames_on_windows() {
+        apply_theme(application());
+        apply_theme(application());
+#ifdef Q_OS_WIN
+        constexpr qsizetype kWatchers = 1;
+#else
+        constexpr qsizetype kWatchers = 0;
+#endif
+        QCOMPARE(application().findChildren<QObject*>(u"system_frames"_s).size(), kWatchers);
     }
 
     // With `window/frame` set to `system` the main window is as the system

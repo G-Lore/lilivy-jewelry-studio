@@ -8,6 +8,7 @@
 #ifdef Q_OS_WIN
 
 #include <QByteArray>
+#include <QColor>
 #include <QPoint>
 #include <QRect>
 #include <QSize>
@@ -21,9 +22,11 @@
 #endif
 #include <windows.h>
 // After windows.h, which they need.
+#include <dwmapi.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include "lilivy/ui/system_frames.hpp"
 #include "lilivy/ui/title_bar.hpp"
 #include "lilivy/ui/window_frame.hpp"
 
@@ -278,6 +281,19 @@ std::optional<qintptr> frame_message(QWidget& window, TitleBar& bar, const QByte
         default:
             return std::nullopt;
     }
+}
+
+void colour_frame(const QWidget& window, const FrameColours& colours) {
+    const auto handle = reinterpret_cast<HWND>(window.winId());
+    const auto set = [handle](DWORD attribute, const QColor& colour) {
+        const COLORREF value = RGB(colour.red(), colour.green(), colour.blue());
+        // Windows 10 knows none of these attributes and refuses them, which
+        // leaves the frame as it was.
+        DwmSetWindowAttribute(handle, attribute, &value, sizeof(value));
+    };
+    set(DWMWA_CAPTION_COLOR, colours.caption);
+    set(DWMWA_TEXT_COLOR, colours.text);
+    set(DWMWA_BORDER_COLOR, colours.border);
 }
 
 }  // namespace lilivy::ui::detail

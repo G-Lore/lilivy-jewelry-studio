@@ -32,6 +32,11 @@
 #include "dock_views.hpp"
 #include "lilivy/ui/icons.hpp"
 #include "theme_colours.hpp"
+#ifdef Q_OS_WIN
+#include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/system_frames.hpp"
+#include "window_frame_native.hpp"
+#endif
 
 namespace lilivy::ui {
 namespace {
@@ -241,6 +246,11 @@ private:
     IconSet icons_;
 };
 
+#ifdef Q_OS_WIN
+/// The object name of the application's `SystemFrames`.
+constexpr QLatin1StringView kSystemFrames("system_frames");
+#endif
+
 /// The theme in use. The application has one, as it has one palette.
 Theme& theme_in_use() noexcept {
     static Theme theme = Theme::Green;
@@ -372,6 +382,12 @@ void apply_theme(QApplication& app) {
     font.setPixelSize(kBodyPixels);
     QApplication::setFont(font);
     set_theme(app, theme_from_key(QSettings{}.value(kThemeSetting).toString()));
+#ifdef Q_OS_WIN
+    // One is enough, however often the application is themed.
+    if (app.findChild<QObject*>(kSystemFrames, Qt::FindDirectChildrenOnly) == nullptr) {
+        make_child<SystemFrames>(app, app, &detail::colour_frame).setObjectName(kSystemFrames);
+    }
+#endif
     // KDDockWidgets takes the factory over and deletes it, as it documents.
     KDDockWidgets::Config::self().setViewFactory(std::make_unique<ThemedViewFactory>().release());
 }
