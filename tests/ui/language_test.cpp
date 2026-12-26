@@ -39,17 +39,26 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/layer.hpp"
+#include "lilivy/geometry/document.hpp"
+#include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
+#include "lilivy/ui/interchange.hpp"
+#include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/main_window.hpp"
+#include "lilivy/ui/standard_layers.hpp"
+#include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 #include "wait_for_job.hpp"
 #include "window_steps.hpp"
@@ -630,6 +639,122 @@ private Q_SLOTS:
                  QDir::current().absoluteFilePath(u"rings/a b.lilivy"_s));
         const QString full = QDir::temp().absoluteFilePath(u"ñandú.lilivy"_s);
         QCOMPARE(design_argument({u"lilivy"_s, full}), full);
+    }
+
+    void the_english_layers_are_those_the_rest_names() {
+        QCOMPARE(standard_layer_name(StandardLayer::Default),
+                 core::LayerTable{}.layers().front().name);
+        QCOMPARE(standard_layer_name(StandardLayer::Gems), kGemsLayer);
+        QCOMPARE(standard_layer_name(StandardLayer::Cutters), kCuttersLayer);
+        QCOMPARE(standard_layer_name(StandardLayer::Settings), kSettingsLayer);
+    }
+
+    // In every language, whichever is in use; and no name is that of two.
+    void a_standard_layer_is_known_by_its_name_in_any_language() {
+        std::vector<std::pair<StandardLayer, std::string>> named;
+        for (const Language language : kLanguages) {
+            if (has_language(language)) {
+                install_language(application(), language);
+                for (const StandardLayer layer : kStandardLayers) {
+                    named.emplace_back(layer, standard_layer_name(layer));
+                }
+            }
+        }
+        QVERIFY(named.size() >= 2 * kStandardLayers.size());
+        for (const Language language : {Language::English, Language::Spanish}) {
+            install_language(application(), language);
+            for (const auto& [layer, name] : named) {
+                QCOMPARE(standard_layer_named(name), layer);
+                core::LayerTable table;
+                QVERIFY(table.rename(core::LayerTable::kDefaultLayer, "Mine").has_value());
+                QCOMPARE(known_layer(table, layer), std::nullopt);
+                const auto id = table.add(name, core::LayerTable::kDefaultColour);
+                QVERIFY(id.has_value());
+                QCOMPARE(known_layer(table, layer), *id);
+            }
+        }
+        QCOMPARE(standard_layer_named("Mine"), std::nullopt);
+    }
+
+    void a_new_design_starts_in_the_language() {
+        install_language(application(), Language::Spanish);
+        DocumentController document;
+        MainWindow window(document);
+        const auto untouched = [&document] {
+            const geometry::Document& design = document.document();
+            return design.is_clean() && !design.can_undo() && design.layers().layers().size() == 1;
+        };
+        QVERIFY(untouched());
+        QCOMPARE(document.document().layers().layers().front().name, "Predeterminada");
+        // And so does the next, whatever was done to this one.
+        QVERIFY(
+            document.push(geometry::Edit::rename_layer(core::LayerTable::kDefaultLayer, "Anillo")));
+        const Answers answers({unsaved(QMessageBox::Discard)});
+        window.findChild<QAction*>(u"new"_s)->trigger();
+        QVERIFY(answers.all_asked());
+        QVERIFY(untouched());
+        QCOMPARE(document.document().layers().layers().front().name, "Predeterminada");
+    }
+
+    void a_design_goes_on_in_another_language_data() {
+        QTest::addColumn<QString>("first");
+        QTest::addColumn<QString>("then");
+        QTest::addColumn<QStringList>("layers");
+        QTest::newRow("English, then Spanish")
+            << u"en"_s << u"es"_s << QStringList{u"Default"_s, u"Gems"_s, u"Cortadores"_s};
+        QTest::newRow("Spanish, then English")
+            << u"es"_s << u"en"_s << QStringList{u"Predeterminada"_s, u"Gemas"_s, u"Cutters"_s};
+    }
+    void a_design_goes_on_in_another_language() {
+        QFETCH(QString, first);
+        QFETCH(QString, then);
+        QFETCH(QStringList, layers);
+        install_language(application(), *std::ranges::find(kLanguages, first, language_key));
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        const auto add_gem = [&panel](const QString& at) {
+            type_line(panel, u"gem round 2"_s);
+            type_line(panel, at);
+            type_line(panel, QString{});
+        };
+        add_gem(u"0,0,0"_s);
+        install_language(application(), *std::ranges::find(kLanguages, then, language_key));
+        add_gem(u"5,0,0"_s);
+        type_line(panel, u"select all"_s);
+        type_line(panel, u"cutter"_s);
+        QVERIFY(wait_for_job(document));
+        QStringList names;
+        for (const core::Layer& layer : document.document().layers().layers()) {
+            names << QString::fromStdString(layer.name);
+        }
+        QCOMPARE(names, layers);
+        const auto objects = document.document().model().objects();
+        QCOMPARE(objects.size(), 4U);
+        QCOMPARE(objects[1].layer, objects[0].layer);
+        QCOMPARE(objects[3].layer, objects[2].layer);
+    }
+
+    // A file's "Default" is the layer a new design starts with.
+    void an_import_lands_on_the_same_layer_in_another_language() {
+        const QTemporaryDir directory;
+        const QString path = directory.filePath(u"box.step"_s);
+        {
+            DocumentController english;
+            ViewportGrid grid;
+            const CommandPanel panel(english, grid);
+            type_line(panel, u"box 1 2 3"_s);
+            const std::vector<geometry::ObjectId> ids{
+                english.document().model().objects().front().id};
+            QVERIFY(export_file(english.document(), ids, path).has_value());
+        }
+        install_language(application(), Language::Spanish);
+        DocumentController spanish;
+        auto read = import_file(spanish.document().layers(), path, geometry::Interrupt::never());
+        QVERIFY(read.has_value());
+        QVERIFY(spanish.push(std::move(read->edit)));
+        QCOMPARE(spanish.document().model().objects().size(), 1U);
+        QCOMPARE(spanish.document().layers().layers().size(), 1U);
     }
 
     void no_two_entries_of_a_menu_take_the_same_letter() {

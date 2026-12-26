@@ -81,6 +81,7 @@
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/placement.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/standard_layers.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
@@ -1270,11 +1271,11 @@ bool CommandPanel::place_gem(const ParsedCommand& command, const geometry::Surfa
     // On the Gems layer, made in the same step if the document has none:
     // the id the table will give it is known before the group is applied.
     const core::LayerTable& layers = document_->document().layers();
-    const std::optional<core::LayerId> existing = layers.id_of(kGemsLayer);
+    const std::optional<core::LayerId> existing = known_layer(layers, StandardLayer::Gems);
     const core::LayerId layer = existing.value_or(layers.next_id());
     std::vector<Edit> parts;
     if (!existing) {
-        parts.push_back(Edit::add_layer(std::string{kGemsLayer}, kGemsLayerColour));
+        parts.push_back(add_standard_layer(StandardLayer::Gems));
     }
     const std::string name = gem_object_name(*gem);
     auto added = Edit::add_gem(name, layer, *gem, kDisplayDeflection);
@@ -1308,7 +1309,7 @@ void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
     // the id the table will give it is known before the group is applied,
     // and nothing changes the table while the job runs (busy).
     const core::LayerTable& layers = document_->document().layers();
-    const std::optional<core::LayerId> existing = layers.id_of(kCuttersLayer);
+    const std::optional<core::LayerId> existing = known_layer(layers, StandardLayer::Cutters);
     const core::LayerId layer = existing.value_or(layers.next_id());
     // A gem is a value: the job takes copies, and no shape of the document.
     struct Stone {
@@ -1334,7 +1335,7 @@ void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
             const geometry::Interrupt& interrupt) -> std::expected<Edit, geometry::GeometryError> {
             std::vector<Edit> parts;
             if (add_layer) {
-                parts.push_back(Edit::add_layer(std::string{kCuttersLayer}, kCuttersLayerColour));
+                parts.push_back(add_standard_layer(StandardLayer::Cutters));
             }
             for (std::size_t index = 0; index < stones.size(); ++index) {
                 if (interrupt.stopped()) {
@@ -1418,7 +1419,7 @@ void CommandPanel::run_head(const ParsedCommand& command) {
     // none: the id the table will give it is known before the group is
     // applied, and nothing changes the table while the job runs (busy).
     const core::LayerTable& layers = document_->document().layers();
-    const std::optional<core::LayerId> existing = layers.id_of(kSettingsLayer);
+    const std::optional<core::LayerId> existing = known_layer(layers, StandardLayer::Settings);
     const core::LayerId layer = existing.value_or(layers.next_id());
     const QString done =
         ids.size() == 1 ? tr("Added 1 head") : tr("Added %1 heads").arg(ids.size());
@@ -1429,7 +1430,7 @@ void CommandPanel::run_head(const ParsedCommand& command) {
             const geometry::Interrupt& interrupt) -> std::expected<Edit, geometry::GeometryError> {
             std::vector<Edit> parts;
             if (add_layer) {
-                parts.push_back(Edit::add_layer(std::string{kSettingsLayer}, kSettingsLayerColour));
+                parts.push_back(add_standard_layer(StandardLayer::Settings));
             }
             // A stage per head, its union reporting into it (`make_head`).
             for (std::size_t index = 0; index < stones.size(); ++index) {
@@ -1528,8 +1529,9 @@ void CommandPanel::run_halo(const ParsedCommand& command) {
     // the group adds them, are known before it is applied, and nothing
     // changes the table while the job runs (busy).
     const core::LayerTable& layers = document_->document().layers();
-    const std::optional<core::LayerId> gems_existing = layers.id_of(kGemsLayer);
-    const std::optional<core::LayerId> settings_existing = layers.id_of(kSettingsLayer);
+    const std::optional<core::LayerId> gems_existing = known_layer(layers, StandardLayer::Gems);
+    const std::optional<core::LayerId> settings_existing =
+        known_layer(layers, StandardLayer::Settings);
     const core::LayerId gems_layer = gems_existing.value_or(layers.next_id());
     const core::LayerId settings_layer = settings_existing.value_or(
         core::LayerId{layers.next_id().value() + (gems_existing ? 0U : 1U)});
@@ -1562,10 +1564,10 @@ std::expected<Edit, geometry::GeometryError> CommandPanel::halo_edit(
     std::vector<Edit> parts;
     parts.reserve(order.stones.size() + 3);
     if (order.add_gems) {
-        parts.push_back(Edit::add_layer(std::string{kGemsLayer}, kGemsLayerColour));
+        parts.push_back(add_standard_layer(StandardLayer::Gems));
     }
     if (order.add_settings) {
-        parts.push_back(Edit::add_layer(std::string{kSettingsLayer}, kSettingsLayerColour));
+        parts.push_back(add_standard_layer(StandardLayer::Settings));
     }
     // The frame's union is most of the job: half of it, the stones'
     // meshes the other half.
@@ -1653,7 +1655,7 @@ void CommandPanel::run_gems_along(const ParsedCommand& command) {
     // the id the table will give it is known before the group is applied,
     // and nothing changes the table while the job runs (busy).
     const core::LayerTable& layers = document_->document().layers();
-    const std::optional<core::LayerId> existing = layers.id_of(kGemsLayer);
+    const std::optional<core::LayerId> existing = known_layer(layers, StandardLayer::Gems);
     const core::LayerId layer = existing.value_or(layers.next_id());
     const QPointer<CommandPanel> panel{this};
     run_job(tr("Gems Along"), std::array{ids[0], ids[1]},
@@ -1691,7 +1693,7 @@ std::expected<CommandPanel::AlongRow, geometry::GeometryError> CommandPanel::gem
     std::vector<Edit> parts;
     parts.reserve(gems->size() + 1);
     if (order.add_layer) {
-        parts.push_back(Edit::add_layer(std::string{kGemsLayer}, kGemsLayerColour));
+        parts.push_back(add_standard_layer(StandardLayer::Gems));
     }
     // A stage per gem: meshing them is most of the job.
     for (std::size_t index = 0; index < gems->size(); ++index) {

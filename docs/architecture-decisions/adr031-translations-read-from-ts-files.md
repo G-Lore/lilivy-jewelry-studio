@@ -70,7 +70,12 @@ translated name, from a table in `command_prompts.cpp`.
 
 **What is saved in a design is not translated again.** The names of new
 objects are made in the language in use, and from then on they are the
-design's.
+design's. The layers Lilivy makes by itself are the one exception to leaving
+names alone: `known_layer` finds the layer of the gems under its name in any
+language, so that a design begun in English and carried on in Spanish does
+not end up with both a "Gems" and a "Gemas". The names come from the
+translation files, and a mark in the design's file was rejected: designs
+saved before would not have it, nor would a file from another program.
 
 ## Consequences
 
@@ -85,5 +90,9 @@ design's.
   with `%1` where a value goes.
 - `core`, `geometry` and `render` have no Qt, so the errors they word are in
   English for now.
+- A layer that a person names "Gems" is taken for the gems' layer, as it
+  already was, and now so is one named "Gemas", whatever the language.
+- A translation of one of those four names, once released, is not changed:
+  designs made with it would no longer be found.
 - An upgrade of Qt or KDDockWidgets may reword a text of theirs, which then
   shows in English until `qt_<key>.ts` follows.

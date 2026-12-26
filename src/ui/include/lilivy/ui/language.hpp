@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
+#include <vector>
 
 class QApplication;
 class QIODevice;
@@ -69,6 +71,11 @@ void install_language(QApplication& app, Language language);
 /// The language `install_language` last put the application in, which is what
 /// its windows show; English before any.
 [[nodiscard]] Language current_language();
+
+/// Each of `sources`, texts of `context`, in every language the program has,
+/// English first. Reads their files each time it is called.
+[[nodiscard]] std::vector<QStringList> in_every_language(const char* context,
+                                                         std::span<const char* const> sources);
 
 /// Translations read from Qt Linguist's `.ts` files, the form they are
 /// edited and reviewed in, with no compiled `.qm` between (ADR031).

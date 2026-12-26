@@ -82,6 +82,7 @@
 #include "lilivy/ui/render_studio.hpp"
 #include "lilivy/ui/ribbon.hpp"
 #include "lilivy/ui/selection.hpp"
+#include "lilivy/ui/standard_layers.hpp"
 #include "lilivy/ui/status_toggles.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/theme.hpp"
@@ -657,13 +658,11 @@ void MainWindow::choose_new() {
     if (refuses_while_busy() || !may_discard()) {
         return;
     }
-    geometry::Document empty;
-    empty.mark_clean();  // Nothing in it to lose.
     // Before the replacement, whose `changed` sets the title; put back if
     // it is refused, so that a save never writes one design under
     // another's name.
     QString previous = std::exchange(path_, QString{});
-    if (!document_->replace_document(std::move(empty))) {
+    if (!document_->replace_document(new_document())) {
         path_ = std::move(previous);
     }
 }

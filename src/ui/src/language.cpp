@@ -20,8 +20,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "lilivy/ui/make_child.hpp"
 
@@ -126,6 +129,15 @@ std::optional<Language> language_of(const QString& tag) {
     return std::nullopt;
 }
 
+/// Adds the messages of `file` of the language of `translator` to it, or
+/// says that they cannot be read.
+void add_file(TsTranslator& translator, QStringView name) {
+    QFile file(file_path(name, translator.target()));
+    if (!file.open(QIODevice::ReadOnly) || !translator.add(file)) {
+        qWarning("The translations in %ls cannot be read", qUtf16Printable(file.fileName()));
+    }
+}
+
 /// The translator `install_language` gave `app`, or null in English.
 TsTranslator* installed(const QCoreApplication& app) {
     return app.findChild<TsTranslator*>(kTranslatorName.toString(), Qt::FindDirectChildrenOnly);
@@ -210,10 +222,7 @@ void install_language(QApplication& app, Language language) {
     auto& translator = make_child<TsTranslator>(app, language);
     translator.setObjectName(kTranslatorName);
     for (const QStringView name : kFiles) {
-        QFile file(file_path(name, language));
-        if (!file.open(QIODevice::ReadOnly) || !translator.add(file)) {
-            qWarning("The translations in %ls cannot be read", qUtf16Printable(file.fileName()));
-        }
+        add_file(translator, name);
     }
     QCoreApplication::installTranslator(&translator);
 }
@@ -222,6 +231,29 @@ Language current_language() {
     const auto* const app = QCoreApplication::instance();
     const auto* const translator = app == nullptr ? nullptr : installed(*app);
     return translator == nullptr ? Language::English : translator->target();
+}
+
+std::vector<QStringList> in_every_language(const char* context,
+                                           std::span<const char* const> sources) {
+    std::vector<QStringList> all;
+    all.reserve(sources.size());
+    std::ranges::transform(sources, std::back_inserter(all), [](const char* source) {
+        return QStringList{QString::fromUtf8(source)};
+    });
+    for (const Language language : kLanguages) {
+        if (language == Language::English || !has_language(language)) {
+            continue;
+        }
+        TsTranslator translator(language);
+        add_file(translator, kFiles.front());
+        for (std::size_t index = 0; index < sources.size(); ++index) {
+            const QString text = translator.translate(context, sources[index], nullptr, -1);
+            if (!text.isEmpty()) {
+                all.at(index) << text;
+            }
+        }
+    }
+    return all;
 }
 
 TsTranslator::TsTranslator(Language language, QObject* parent)

@@ -18,6 +18,18 @@ is in [CONTRIBUTING.md](../CONTRIBUTING.md) §Adding or translating a text.
 - Numbers keep the decimal point, in the texts' examples too.
 - In a menu, no two entries take the same letter after `&`.
 
+## Layers
+
+The names of the layers Lilivy makes by itself. A design keeps them, so
+**one that has been released is never changed** (ADR031).
+
+| English | Spanish |
+|---|---|
+| Default | Predeterminada |
+| Gems | Gemas |
+| Cutters | Cortadores |
+| Settings | Engastes |
+
 ## Jewelry
 
 | English | Spanish | Note |

@@ -1846,6 +1846,25 @@
     </message>
 </context>
 <context>
+    <name>lilivy::ui::Layers</name>
+    <message>
+        <source>Default</source>
+        <translation>Predeterminada</translation>
+    </message>
+    <message>
+        <source>Gems</source>
+        <translation>Gemas</translation>
+    </message>
+    <message>
+        <source>Cutters</source>
+        <translation>Cortadores</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Engastes</translation>
+    </message>
+</context>
+<context>
     <name>lilivy::ui::LayersPanel</name>
     <message>
         <source>Current layer: new objects go here</source>

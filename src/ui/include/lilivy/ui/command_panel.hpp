@@ -117,7 +117,7 @@ namespace lilivy::ui {
 /// `depth` below the surface (0 if none; a negative depth raises it), and
 /// its girdle turned `angle` degrees about the normal (0 if none) from
 /// world +X, or +Y where the normal is nearly along X. Each gem goes on the
-/// Gems layer (`kGemsLayer`), made in the same undo step if the document
+/// Gems layer (`StandardLayer::Gems`), made in the same undo step if the document
 /// has none, named by its cut, size and material (`gem_object_name`), as
 /// an undo step of its own, and the log gives its carat estimate.
 ///
@@ -135,7 +135,7 @@ namespace lilivy::ui {
 /// `cutter` adds, for each selected gem, its cutting solid made to the
 /// standard spec (`geometry::make_cutter`, `core::CutterSpec::standard`):
 /// a plain solid named "Cutter — <the gem's name>", on the Cutters layer
-/// (`kCuttersLayer`), made in the same step if the document has none, all
+/// (`StandardLayer::Cutters`), made in the same step if the document has none, all
 /// of them one undo step. It refuses a selection that holds anything but
 /// gems, naming the first such object, and adds nothing if any cutter
 /// cannot be made. A cutter keeps no link to its gem (ADR013): `difference`
@@ -147,7 +147,7 @@ namespace lilivy::ui {
 /// if given (the tips and the feet following the wire), and the standard
 /// gallery for them (`core::standard_gallery`).
 /// Each is a plain solid named "Head — <the gem's name>", on the Settings
-/// layer (`kSettingsLayer`), made in the same step if the document has
+/// layer (`StandardLayer::Settings`), made in the same step if the document has
 /// none, all of them one undo step, with no link to its gem (ADR025): a
 /// union with the shank makes it metal. It refuses a selection that holds
 /// anything but gems, naming the first such object, a count or a wire

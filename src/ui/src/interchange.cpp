@@ -37,6 +37,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
+#include "lilivy/ui/standard_layers.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -101,9 +102,20 @@ std::expected<FileKind, QString> importable(const core::LayerTable& layers, cons
     return *kind;
 }
 
+/// The layer of `layers` that a file means by `name` (`add_all`), if any.
+std::optional<core::LayerId> layer_for(const core::LayerTable& layers, const std::string& name) {
+    if (const auto exact = layers.id_of(name)) {
+        return exact;
+    }
+    return standard_layer_named(name).and_then(
+        [&layers](StandardLayer layer) { return known_layer(layers, layer); });
+}
+
 /// The edit that adds `objects` to a document whose layers are `layers`,
-/// each on the layer its file names: an existing layer of that exact name,
-/// or one added first, in the group, in the colour of its first object.
+/// each on the layer its file names: an existing layer of that exact name;
+/// or, for a name Lilivy gives a layer in some language, the layer that is
+/// the same in the document (`known_layer`), so that "Gems" lands on
+/// "Gemas"; or one added first, in the group, in the colour of its first object.
 /// Polls `interrupt` between the objects, each meshed for display.
 std::expected<geometry::Edit, QString> add_all(const core::LayerTable& layers,
                                                std::vector<geometry::ImportedObject> objects,
@@ -116,7 +128,7 @@ std::expected<geometry::Edit, QString> add_all(const core::LayerTable& layers,
     std::vector<core::LayerId> placed;
     placed.reserve(objects.size());
     for (const geometry::ImportedObject& object : objects) {
-        if (const auto existing = layers.id_of(object.layer)) {
+        if (const auto existing = layer_for(layers, object.layer)) {
             if (auto refusal = locked(layers, *existing)) {
                 return std::unexpected{*std::move(refusal)};
             }
