@@ -12,6 +12,15 @@ prongs of a setting. It hangs from an arching stem that ends in a leaf.
 | [app-icon.svg](app-icon.svg) | Application icon and favicon, 48 px and up |
 | [icon-small.svg](icon-small.svg) | Favicon and toolbar icon at 16 to 32 px: the facets and the leaf are dropped, the girdle line stays |
 
+The application uses both icons: `ui::application_icon` renders them, and
+`src/app/lilivy.ico`, the icon in `lilivy.exe`, holds the same pictures. After
+a change to either, write that file anew and commit it (behind `xvfb-run -a` on
+Linux):
+
+```sh
+LILIVY_WRITE_APP_ICON=1 build/debug/tests/lilivy_ui_tests --suite icons the_icon_file_is_the_brands
+```
+
 All four are drawn on a 100 × 100 grid with no text, so they render the same
 wherever they are shown. The wordmark is set in
 [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk) SemiBold:

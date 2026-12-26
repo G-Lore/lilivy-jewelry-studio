@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// lilivy.exe's icon: the lowest-named one, which Explorer and the taskbar show.
+IDI_ICON1 ICON "lilivy.ico"

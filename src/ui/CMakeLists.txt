@@ -167,6 +167,14 @@ qt_add_resources(lilivy_ui "icons"
         icons/view-top.svg
         icons/zoom-extents.svg)
 
+# The application's own icon (docs/brand/README.md), under :/lilivy/brand/.
+qt_add_resources(lilivy_ui "brand"
+    PREFIX "/lilivy/brand"
+    BASE ${PROJECT_SOURCE_DIR}/docs/brand
+    FILES
+        ${PROJECT_SOURCE_DIR}/docs/brand/app-icon.svg
+        ${PROJECT_SOURCE_DIR}/docs/brand/icon-small.svg)
+
 # The script Blender runs (ADR028), under :/lilivy/scripts/: RenderRun writes
 # it beside each scene. It lives in the render layer, which has no Qt.
 qt_add_resources(lilivy_ui "scripts"

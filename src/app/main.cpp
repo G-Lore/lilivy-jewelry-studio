@@ -7,6 +7,7 @@
 #include <QApplication>
 
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/theme.hpp"
 
@@ -27,6 +28,7 @@ int main(int argc, char** argv) {
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
     // After the front end, before the first widget.
     lilivy::ui::apply_theme(application);
+    QApplication::setWindowIcon(lilivy::ui::application_icon());
 
     // Before the window, which holds a reference to it. The document starts
     // empty, as File > New leaves it.
