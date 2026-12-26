@@ -184,6 +184,16 @@ qt_add_resources(lilivy_ui "icons"
         icons/window-restore.svg
         icons/zoom-extents.svg)
 
+# The translations (ADR031), under :/lilivy/translations/, two files per
+# language: `lilivy_<key>.ts`, kept by lupdate (scripts/check-translations.sh),
+# and `qt_<key>.ts`, by hand.
+qt_add_resources(lilivy_ui "translations"
+    PREFIX "/lilivy/translations"
+    BASE translations
+    FILES
+        translations/lilivy_es.ts
+        translations/qt_es.ts)
+
 # The application's own icon (docs/brand/README.md), under :/lilivy/brand/.
 qt_add_resources(lilivy_ui "brand"
     PREFIX "/lilivy/brand"
