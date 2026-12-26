@@ -376,6 +376,7 @@ MainWindow::MainWindow(DocumentController& document)
             QSettings{}.setValue(kThemeSetting, theme_key(theme));
         });
     }
+    add_language_menu(*view);
 
     // Another document's ids and revisions start again at 0: the views let
     // go of all they hold, so that `changed` reads the new one whole.
@@ -418,6 +419,44 @@ MainWindow::MainWindow(DocumentController& document)
 // Out of line: DockWidget is incomplete in the header. The members delete the
 // docks here, while the layout that holds the open ones still exists.
 MainWindow::~MainWindow() = default;
+
+void MainWindow::add_language_menu(QMenu& view) {
+    QMenu* languages = view.addMenu(tr("&Language"));
+    languages->setObjectName(u"language"_s);
+    auto& one_language = make_child<QActionGroup>(*this, nullptr);
+    for (const Language language : kLanguages) {
+        if (!has_language(language)) {
+            continue;
+        }
+        QAction* choose = languages->addAction(language_title(language));
+        choose->setObjectName(u"language_"_s + language_key(language));
+        choose->setCheckable(true);
+        choose->setChecked(language == current_language());
+        one_language.addAction(choose);
+        connect(choose, &QAction::triggered, this, [this, language] { choose_language(language); });
+    }
+}
+
+void MainWindow::choose_language(Language language) {
+    QSettings{}.setValue(kLanguageSetting, language_key(language));
+    if (language == current_language()) {
+        return;
+    }
+    gumball_->cancel_drag();  // As in `may_discard`.
+    QMessageBox question(
+        QMessageBox::Question, tr("Language"),
+        tr("Lilivy will be in %1 the next time it starts.").arg(language_title(language)),
+        QMessageBox::NoButton, this);
+    question.setObjectName(u"restart_for_language"_s);
+    question.setInformativeText(tr("Restart it now? The design is opened again."));
+    const auto* const restart = question.addButton(tr("Restart Now"), QMessageBox::AcceptRole);
+    question.setEscapeButton(question.addButton(tr("Later"), QMessageBox::RejectRole));
+    question.exec();
+    if (question.clickedButton() == restart) {
+        restarting_ = true;
+        close();
+    }
+}
 
 QMenuBar& MainWindow::add_menu_bar() {
     // Only here is `menuBar()` called: it would replace our bar with an empty
@@ -598,6 +637,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         KDDockWidgets::QtWidgets::MainWindow::closeEvent(event);
     } else {
         event->ignore();
+    }
+    if (std::exchange(restarting_, false) && event->isAccepted()) {
+        Q_EMIT this->restart_asked(path_);
     }
 }
 

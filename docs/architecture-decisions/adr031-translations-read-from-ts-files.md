@@ -54,7 +54,9 @@ would need a translation file too.
 (`language_for`). Portuguese with no region is Brazil's. Changing it asks for
 a restart. Changing it live was rejected: every widget would have to know how
 to set all its texts again, and none of the tests that build one window would
-notice a widget that forgot.
+notice a widget that forgot. The restart is the window's ordinary close, with
+its questions, and then a new process with the design's file as its argument,
+which the command line takes from now on.
 
 **Numbers are written the same in every language**, with a decimal point and
 no grouping: `install_language` makes the C locale the default. A measure
@@ -72,6 +74,9 @@ design's.
 
 ## Consequences
 
+- A restart runs the program from where its own file is. A package that takes
+  that file away as the program ends, as an AppImage does, will need the
+  package's path there.
 - The texts are parsed at every start, some hundreds of them.
 - `lupdate` finds only a `tr` that it can tell the class of. A free function
   translates through a class with `Q_DECLARE_TR_FUNCTIONS`, or marks its text

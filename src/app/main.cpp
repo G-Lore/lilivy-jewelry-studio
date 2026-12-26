@@ -6,8 +6,17 @@
 
 #include <QApplication>
 #include <QLocale>
+#include <QObject>
+#include <QProcess>
+#include <QString>
+#include <QStringList>
+#include <QTimer>
+#include <QtLogging>
+
+#include <optional>
 
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/language.hpp"
 #include "lilivy/ui/main_window.hpp"
@@ -42,5 +51,19 @@ int main(int argc, char** argv) {
 
     window.resize(kInitialWidth, kInitialHeight);
     window.show();
-    return QApplication::exec();
+    // `lilivy <file>`. Once the window is up, whose views are fitted to it.
+    if (const auto file = lilivy::ui::design_argument(QApplication::arguments())) {
+        QTimer::singleShot(0, &window, [&window, path = *file] { window.open_from(path); });
+    }
+    // Started again only once the window has closed, with nothing left to ask.
+    std::optional<QStringList> again;
+    QObject::connect(&window, &lilivy::ui::MainWindow::restart_asked, &window,
+                     [&again](const QString& file) {
+                         again = file.isEmpty() ? QStringList{} : QStringList{file};
+                     });
+    const int code = QApplication::exec();
+    if (again && !QProcess::startDetached(QApplication::applicationFilePath(), *again)) {
+        qWarning("Lilivy could not be started again");
+    }
+    return code;
 }

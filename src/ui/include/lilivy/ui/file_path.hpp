@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QFileInfo>
 #include <QString>
+#include <QStringList>
 
 #include <filesystem>
+#include <optional>
 
 namespace lilivy::ui {
 
@@ -13,6 +16,16 @@ namespace lilivy::ui {
 /// locale's narrow encoding.
 [[nodiscard]] inline std::filesystem::path to_path(const QString& path) {
     return std::filesystem::path{path.toStdU16String()};
+}
+
+/// The design to open that the command line `arguments` name, the program's
+/// name first: the first argument, in full, or nothing without one. Whether
+/// there is such a file, and what is in it, is for whoever opens it.
+[[nodiscard]] inline std::optional<QString> design_argument(const QStringList& arguments) {
+    if (arguments.size() < 2 || arguments.at(1).isEmpty()) {
+        return std::nullopt;
+    }
+    return QFileInfo(arguments.at(1)).absoluteFilePath();
 }
 
 }  // namespace lilivy::ui

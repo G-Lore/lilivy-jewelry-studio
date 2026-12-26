@@ -17,12 +17,14 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/interchange.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 
 class QAction;
 class QByteArray;
 class QCloseEvent;
+class QMenu;
 class QMenuBar;
 
 namespace KDDockWidgets::QtWidgets {
@@ -103,7 +105,12 @@ struct StudioSettings;
 /// draw the construction grid, kept in `QSettings` (`grid/visible`, on at
 /// first). Its Theme menu (`theme`) holds an action per theme, `theme_<key>`,
 /// one checked at a time, that changes the application to it (`set_theme`)
-/// and keeps the choice (`ui/theme`).
+/// and keeps the choice (`ui/theme`). Its Language menu (`language`) holds
+/// an action per language the program has, `language_<key>`, each by its own
+/// name for itself: choosing one keeps it (`ui/language`) for the next start,
+/// and asks (`restart_for_language`) whether to start again now. If so the
+/// window closes, asking all that it asks on closing, and `restart_asked`
+/// says so once it has.
 /// The Command dock holds the object snaps' row (`OsnapBar`: the
 /// kinds a clicked point may snap to) over the command line. An edit the
 /// document refuses is reported in the status bar, which also holds the
@@ -241,9 +248,15 @@ public:
     /// The design's `.lilivy` file, or empty before it has one.
     [[nodiscard]] const QString& file_path() const noexcept { return path_; }
 
+Q_SIGNALS:
+    /// The window closed so that Lilivy starts again, in the language kept,
+    /// and opens the design `file`, or none if it is empty.
+    void restart_asked(const QString& file);
+
 protected:
     /// Asks first about a render going on, which would be lost, and then about
-    /// unsaved changes; Cancel to either keeps the window open.
+    /// unsaved changes; Cancel to either keeps the window open, and no
+    /// restart is asked for any more.
     void closeEvent(QCloseEvent* event) override;
     /// Gives the native messages about the frame to `frame_message`, if the
     /// window draws it.
@@ -256,6 +269,11 @@ private:
     /// Has the system draw the frame of the window as it stands, and leaves
     /// our bar the menus: once the system has refused to move or resize it.
     void leave_frame_to_system();
+    /// Adds the Language menu to `view`.
+    void add_language_menu(QMenu& view);
+    /// Keeps `language` for the next start, and, if it is not the one shown,
+    /// asks whether to start again now.
+    void choose_language(Language language);
     void document_changed();
     /// Sets the window's title from the design's file and whether it is saved.
     void update_title();
@@ -320,6 +338,8 @@ private:
     /// Whether a Close was asked for while a job ran: the job is cancelled,
     /// and the window closes once it has ended.
     bool close_after_job_ = false;
+    /// Whether the window is closing for Lilivy to start again.
+    bool restarting_ = false;
     /// The design's `.lilivy` file, or empty before it has one.
     QString path_;
     /// The selection before the last click in a view, which a double-click

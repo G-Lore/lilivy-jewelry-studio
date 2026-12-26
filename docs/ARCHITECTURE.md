@@ -383,7 +383,10 @@ from a `.lilivy` file.
   the one kept in the settings, or the system's (`kept_language`). A
   `TsTranslator` reads the `.ts` files of `src/ui/translations/`, under
   `:/lilivy/translations/`, with no compiled `.qm` between, and what it does
-  not have shows in English. Numbers have a decimal point and no grouping in
+  not have shows in English. View > Language keeps another for the next
+  start, and offers to start again at once: the window closes, asking what it
+  always asks, and says `restart_asked`, on which `main` starts the program
+  anew with the design's file. Numbers have a decimal point and no grouping in
   every language, and what is typed in the command line is never translated.
 - **The window's frame:** the main window draws its own (ADR030).
   `TitleBar` (`title_bar.hpp`) is one bar with the icon, the menus, the
@@ -615,8 +618,9 @@ from a `.lilivy` file.
 The application's entry point, `src/app/main.cpp` (the `lilivy`
 executable), starts Qt in the user's language and KDDockWidgets, themes the application
 and gives it its icon, creates the `DocumentController`, which holds an
-empty document, and the `MainWindow` on it, and shows the window; it holds
-nothing a test would want to reach.
+empty document, and the `MainWindow` on it, and shows the window, with the
+design its first argument names opened in it (`lilivy ring.lilivy`,
+`design_argument`); it holds nothing a test would want to reach.
 
 ## Components
 

@@ -126,6 +126,11 @@ std::optional<Language> language_of(const QString& tag) {
     return std::nullopt;
 }
 
+/// The translator `install_language` gave `app`, or null in English.
+TsTranslator* installed(const QCoreApplication& app) {
+    return app.findChild<TsTranslator*>(kTranslatorName.toString(), Qt::FindDirectChildrenOnly);
+}
+
 }  // namespace
 
 QString language_key(Language language) {
@@ -194,8 +199,7 @@ void install_language(QApplication& app, Language language) {
     // a decimal comma would not go back into the command line, where the
     // comma parts the coordinates of a point.
     QLocale::setDefault(QLocale::c());
-    if (auto* const former =
-            app.findChild<TsTranslator*>(kTranslatorName.toString(), Qt::FindDirectChildrenOnly)) {
+    if (auto* const former = installed(app)) {
         QCoreApplication::removeTranslator(former);
         former->setObjectName(QString{});
         former->deleteLater();
@@ -203,7 +207,7 @@ void install_language(QApplication& app, Language language) {
     if (language == Language::English) {
         return;
     }
-    auto& translator = make_child<TsTranslator>(app);
+    auto& translator = make_child<TsTranslator>(app, language);
     translator.setObjectName(kTranslatorName);
     for (const QStringView name : kFiles) {
         QFile file(file_path(name, language));
@@ -214,7 +218,14 @@ void install_language(QApplication& app, Language language) {
     QCoreApplication::installTranslator(&translator);
 }
 
-TsTranslator::TsTranslator(QObject* parent) : QTranslator(parent) {}
+Language current_language() {
+    const auto* const app = QCoreApplication::instance();
+    const auto* const translator = app == nullptr ? nullptr : installed(*app);
+    return translator == nullptr ? Language::English : translator->target();
+}
+
+TsTranslator::TsTranslator(Language language, QObject* parent)
+    : QTranslator(parent), target_{language} {}
 
 bool TsTranslator::add(QIODevice& ts) {
     QXmlStreamReader xml(&ts);
