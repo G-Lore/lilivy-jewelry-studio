@@ -298,6 +298,14 @@ Headings within a section, in this order, omitting any that are empty:
 - **Five colour themes.** **View > Theme** changes the whole window at once,
   views and icons included, to Green (Lilivy's own, and the first start's),
   Dark, Light, Gray or Blue, and the choice is remembered.
+- **One bar at the top of the window, on Windows.** The menus, the design's
+  name and the window's buttons share one bar in the theme's colours, in
+  place of the system's title bar over a menu bar. The window still moves,
+  resizes, snaps to the screen's edges and shows Windows 11's snap layouts
+  as before. To have the system's title bar back, set the text value
+  `frame` to `system` under
+  `HKEY_CURRENT_USER\Software\Lilivy\Lilivy Jewelry Studio\window` in the
+  registry, and start Lilivy again.
 - **Lilivy has its icon**, on its windows and on `lilivy.exe`.
 - **A ribbon and Quick Commands.** Every modeling command is also a button,
   with an icon of its own. The ribbon at the top groups them under Curve,

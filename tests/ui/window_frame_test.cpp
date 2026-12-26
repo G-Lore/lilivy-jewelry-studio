@@ -12,16 +12,30 @@
 #include <QObject>
 #include <QPoint>
 #include <QRect>
+#include <QSettings>
 #include <QSize>
 #include <QString>
 #include <QTest>
+#include <QTimer>
 #include <QWidget>
 #include <QtGlobal>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// After windows.h, which it needs.
+#include <shellapi.h>
+#endif
+
+#include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/icons.hpp"
+#include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/title_bar.hpp"
@@ -83,10 +97,62 @@ private:
     TitleBar* bar_;  // The window's.
 };
 
+#ifdef Q_OS_WIN
+HWND handle_of(const QWidget& window) { return reinterpret_cast<HWND>(window.winId()); }
+
+// How much of the system's frame is above the contents of `window`, in the
+// system's pixels: its title bar and top border, or 0 without them.
+LONG system_strip(const QWidget& window) {
+    RECT whole{};
+    POINT client{};
+    if (GetWindowRect(handle_of(window), &whole) == FALSE ||
+        ClientToScreen(handle_of(window), &client) == FALSE) {
+        return -1;
+    }
+    return client.y - whole.top;
+}
+
+// What the system is told is at `point`, in the coordinates of `window`.
+LRESULT hit(const QWidget& window, QPoint point) {
+    POINT at{};
+    ClientToScreen(handle_of(window), &at);
+    const double scale = window.devicePixelRatioF();
+    return SendMessageW(
+        handle_of(window), WM_NCHITTEST, 0,
+        MAKELPARAM(at.x + qRound(point.x() * scale), at.y + qRound(point.y() * scale)));
+}
+
+// A message about the button Maximise, as the system sends the mouse's.
+void to_maximise(const QWidget& window, UINT message) {
+    SendMessageW(handle_of(window), message, HTMAXBUTTON, 0);
+}
+// Whether the system shows a menu while `open`, which returns once that menu
+// is closed, runs: looked for, and closed, from the menu's own event loop.
+bool opens_a_menu(const QWidget& window, const std::function<void()>& open) {
+    bool shown = false;
+    QTimer look;
+    QObject::connect(&look, &QTimer::timeout, &look, [&shown, &window] {
+        GUITHREADINFO thread{};
+        thread.cbSize = sizeof(thread);
+        if (GetGUIThreadInfo(GetCurrentThreadId(), &thread) != FALSE &&
+            (thread.flags & GUI_POPUPMENUMODE) != 0) {
+            shown = true;
+            SendMessageW(handle_of(window), WM_CANCELMODE, 0, 0);
+        }
+    });
+    look.start(10);
+    open();
+    return shown;
+}
+#endif
+
 class WindowFrameTest final : public QObject {
     Q_OBJECT
 
 private Q_SLOTS:
+    void init() { QSettings{}.clear(); }
+    void cleanup() { QSettings{}.clear(); }
+
     // Each edge resizes from its outermost pixel to the border's depth, and
     // no further in.
     void edges_resize() {
@@ -301,6 +367,174 @@ private Q_SLOTS:
         QTest::keyClick(&barred.window(), Qt::Key_F, Qt::AltModifier);
         QTRY_VERIFY(file->isVisible());
         file->close();
+    }
+
+    // With `window/frame` set to `system` the main window is as the system
+    // makes it, the menus in a plain menu bar; so it is on every other system
+    // than Windows, whatever the setting.
+    void the_system_frame_is_a_setting() {
+        QSettings{}.setValue(kFrameSetting, u"system"_s);
+        QVERIFY(!draws_own_frame());
+        DocumentController document;
+        const MainWindow window(document);
+        QVERIFY(window.findChild<TitleBar*>() == nullptr);
+        QVERIFY(qobject_cast<QMenuBar*>(window.menuWidget()) != nullptr);
+        QVERIFY(window.findChild<QMenu*>(u"file"_s) != nullptr);
+        QSettings{}.setValue(kFrameSetting, u"custom"_s);
+#ifdef Q_OS_WIN
+        QVERIFY(draws_own_frame());
+        QSettings{}.remove(kFrameSetting);
+        QVERIFY(draws_own_frame());
+#else
+        QVERIFY(!draws_own_frame());
+#endif
+    }
+
+    // The main window on Windows: its menus are in the bar under their names,
+    // the bar starts at the window's top, the size asked for is the size it
+    // has, and the system is told what each part of the frame is.
+    void the_main_window_draws_its_frame() {
+#ifdef Q_OS_WIN
+        DocumentController document;
+        MainWindow window(document);
+        window.resize(1000, 700);
+        // From the moment there is a native window, before any of it is seen.
+        QCOMPARE(system_strip(window), 0);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.size(), QSize(1000, 700));
+        const auto* const bar = qobject_cast<TitleBar*>(window.menuWidget());
+        QVERIFY(bar != nullptr);
+        for (const QString& name : {u"file"_s, u"edit"_s, u"view"_s}) {
+            const auto* const menu = bar->findChild<QMenu*>(name);
+            QVERIFY2(menu != nullptr, qPrintable(name));
+            QVERIFY2(bar->menu_bar().actions().contains(menu->menuAction()), qPrintable(name));
+        }
+        QCOMPARE(system_strip(window), 0);
+        // What the system needs to snap, animate and shade the window.
+        const auto style = GetWindowLongPtrW(handle_of(window), GWL_STYLE);
+        QVERIFY((style & WS_THICKFRAME) != 0);
+        QCOMPARE(style & WS_CAPTION, LONG_PTR{WS_CAPTION});
+        QVERIFY((style & WS_MAXIMIZEBOX) != 0);
+
+        const FrameLayout layout = bar->frame_layout();
+        QCOMPARE(hit(window, bar->title_rect().center()), LRESULT{HTCAPTION});
+        QCOMPARE(hit(window, layout.maximise.center()), LRESULT{HTMAXBUTTON});
+        QCOMPARE(hit(window, layout.icon.center()), LRESULT{HTSYSMENU});
+        QCOMPARE(hit(window, layout.menus.center()), LRESULT{HTCLIENT});
+        QCOMPARE(hit(window, layout.minimise.center()), LRESULT{HTCLIENT});
+        QCOMPARE(hit(window, layout.close.center()), LRESULT{HTCLIENT});
+        QCOMPARE(hit(window, window.rect().center()), LRESULT{HTCLIENT});
+        // The borders at the sides and below are outside the contents.
+        const int middle = window.height() / 2;
+        QCOMPARE(hit(window, {-2, middle}), LRESULT{HTLEFT});
+        QCOMPARE(hit(window, {1, middle}), LRESULT{HTCLIENT});
+        QCOMPARE(hit(window, {window.width() + 1, middle}), LRESULT{HTRIGHT});
+        QCOMPARE(hit(window, {500, window.height() + 1}), LRESULT{HTBOTTOM});
+        QCOMPARE(hit(window, {500, 1}), LRESULT{HTTOP});
+        QCOMPARE(hit(window, {-2, 1}), LRESULT{HTTOPLEFT});
+        QCOMPARE(hit(window, {window.width() + 1, window.height() + 1}), LRESULT{HTBOTTOMRIGHT});
+#else
+        QSKIP("Only on Windows does the window draw its own frame");
+#endif
+    }
+
+    // Maximised, the window's contents fill the screen but for the taskbar,
+    // and no more, and its edges resize nothing; restored, it is as it was.
+    void a_maximised_window_fits_its_screen() {
+#ifdef Q_OS_WIN
+        DocumentController document;
+        MainWindow window(document);
+        window.resize(1000, 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.showMaximized();
+        QTRY_VERIFY(IsZoomed(handle_of(window)) != FALSE);
+        MONITORINFO screen{};
+        screen.cbSize = sizeof(screen);
+        QVERIFY(GetMonitorInfoW(MonitorFromWindow(handle_of(window), MONITOR_DEFAULTTONEAREST),
+                                &screen) != FALSE);
+        RECT client{};
+        POINT origin{};
+        QVERIFY(GetClientRect(handle_of(window), &client) != FALSE);
+        QVERIFY(ClientToScreen(handle_of(window), &origin) != FALSE);
+        const QRect contents(origin.x, origin.y, client.right, client.bottom);
+        const RECT& work = screen.rcWork;
+        const QRect room(QPoint(work.left, work.top), QPoint(work.right - 1, work.bottom - 1));
+        QVERIFY2(room.contains(contents), "the contents reach past the work area");
+        // All of it, but for the edge left to a taskbar that hides.
+        APPBARDATA taskbar{};
+        taskbar.cbSize = sizeof(taskbar);
+        if ((SHAppBarMessage(ABM_GETSTATE, &taskbar) & ABS_AUTOHIDE) == 0) {
+            QCOMPARE(contents, room);
+        }
+        QCOMPARE(hit(window, {500, 1}), LRESULT{HTCAPTION});
+        QCOMPARE(hit(window, {1, window.height() / 2}), LRESULT{HTCLIENT});
+        // Its borders are past the screen's edges, over the next screen if there is one.
+        QCOMPARE(hit(window, {-2, window.height() / 2}), LRESULT{HTCLIENT});
+        window.showNormal();
+        QTRY_COMPARE(window.size(), QSize(1000, 700));
+#else
+        QSKIP("Only on Windows does the window draw its own frame");
+#endif
+    }
+
+    // The system owns Maximise, so the button hears of the mouse from it: it
+    // is lit under the pointer and pressed with it, a release there maximises
+    // the window or restores it, and a press that leaves does nothing.
+    void maximise_hears_the_system() {
+#ifdef Q_OS_WIN
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* const button = window.findChild<QAbstractButton*>(u"maximise"_s);
+        QVERIFY(button != nullptr);
+        to_maximise(window, WM_NCMOUSEMOVE);
+        QVERIFY(button->underMouse());
+        QVERIFY(!button->isDown());
+        SendMessageW(handle_of(window), WM_NCMOUSEMOVE, HTCAPTION, 0);
+        QVERIFY(!button->underMouse());
+
+        to_maximise(window, WM_NCLBUTTONDOWN);
+        QVERIFY(button->isDown());
+        SendMessageW(handle_of(window), WM_NCMOUSELEAVE, 0, 0);
+        QVERIFY(!button->isDown());
+        QVERIFY(!button->underMouse());
+        to_maximise(window, WM_NCLBUTTONUP);
+        QVERIFY(!window.isMaximized());
+
+        to_maximise(window, WM_NCLBUTTONDOWN);
+        to_maximise(window, WM_NCLBUTTONUP);
+        QTRY_VERIFY(window.isMaximized());
+        QVERIFY(!button->isDown());
+        to_maximise(window, WM_NCLBUTTONDOWN);
+        to_maximise(window, WM_NCLBUTTONUP);
+        QTRY_VERIFY(!window.isMaximized());
+#else
+        QSKIP("Only on Windows does the window draw its own frame");
+#endif
+    }
+
+    // The window's system menu opens from its icon, from a right click on the
+    // bar and from Alt+Space, and not from a right click on Maximise.
+    void the_system_menu_opens_from_the_bar() {
+#ifdef Q_OS_WIN
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        const auto send = [&window](UINT message, WPARAM part) {
+            return [&window, message, part] { SendMessageW(handle_of(window), message, part, 0); };
+        };
+        QVERIFY(opens_a_menu(window, send(WM_NCLBUTTONDOWN, HTSYSMENU)));
+        QVERIFY(opens_a_menu(window, send(WM_NCRBUTTONUP, HTCAPTION)));
+        QVERIFY(opens_a_menu(window, send(WM_SYSCHAR, VK_SPACE)));
+        QVERIFY(!opens_a_menu(window, send(WM_NCRBUTTONUP, HTMAXBUTTON)));
+#else
+        QSKIP("Only on Windows does the window draw its own frame");
+#endif
     }
 };
 

@@ -4,6 +4,7 @@
 #include <kddockwidgets/qtwidgets/views/MainWindow.h>
 
 #include <QString>
+#include <QtTypes>
 
 #include <functional>
 #include <memory>
@@ -20,7 +21,9 @@
 #include "lilivy/ui/viewport_grid.hpp"
 
 class QAction;
+class QByteArray;
 class QCloseEvent;
+class QMenuBar;
 
 namespace KDDockWidgets::QtWidgets {
 class DockWidget;
@@ -31,6 +34,7 @@ namespace lilivy::ui {
 class CommandPanel;
 class Gumball;
 class RenderStudio;
+class TitleBar;
 struct BatchOrder;
 struct StudioSettings;
 
@@ -50,6 +54,11 @@ struct StudioSettings;
 /// `CommandActions`, one per command, which run it through the command line;
 /// after one has, the Command dock is opened if it was closed, and its line
 /// has the focus, where the command's prompt and errors are.
+///
+/// On Windows the window draws its own frame (ADR030): a `TitleBar` over the
+/// ribbon holds the menus, the title and the window's buttons. Elsewhere, and
+/// with `window/frame` set to `system` (`draws_own_frame`), the system draws
+/// the frame and the menus are in a plain menu bar under it.
 ///
 /// The File menu (object name `file`) holds New (`new`, Ctrl+N), Open…
 /// (`open`, Ctrl+O), Save (`save`, Ctrl+S) and Save As… (`save_as`,
@@ -234,8 +243,14 @@ protected:
     /// Asks first about a render going on, which would be lost, and then about
     /// unsaved changes; Cancel to either keeps the window open.
     void closeEvent(QCloseEvent* event) override;
+    /// Gives the native messages about the frame to `frame_message`, if the
+    /// window draws it.
+    bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
 
 private:
+    /// The menu bar the window's menus go in: that of our own title bar, where
+    /// the window draws its frame, or else a plain one.
+    [[nodiscard]] QMenuBar& add_menu_bar();
     void document_changed();
     /// Sets the window's title from the design's file and whether it is saved.
     void update_title();
@@ -288,6 +303,7 @@ private:
     ViewArea* area_;
     ViewportGrid* grid_;  // The area's.
     RenderStudio* studio_;
+    TitleBar* title_bar_ = nullptr;     // Null where the system draws the frame.
     QAction* render_action_ = nullptr;  // The `render` command's.
     /// The Command dock's panel, which takes the clicks in the views while a
     /// command waits for picks.

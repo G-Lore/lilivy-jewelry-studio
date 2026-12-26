@@ -378,6 +378,15 @@ from a `.lilivy` file.
   own (ADR017, ADR029). The docks' borders and bodies are drawn by our
   subclasses of KDDockWidgets' views (`dock_views.hpp`), made by the view
   factory that `apply_theme` sets.
+- **The window's frame:** on Windows the main window draws its own (ADR030).
+  `TitleBar` (`title_bar.hpp`) is one bar with the icon, the menus, the
+  title and the window's buttons, set as the main window's menu widget;
+  `hit_area` (`window_frame.hpp`) says, on any platform, what a point of the
+  window is to the system. `MainWindow::nativeEvent` hands the system's
+  questions to `src/ui/src/window_frame_win.cpp`, the only file with Win32,
+  which takes over the place of the system's title bar and leaves it the
+  borders. Elsewhere, and with the setting `window/frame` at `system`, the
+  system draws the frame over a plain menu bar.
 - **Commands as buttons:** one `constexpr` table (`kCommands`,
   `command_catalogue.hpp`) describes every command the command line
   registers, once: label, tooltip, ribbon tab and group, whether it is on
