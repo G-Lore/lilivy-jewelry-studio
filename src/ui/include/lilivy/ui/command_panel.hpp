@@ -731,14 +731,14 @@ private:
 
     /// Adds `shape`, named `name`, to the current layer and logs `done`; or
     /// logs why the shape, or its addition, was refused.
-    void add_shape(const std::string& name,
+    void add_shape(const QString& name,
                    const std::expected<geometry::Shape, geometry::GeometryError>& shape,
                    const QString& done);
 
     /// Adds every one of `shapes`, each named `name`, to the current layer
     /// as one undo step, and logs `done`; or, if any was refused, adds none
     /// and logs why.
-    void add_shapes(const std::string& name,
+    void add_shapes(const QString& name,
                     std::span<const std::expected<geometry::Shape, geometry::GeometryError>> shapes,
                     const QString& done);
 

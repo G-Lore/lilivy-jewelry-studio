@@ -4,6 +4,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <array>
@@ -37,7 +38,8 @@ using namespace Qt::StringLiterals;
 /// The decimals a ring's diameter and circumference are told in.
 constexpr int kMillimetreDigits = 2;
 
-/// What a scale's sizes look like, for a message that refuses one.
+/// What a scale's sizes look like, for a message that refuses one: words
+/// marked for translation, in the panel's context.
 struct ScaleHelp {
     std::string_view key;
     const char* example;
@@ -45,10 +47,18 @@ struct ScaleHelp {
 };
 
 constexpr std::array kScales{
-    ScaleHelp{.key = "us", .example = "7 or 7.25", .range = "0 to 16"},
-    ScaleHelp{.key = "uk", .example = "N or N1/2", .range = "A to Z1/2"},
-    ScaleHelp{.key = "iso", .example = "54", .range = "36 to 80"},
-    ScaleHelp{.key = "jp", .example = "14", .range = "1 to 30"},
+    ScaleHelp{.key = "us",
+              .example = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "7 or 7.25"),
+              .range = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "0 to 16")},
+    ScaleHelp{.key = "uk",
+              .example = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "N or N1/2"),
+              .range = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "A to Z1/2")},
+    ScaleHelp{.key = "iso",
+              .example = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "54"),
+              .range = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "36 to 80")},
+    ScaleHelp{.key = "jp",
+              .example = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "14"),
+              .range = QT_TRANSLATE_NOOP("lilivy::ui::CommandPanel", "1 to 30")},
 };
 
 /// The help for the scale `typed` names, in either case, if it is one.
@@ -108,7 +118,7 @@ std::optional<core::RingSize> CommandPanel::ring_size_at(const ParsedCommand& co
                              .arg(QString::fromUtf8(help->key.data(),
                                                     static_cast<qsizetype>(help->key.size()))
                                       .toUpper(),
-                                  QString::fromUtf8(help->range)));
+                                  tr(help->range)));
             break;
         case core::RingSizeError::NotOnScale:
             report_error(column, tr("Japanese sizes are whole numbers, such as 14"));
@@ -122,7 +132,7 @@ std::optional<core::RingSize> CommandPanel::ring_size_at(const ParsedCommand& co
                                   QString::fromUtf8(help->key.data(),
                                                     static_cast<qsizetype>(help->key.size()))
                                       .toUpper(),
-                                  QString::fromUtf8(help->example)));
+                                  tr(help->example)));
             break;
     }
     return std::nullopt;
@@ -177,7 +187,7 @@ void CommandPanel::run_ring_rail(const ParsedCommand& command) {
     if (!size) {
         return;
     }
-    add_shape("Ring rail", geometry::make_ring_rail(*size),
+    add_shape(tr("Ring rail"), geometry::make_ring_rail(*size),
               tr("Added the rail of %1: %2 mm across, %3 mm round")
                   .arg(size_title(command, 0))
                   .arg(size->diameter().value(), 0, 'f', kMillimetreDigits)
@@ -204,7 +214,7 @@ void CommandPanel::run_ring_profile(const ParsedCommand& command) {
     if (!frame) {
         return;  // A fixed frame, which `make` takes.
     }
-    add_shape("Profile", geometry::make_profile(*outline, *frame),
+    add_shape(tr("Profile"), geometry::make_profile(*outline, *frame),
               tr("Added a %1 profile, %2").arg(kind_title(*kind), band_title(width, thickness)));
 }
 
@@ -253,7 +263,7 @@ void CommandPanel::run_ring_shank(const ParsedCommand& command) {
                                          : tr("%1 at the bottom, %2 at the top")
                                                .arg(band_title(width, thickness),
                                                     band_title(top_width, top_thickness));
-    add_shape("Shank", geometry::make_shank(*size, *bottom, *top),
+    add_shape(tr("Shank"), geometry::make_shank(*size, *bottom, *top),
               tr("Added a %1 %2 shank, %3").arg(size_title(command, 0), kind_title(*kind), band));
 }
 

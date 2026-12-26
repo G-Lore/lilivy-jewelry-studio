@@ -48,6 +48,40 @@ const char* cut_source(core::Cut cut) {
     return "";
 }
 
+/// The English name of a gem of `cut`, its size and its material to come:
+/// whole for each cut, since in another language the words change places and
+/// agree with one another.
+const char* name_source(core::Cut cut) {
+    switch (cut) {
+        //: %1 is the size ("1.50 mm"), %2 the material ("Diamond"), here and below.
+        case core::Cut::RoundBrilliant:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Round %1 %2");
+        case core::Cut::Oval:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Oval %1 %2");
+        case core::Cut::Pear:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Pear %1 %2");
+        case core::Cut::Marquise:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Marquise %1 %2");
+        case core::Cut::Cushion:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Cushion %1 %2");
+        case core::Cut::Heart:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Heart %1 %2");
+        case core::Cut::Emerald:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Emerald cut %1 %2");
+        case core::Cut::Asscher:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Asscher %1 %2");
+        case core::Cut::Baguette:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Baguette %1 %2");
+        case core::Cut::Princess:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Princess %1 %2");
+        case core::Cut::RoundCabochon:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Round cabochon %1 %2");
+        case core::Cut::OvalCabochon:
+            return QT_TRANSLATE_NOOP("lilivy::ui::Gems", "Oval cabochon %1 %2");
+    }
+    return "";
+}
+
 /// The English title of `material`, marked as `cut_source`'s are.
 const char* material_source(core::GemMaterial material) {
     switch (material) {
@@ -97,7 +131,9 @@ std::string gem_object_name(const core::Gem& gem) {
         size.is_diameter()
             ? std::format("{:.2f} mm", size.length().value())
             : std::format("{:.2f} x {:.2f} mm", size.length().value(), size.width().value());
-    return std::format("{} {} {}", cut_source(gem.cut()), measure, material_source(gem.material()));
+    return QCoreApplication::translate(kContext, name_source(gem.cut()))
+        .arg(QString::fromStdString(measure), gem_material_title(gem.material()))
+        .toStdString();
 }
 
 }  // namespace lilivy::ui

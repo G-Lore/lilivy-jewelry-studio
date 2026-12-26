@@ -20,8 +20,6 @@
 namespace lilivy::ui {
 namespace {
 
-using namespace Qt::StringLiterals;
-
 void merge(std::optional<core::Aabb>& into, const std::optional<core::Aabb>& box) noexcept {
     if (!box) {
         return;
@@ -66,7 +64,7 @@ std::expected<geometry::Edit, QString> placement_edit(const geometry::Model& mod
     for (const geometry::ObjectId id : ids) {
         const auto object = model.object(id);
         if (!object) {
-            return std::unexpected{u"An object to place is not in the document"_s};
+            return std::unexpected{DocumentController::tr("That object no longer exists.")};
         }
         // Shape and role together: a role that holds a place moves too.
         auto edit = geometry::Edit::transform_object(object->get(), placement, kDisplayDeflection);

@@ -43,9 +43,10 @@ namespace {
 
 enum class FileKind : std::uint8_t { Step, Stl, Rhino };
 
-QString tr(const char* text) {
-    return QCoreApplication::translate("lilivy::ui::interchange", text);
-}
+/// What this file says to the user, in a context of its own that lupdate sees.
+struct Texts {
+    Q_DECLARE_TR_FUNCTIONS(lilivy::ui::interchange)
+};
 
 /// The kind of file `path` names, by its extension, or the reason it names
 /// none the application reads.
@@ -61,10 +62,10 @@ std::expected<FileKind, QString> kind_of(const QString& path) {
         return FileKind::Rhino;
     }
     return std::unexpected{
-        tr("%1: choose a .step, .stp, .stl or .3dm file").arg(QFileInfo(path).fileName())};
+        Texts::tr("%1: choose a .step, .stp, .stl or .3dm file").arg(QFileInfo(path).fileName())};
 }
 
-QString cancelled() { return tr("Cancelled"); }
+QString cancelled() { return Texts::tr("Cancelled"); }
 
 QString reason(const geometry::GeometryError& error) {
     if (error.kind == geometry::GeometryErrorKind::Cancelled) {
@@ -80,7 +81,7 @@ std::optional<QString> locked(const core::LayerTable& layers, core::LayerId id) 
     if (!layer || !layer->get().locked) {
         return std::nullopt;
     }
-    return tr("Layer %1 is locked: unlock it to import onto it")
+    return Texts::tr("Layer %1 is locked: unlock it to import onto it")
         .arg(QString::fromStdString(layer->get().name));
 }
 
@@ -155,17 +156,19 @@ std::expected<geometry::Edit, QString> add_all(const core::LayerTable& layers,
 QStringList mesh_notes(const geometry::MeshImportReport& report) {
     QStringList notes;
     if (report.dropped == 1) {
-        notes.append(tr("1 triangle with no area, or met twice, left out"));
+        notes.append(Texts::tr("1 triangle with no area, or met twice, left out"));
     } else if (report.dropped > 1) {
-        notes.append(tr("%1 triangles with no area, or met twice, left out").arg(report.dropped));
+        notes.append(
+            Texts::tr("%1 triangles with no area, or met twice, left out").arg(report.dropped));
     }
     if (report.united == 1) {
-        notes.append(tr("1 body united with one it overlaps"));
+        notes.append(Texts::tr("1 body united with one it overlaps"));
     } else if (report.united > 1) {
-        notes.append(tr("%1 bodies united with ones they overlap").arg(report.united));
+        notes.append(Texts::tr("%1 bodies united with ones they overlap").arg(report.united));
     }
     if (report.sewn) {
-        notes.append(tr("sewn, as %1 edges were open once welded").arg(report.boundary_edges));
+        notes.append(
+            Texts::tr("sewn, as %1 edges were open once welded").arg(report.boundary_edges));
     }
     return notes;
 }
@@ -211,7 +214,7 @@ std::expected<Import, QString> import_rhino_file(const core::LayerTable& layers,
     }
     QStringList notes;
     for (const std::string& line : read->report.left_out) {
-        notes.append(tr("left out: %1").arg(QString::fromStdString(line)));
+        notes.append(Texts::tr("left out: %1").arg(QString::fromStdString(line)));
     }
     const std::size_t count = read->objects.size();
     auto edit = add_all(layers, std::move(read->objects), interrupt);
@@ -225,12 +228,13 @@ std::expected<Import, QString> import_rhino_file(const core::LayerTable& layers,
 
 std::optional<QString> unsaveable(std::size_t objects, std::size_t layers) {
     if (layers > geometry::kNativeLayerCap) {
-        return tr("The design would hold %1 layers, more than the %2 a design file can save")
+        return Texts::tr("The design would hold %1 layers, more than the %2 a design file can save")
             .arg(layers)
             .arg(geometry::kNativeLayerCap);
     }
     if (objects > geometry::kNativeObjectCap) {
-        return tr("The design would hold %1 objects, more than the %2 a design file can save")
+        return Texts::tr(
+                   "The design would hold %1 objects, more than the %2 a design file can save")
             .arg(objects)
             .arg(geometry::kNativeObjectCap);
     }
@@ -266,7 +270,7 @@ std::expected<void, QString> export_file(const geometry::Document& document,
     const auto kind = kind_of(path);
     if (!kind || *kind == FileKind::Rhino) {
         return std::unexpected{
-            tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
+            Texts::tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
     }
     auto found = export_objects(document, ids);
     if (!found) {
@@ -297,7 +301,7 @@ bool exports_as_job(const QString& path) {
 std::expected<std::vector<geometry::ExportObject>, QString> export_objects(
     const geometry::Document& document, std::span<const geometry::ObjectId> ids) {
     if (ids.empty()) {
-        return std::unexpected{tr("Nothing to export")};
+        return std::unexpected{Texts::tr("Nothing to export")};
     }
     std::vector<geometry::ExportObject> objects;
     objects.reserve(ids.size());
@@ -330,10 +334,10 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
                                                PrintScope scope, const QString& path) {
     if (QFileInfo(path).suffix().toLower() != u"stl") {
         return std::unexpected{
-            tr("%1: choose a .stl file to print").arg(QFileInfo(path).fileName())};
+            Texts::tr("%1: choose a .stl file to print").arg(QFileInfo(path).fileName())};
     }
     if (ids.empty()) {
-        return std::unexpected{tr("Nothing to print")};
+        return std::unexpected{Texts::tr("Nothing to print")};
     }
     PrintOrder order;
     PrintExport& print = order.tally;
@@ -355,7 +359,7 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
                 continue;
             }
             return std::unexpected{
-                tr("'%1' is not a solid: only closed solids can be printed").arg(name)};
+                Texts::tr("'%1' is not a solid: only closed solids can be printed").arg(name)};
         }
         if (const auto* metal = std::get_if<core::Metal>(&found.role)) {
             const auto designed = geometry::volume(found.shape);
@@ -370,11 +374,11 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
             one_alloy = false;
         }
         order.ids.push_back(id);
-        order.names.append(tr("%1: %2").arg(order.ids.size()).arg(name));
+        order.names.append(Texts::tr("%1: %2").arg(order.ids.size()).arg(name));
     }
     if (order.ids.empty()) {
-        return std::unexpected{
-            tr("Nothing to print: no object is a solid, gems aside (they are set, not printed)")};
+        return std::unexpected{Texts::tr(
+            "Nothing to print: no object is a solid, gems aside (they are set, not printed)")};
     }
     if (!one_alloy) {
         order.sole_alloy.reset();
@@ -389,7 +393,8 @@ std::expected<PrintExport, geometry::GeometryError> print_shapes(
     if (!report) {
         geometry::GeometryError error = report.error();
         if (error.kind != geometry::GeometryErrorKind::Cancelled && shapes.size() > 1) {
-            error.message += tr(" (%1)").arg(order.names.join(QStringLiteral(", "))).toStdString();
+            error.message +=
+                Texts::tr(" (%1)").arg(order.names.join(QStringLiteral(", "))).toStdString();
         }
         return std::unexpected{std::move(error)};
     }
@@ -423,59 +428,60 @@ QString print_summary(const PrintExport& print) {
         return locale.toString(static_cast<qulonglong>(value));
     };
     QStringList lines;
-    lines.append(
-        report.solids == 1
-            ? tr("1 solid, %1 triangles").arg(count(report.triangles))
-            : tr("%1 solids, %2 triangles").arg(count(report.solids), count(report.triangles)));
+    lines.append(report.solids == 1
+                     ? Texts::tr("1 solid, %1 triangles").arg(count(report.triangles))
+                     : Texts::tr("%1 solids, %2 triangles")
+                           .arg(count(report.solids), count(report.triangles)));
     if (report.united > 0) {
-        lines.append(tr("%1 overlapping parts united").arg(count(report.united)));
+        lines.append(Texts::tr("%1 overlapping parts united").arg(count(report.united)));
     }
-    lines.append(tr("Volume: %1 mm³").arg(locale.toString(report.volume, 'f', kVolumeDecimals)));
+    lines.append(
+        Texts::tr("Volume: %1 mm³").arg(locale.toString(report.volume, 'f', kVolumeDecimals)));
     const core::Aabb& box = report.bounds;
-    lines.append(tr("Size: %1 × %2 × %3 mm")
+    lines.append(Texts::tr("Size: %1 × %2 × %3 mm")
                      .arg(locale.toString(box.max.x - box.min.x, 'f', kSizeDecimals),
                           locale.toString(box.max.y - box.min.y, 'f', kSizeDecimals),
                           locale.toString(box.max.z - box.min.z, 'f', kSizeDecimals)));
     const QString grams = locale.toString(print.metal_grams, 'f', kWeightDecimals);
     if (print.metal_objects == 0) {
-        lines.append(tr("No object is metal: no weight"));
+        lines.append(Texts::tr("No object is metal: no weight"));
     } else if (print.metal_approximate) {
         lines.append(
-            tr("Metal: about %1 g cast (weighed part by part, before uniting)").arg(grams));
+            Texts::tr("Metal: about %1 g cast (weighed part by part, before uniting)").arg(grams));
     } else {
-        lines.append(tr("Metal: %1 g cast").arg(grams));
+        lines.append(Texts::tr("Metal: %1 g cast").arg(grams));
     }
     if (print.shrinkage > 0.0) {
-        lines.append(tr("Scaled by %1 for %2 % shrinkage")
+        lines.append(Texts::tr("Scaled by %1 for %2 % shrinkage")
                          .arg(locale.toString(report.scale, 'f', kScaleDecimals),
                               locale.toString(print.shrinkage * kPercent, 'g')));
     }
     if (print.gems_left_out == 1) {
-        lines.append(tr("1 gem left out: stones are set, not printed"));
+        lines.append(Texts::tr("1 gem left out: stones are set, not printed"));
     } else if (print.gems_left_out > 1) {
-        lines.append(
-            tr("%1 gems left out: stones are set, not printed").arg(count(print.gems_left_out)));
+        lines.append(Texts::tr("%1 gems left out: stones are set, not printed")
+                         .arg(count(print.gems_left_out)));
     }
     if (print.others_left_out == 1) {
-        lines.append(tr("1 object that is not a solid left out"));
+        lines.append(Texts::tr("1 object that is not a solid left out"));
     } else if (print.others_left_out > 1) {
         lines.append(
-            tr("%1 objects that are not solids left out").arg(count(print.others_left_out)));
+            Texts::tr("%1 objects that are not solids left out").arg(count(print.others_left_out)));
     }
     return lines.join(u'\n');
 }
 
 QString import_summary(std::size_t objects, const QStringList& notes, const QString& file) {
-    QString done = objects == 1 ? tr("Imported 1 object from %1").arg(file)
-                                : tr("Imported %1 objects from %2").arg(objects).arg(file);
+    QString done = objects == 1 ? Texts::tr("Imported 1 object from %1").arg(file)
+                                : Texts::tr("Imported %1 objects from %2").arg(objects).arg(file);
     if (notes.isEmpty()) {
         return done;
     }
     QStringList quoted = notes.first(std::min(notes.size(), kQuotedNotes));
     if (notes.size() > kQuotedNotes) {
-        quoted.append(tr("and %1 more in the Command log").arg(notes.size() - kQuotedNotes));
+        quoted.append(Texts::tr("and %1 more in the Command log").arg(notes.size() - kQuotedNotes));
     }
-    return done + tr(" (%1)").arg(quoted.join(QStringLiteral("; ")));
+    return done + Texts::tr(" (%1)").arg(quoted.join(QStringLiteral("; ")));
 }
 
 }  // namespace lilivy::ui
