@@ -38,6 +38,9 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QWindow>
+#include <Qt>
+#include <QtGlobal>
 #include <QtTypes>
 
 #include <algorithm>
@@ -87,6 +90,7 @@
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "lilivy/ui/window_frame.hpp"
+#include "lilivy/ui/window_grip.hpp"
 #include "staged_file.hpp"
 #include "window_frame_native.hpp"
 
@@ -423,7 +427,28 @@ QMenuBar& MainWindow::add_menu_bar() {
     }
     title_bar_ = &make_child<TitleBar>(*this, *this, icons_);
     setMenuWidget(title_bar_);
+#ifndef Q_OS_WIN
+    // Windows keeps its borders and moves the window by our bar itself
+    // (`nativeEvent`); elsewhere all of the frame goes, and the grip asks.
+    setWindowFlag(Qt::FramelessWindowHint);
+    make_child<WindowGrip>(
+        *this, *this, *title_bar_,
+        SystemGrip{
+            .move = [this] { return windowHandle()->startSystemMove(); },
+            .resize = [this](Qt::Edges edges) { return windowHandle()->startSystemResize(edges); },
+            .refused = [this] { leave_frame_to_system(); }});
+#endif
     return title_bar_->menu_bar();
+}
+
+void MainWindow::leave_frame_to_system() {
+    title_bar_->show_only_menus();
+    // Told to the native window alone, which can change its frame as it is:
+    // `setWindowFlag` would hide the window and make another.
+    overrideWindowFlags(windowFlags() & ~Qt::WindowFlags(Qt::FramelessWindowHint));
+    windowHandle()->setFlag(Qt::FramelessWindowHint, false);
+    report(
+        tr("The desktop does not move a window that draws its own frame: it draws the frame now"));
 }
 
 void MainWindow::document_changed() {

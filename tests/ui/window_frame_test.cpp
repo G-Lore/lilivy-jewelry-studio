@@ -6,28 +6,35 @@
 #include <QApplication>
 #include <QColor>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDialog>
+#include <QEvent>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QImage>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
 #include <QObject>
 #include <QPoint>
+#include <QPointingDevice>
 #include <QPushButton>
 #include <QRect>
 #include <QSettings>
 #include <QSize>
+#include <QSizePolicy>
 #include <QString>
 #include <QTest>
 #include <QTimer>
 #include <QWidget>
+#include <QWindow>
 #include <Qt>
 #include <QtGlobal>
 #include <QtLogging>
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -47,6 +54,7 @@
 #include "lilivy/ui/system_frames.hpp"
 #include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/title_bar.hpp"
+#include "lilivy/ui/window_grip.hpp"
 #include "suites.hpp"
 
 namespace lilivy::ui::test {
@@ -104,6 +112,66 @@ private:
     QMainWindow window_;
     TitleBar* bar_;  // The window's.
 };
+
+// A Barred window, shown, with a grip whose system is the test: it counts
+// what it is asked for, and does it unless told to refuse. A button fills the
+// window under the bar, so that its edges lie over something.
+class Gripped final {
+public:
+    Gripped() {
+        contents_ = &make_child<QPushButton>(barred_.window());
+        contents_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        barred_.window().setCentralWidget(contents_);
+        QObject::connect(contents_, &QPushButton::pressed, contents_,
+                         [this] { ++content_presses; });
+        make_child<WindowGrip>(barred_.window(), barred_.window(), barred_.bar(),
+                               SystemGrip{.move =
+                                              [this] {
+                                                  ++moves;
+                                                  return !refuses;
+                                              },
+                                          .resize =
+                                              [this](Qt::Edges edges) {
+                                                  resizes.push_back(edges);
+                                                  return !refuses;
+                                              },
+                                          .refused = [this] { ++refusals; }});
+        barred_.window().show();
+    }
+
+    [[nodiscard]] QMainWindow& window() { return barred_.window(); }
+    [[nodiscard]] TitleBar& bar() const { return barred_.bar(); }
+    [[nodiscard]] FrameLayout layout() const { return barred_.bar().frame_layout(); }
+    // A point of the bar that is only the bar.
+    [[nodiscard]] QPoint caption() const {
+        return {layout().minimise.left() - 40, layout().bar.center().y()};
+    }
+
+    // The mouse as the system sends it, to the native window (QtTest takes
+    // (0, 0) for the middle).
+    void press(QPoint at) { QTest::mousePress(native(), Qt::LeftButton, {}, at); }
+    void release(QPoint at) { QTest::mouseRelease(native(), Qt::LeftButton, {}, at); }
+    void move(QPoint to) { QTest::mouseMove(native(), to); }
+    void double_click(QPoint at) { QTest::mouseDClick(native(), Qt::LeftButton, {}, at); }
+
+    int moves = 0;
+    std::vector<Qt::Edges> resizes;
+    int refusals = 0;
+    int content_presses = 0;
+    bool refuses = false;
+
+private:
+    [[nodiscard]] QWindow* native() { return barred_.window().windowHandle(); }
+
+    Barred barred_;
+    QPushButton* contents_ = nullptr;  // The window's.
+};
+
+// The shape the pointer has over every widget's own, if any.
+std::optional<Qt::CursorShape> pointer() {
+    const QCursor* const cursor = QGuiApplication::overrideCursor();
+    return cursor == nullptr ? std::nullopt : std::optional{cursor->shape()};
+}
 
 QApplication& application() {
     auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
@@ -391,6 +459,257 @@ private Q_SLOTS:
         file->close();
     }
 
+    // The bar moves the window once it is dragged, by its icon too, and not
+    // by its menus; a press alone asks for nothing.
+    void a_drag_on_the_bar_moves_the_window() {
+        Gripped gripped;
+        QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+        const QPoint drag(QApplication::startDragDistance() + 1, 0);
+        const QPoint caption = gripped.caption();
+        gripped.press(caption);
+        gripped.move(caption + QPoint(1, 0));
+        QCOMPARE(gripped.moves, 0);
+        gripped.move(caption + drag);
+        QCOMPARE(gripped.moves, 1);
+        gripped.move(caption + 2 * drag);
+        QCOMPARE(gripped.moves, 1);
+        gripped.release(caption + 2 * drag);
+
+        const QPoint icon = gripped.layout().icon.center();
+        gripped.press(icon);
+        gripped.move(icon + drag);
+        QCOMPARE(gripped.moves, 2);
+        gripped.release(icon + drag);
+
+        const QPoint menu = gripped.layout().menus.center();
+        gripped.press(menu);
+        gripped.move(menu + drag);
+        gripped.release(menu + drag);
+        QCOMPARE(gripped.moves, 2);
+        QVERIFY(gripped.resizes.empty());
+        QCOMPARE(gripped.content_presses, 0);
+        QCOMPARE(gripped.refusals, 0);
+    }
+
+    // A double-click on the bar maximises the window and restores it, without
+    // its clicks being taken for a drag.
+    void a_double_click_on_the_bar_maximises() {
+        Gripped gripped;
+        QMainWindow& window = gripped.window();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        gripped.double_click(gripped.caption());
+        QTRY_VERIFY(window.isMaximized());
+        // Maximised, it has no edges to resize, and the bar reaches the top.
+        gripped.press({window.width() / 2, window.height() - 1});
+        gripped.release({window.width() / 2, window.height() - 1});
+        QVERIFY(gripped.resizes.empty());
+        QCOMPARE(gripped.content_presses, 1);
+        gripped.double_click({gripped.caption().x(), 1});
+        QTRY_VERIFY(!window.isMaximized());
+        QCOMPARE(gripped.moves, 0);
+    }
+
+    // A press on an edge or a corner resizes by it at once, whatever is under
+    // it, which hears of none; just inside the edge it is the contents'.
+    void a_press_on_an_edge_resizes() {
+        Gripped gripped;
+        QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+        const int right = gripped.window().width() - 1;
+        const int bottom = gripped.window().height() - 1;
+        const int middle = bottom / 2;
+        const std::vector<std::pair<QPoint, Qt::Edges>> presses{
+            {{0, middle}, Qt::LeftEdge},
+            {{right, middle}, Qt::RightEdge},
+            {{right / 2, 0}, Qt::TopEdge},
+            {{right / 2, bottom}, Qt::BottomEdge},
+            {{1, 1}, Qt::TopEdge | Qt::LeftEdge},
+            {{right, 0}, Qt::TopEdge | Qt::RightEdge},
+            {{0, bottom}, Qt::BottomEdge | Qt::LeftEdge},
+            {{right, bottom}, Qt::BottomEdge | Qt::RightEdge},
+            {{WindowGrip::kEdge - 1, middle}, Qt::LeftEdge}};
+        for (const auto& [point, edges] : presses) {
+            gripped.resizes.clear();
+            gripped.press(point);
+            gripped.release(point);
+            QCOMPARE(gripped.resizes, std::vector{edges});
+        }
+        QCOMPARE(gripped.content_presses, 0);
+        gripped.resizes.clear();
+        gripped.press({WindowGrip::kEdge, middle});
+        gripped.release({WindowGrip::kEdge, middle});
+        QVERIFY(gripped.resizes.empty());
+        QCOMPARE(gripped.content_presses, 1);
+        QCOMPARE(gripped.moves, 0);
+    }
+
+    // The pointer over an edge says which way it resizes, and has its own
+    // shape again off it, when it leaves the window, and with the window gone.
+    void the_pointer_shows_the_edges() {
+        std::optional<Gripped> gripped(std::in_place);
+        QVERIFY(QTest::qWaitForWindowExposed(&gripped->window()));
+        const int right = gripped->window().width() - 1;
+        const int bottom = gripped->window().height() - 1;
+        const std::vector<std::pair<QPoint, std::optional<Qt::CursorShape>>> places{
+            {{0, bottom / 2}, Qt::SizeHorCursor},    {{right / 2, bottom}, Qt::SizeVerCursor},
+            {{1, 1}, Qt::SizeFDiagCursor},           {{right, bottom}, Qt::SizeFDiagCursor},
+            {{right, 0}, Qt::SizeBDiagCursor},       {{0, bottom}, Qt::SizeBDiagCursor},
+            {{right / 2, bottom / 2}, std::nullopt}, {{right, bottom / 2}, Qt::SizeHorCursor}};
+        for (const auto& [point, shape] : places) {
+            gripped->move(point);
+            QCOMPARE(pointer(), shape);
+        }
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(gripped->window().windowHandle(), &leave);
+        QCOMPARE(pointer(), std::nullopt);
+        gripped->move({0, bottom / 2});
+        QCOMPARE(pointer(), Qt::SizeHorCursor);
+        gripped.reset();
+        QCOMPARE(pointer(), std::nullopt);
+    }
+
+    // While a menu is open a press on the bar closes it, and moves nothing.
+    // This is Qt's doing, which the grip relies on and has no check of its own
+    // for.
+    void an_open_menu_keeps_the_mouse() {
+        Gripped gripped;
+        QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+        auto* const file = gripped.window().findChild<QMenu*>(u"file"_s);
+        QVERIFY(file != nullptr);
+        file->popup(gripped.window().mapToGlobal(QPoint(40, 60)));
+        QTRY_VERIFY(file->isVisible());
+        gripped.move({0, 150});
+        QCOMPARE(pointer(), std::nullopt);
+        const QPoint caption = gripped.caption();
+        gripped.press(caption);
+        gripped.move(caption + QPoint(50, 0));
+        gripped.release(caption + QPoint(50, 0));
+        QTRY_VERIFY(!file->isVisible());
+#ifndef Q_OS_WIN
+        // Windows, whose own frame the main window keeps, has Qt send the
+        // press again to what was under the menu.
+        QCOMPARE(gripped.moves, 0);
+#endif
+    }
+
+    // A system that refuses is asked once: from then on the frame is its own,
+    // and the mouse the widgets'.
+    void a_refusal_ends_the_grip() {
+        for (const bool by_an_edge : {false, true}) {
+            Gripped gripped;
+            QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+            gripped.refuses = true;
+            const QPoint edge(0, gripped.window().height() / 2);
+            const QPoint from = by_an_edge ? edge : gripped.caption();
+            for (int i = 0; i < 2; ++i) {
+                gripped.press(from);
+                gripped.move(from + QPoint(50, 0));
+                gripped.release(from + QPoint(50, 0));
+            }
+            QCOMPARE(gripped.refusals, 1);
+            QCOMPARE(gripped.moves, by_an_edge ? 0 : 1);
+            QCOMPARE(gripped.resizes.size(), by_an_edge ? 1U : 0U);
+            gripped.move(edge);
+            QCOMPARE(pointer(), std::nullopt);
+            gripped.press(edge);
+            gripped.release(edge);
+            QVERIFY(gripped.content_presses > 0);
+        }
+    }
+
+    // A dialog that opens while the bar is held keeps the release from the
+    // window: the pointer that comes back with no button down drags nothing.
+    void a_release_lost_to_a_dialog_moves_nothing() {
+        Gripped gripped;
+        QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+        const QPoint caption = gripped.caption();
+        gripped.press(caption);
+        QDialog dialog(&gripped.window());
+        dialog.setModal(true);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        gripped.release(caption);
+        dialog.close();
+        gripped.move(caption + QPoint(50, 0));
+        QCOMPARE(gripped.moves, 0);
+        // Nor does one that comes back with the button down again, pressed in
+        // the dialog: a double-click in a list of files closes it at the press.
+        gripped.press(caption);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        gripped.release(caption);
+        QTest::mousePress(dialog.windowHandle(), Qt::LeftButton);
+        dialog.close();
+        gripped.move(caption + QPoint(50, 0));
+        gripped.release(caption + QPoint(50, 0));
+        QCOMPARE(gripped.moves, 0);
+        // The grip is as it was: the next drag moves the window.
+        gripped.press(caption);
+        gripped.move(caption + QPoint(50, 0));
+        gripped.release(caption + QPoint(50, 0));
+        QCOMPARE(gripped.moves, 1);
+    }
+
+    // Some window managers move a window for the mouse and not for a finger:
+    // what is refused to a touch does not end the grip.
+    void a_refused_touch_keeps_the_frame() {
+        Gripped gripped;
+        QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+        gripped.refuses = true;
+        const std::unique_ptr<QPointingDevice> screen(QTest::createTouchDevice());
+        QWindow* const native = gripped.window().windowHandle();
+        const QPoint edge(2, gripped.window().height() / 2);
+        for (const QPoint from : {gripped.caption(), edge}) {
+            QTest::touchEvent(native, screen.get()).press(0, from);
+            QTest::touchEvent(native, screen.get()).move(0, from + QPoint(50, 0));
+            QTest::touchEvent(native, screen.get()).release(0, from + QPoint(50, 0));
+        }
+        QCOMPARE(gripped.moves, 1);
+        QCOMPARE(gripped.resizes.size(), 1U);
+        QCOMPARE(gripped.refusals, 0);
+        gripped.refuses = false;
+        gripped.press(edge);
+        gripped.release(edge);
+        QCOMPARE(gripped.resizes.size(), 2U);
+    }
+
+    // The main window on Linux has no frame of the system's, and its menus are
+    // in the bar. Where no window manager moves it, as here, the first drag
+    // gives the frame back to the system: the same window, the bar left with
+    // the menus alone.
+    void the_main_window_on_linux_is_frameless() {
+#ifdef Q_OS_LINUX
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(window.windowFlags().testFlag(Qt::FramelessWindowHint));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* const bar = qobject_cast<TitleBar*>(window.menuWidget());
+        QVERIFY(bar != nullptr);
+        QWindow* const native = window.windowHandle();
+        const WId id = window.winId();
+        QVERIFY(native->flags().testFlag(Qt::FramelessWindowHint));
+        QVERIFY(!bar->shown_title().isEmpty());
+
+        const QPoint caption = bar->title_rect().center();
+        QTest::mousePress(native, Qt::LeftButton, {}, caption);
+        QVERIFY(native->flags().testFlag(Qt::FramelessWindowHint));
+        QTest::mouseMove(native, caption + QPoint(50, 0));
+        QTest::mouseRelease(native, Qt::LeftButton, {}, caption + QPoint(50, 0));
+        QVERIFY(!window.windowFlags().testFlag(Qt::FramelessWindowHint));
+        QVERIFY(!native->flags().testFlag(Qt::FramelessWindowHint));
+        QVERIFY(window.isVisible());
+        QCOMPARE(window.windowHandle(), native);
+        QCOMPARE(window.winId(), id);
+        QVERIFY(bar->menu_bar().isVisible());
+        QVERIFY(bar->shown_title().isEmpty());
+        for (const QString& name : {u"minimise"_s, u"maximise"_s, u"close"_s}) {
+            QVERIFY2(!bar->findChild<QAbstractButton*>(name)->isVisible(), qPrintable(name));
+        }
+#else
+        QSKIP("Only on Linux is the window frameless");
+#endif
+    }
+
     // The frame the system draws for a window takes the theme's colours when
     // it is shown, and again when the theme changes while it is; a tool
     // window's is KDDockWidgets', and one that is hidden waits.
@@ -445,24 +764,20 @@ private Q_SLOTS:
     }
 
     // With `window/frame` set to `system` the main window is as the system
-    // makes it, the menus in a plain menu bar; so it is on every other system
-    // than Windows, whatever the setting.
+    // makes it, the menus in a plain menu bar.
     void the_system_frame_is_a_setting() {
         QSettings{}.setValue(kFrameSetting, u"system"_s);
         QVERIFY(!draws_own_frame());
         DocumentController document;
         const MainWindow window(document);
+        QVERIFY(!window.windowFlags().testFlag(Qt::FramelessWindowHint));
         QVERIFY(window.findChild<TitleBar*>() == nullptr);
         QVERIFY(qobject_cast<QMenuBar*>(window.menuWidget()) != nullptr);
         QVERIFY(window.findChild<QMenu*>(u"file"_s) != nullptr);
         QSettings{}.setValue(kFrameSetting, u"custom"_s);
-#ifdef Q_OS_WIN
         QVERIFY(draws_own_frame());
         QSettings{}.remove(kFrameSetting);
         QVERIFY(draws_own_frame());
-#else
-        QVERIFY(!draws_own_frame());
-#endif
     }
 
     // The main window on Windows: its menus are in the bar under their names,

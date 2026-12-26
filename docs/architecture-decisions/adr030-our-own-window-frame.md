@@ -64,6 +64,7 @@ test that compares the two (`the_icon_file_is_the_brands`, in the icons
 suite) also writes it, when `LILIVY_WRITE_APP_ICON` is set.
 
 Elsewhere than on Windows the system draws the frame, for now.
+*Amended 2026-12-26:* on Linux too the main window draws it, below.
 
 ## Consequences
 
@@ -93,3 +94,39 @@ Linux a dialog's frame is the desktop's.
 
 - The colours asked of Windows cannot be read back from it. The tests check
   what is asked for each window; that Windows shows it was checked by eye.
+
+## Amendment: Linux (2026-12-26)
+
+**On Linux the main window is frameless** (`Qt::FramelessWindowHint`), with
+the same `TitleBar` and the same `hit_area`. No part of a frame can be kept
+there as on Windows, so all four edges lie over the window's contents, five
+pixels deep. `WindowGrip` sees the mouse on the native window, before the
+widgets do, and asks the window manager to move or resize the window
+(`QWindow::startSystemMove`, `startSystemResize`), which then does it as with
+any other window, snapping included where it has any. A move is asked for once
+the bar is dragged, not when it is pressed: the window manager takes the
+pointer over from then on, and a double-click has to reach us to maximise the
+window.
+
+**A window that cannot be moved is worse than one with two frames.** Qt says
+when the window manager takes no such requests. The first time it does, the
+window gets the system's frame back as it stands, and the bar keeps only the
+menus. Nothing is stored: the next start tries again. A refusal to a finger
+does not count: Qt asks only KWin and Openbox to move a window for a touch, so
+on other desktops a touch moves nothing and the mouse does. Asking beforehand
+was rejected: Qt has no question for it, and asking X11 ourselves would be a
+dependency for a rare case.
+
+**The window manager's own menu does not open from our bar.** Qt can ask for
+it only within its Wayland plugin, for frames that plugin draws, and we build
+Qt with its X11 plugin alone. A right click on the bar does nothing, and the
+icon is part of the bar: it moves the window. Where the desktop has a key for
+that menu, the key is the desktop's and is not touched.
+
+Consequences:
+
+- An edge of the window takes the press from what lies under it: the outermost
+  five pixels of the docks, the status bar and the buttons of the bar.
+- The tests run without a window manager, so they see what is asked for,
+  through a seam, and the real refusal. That a window manager does as asked was
+  checked with Openbox, by a script, and not on a GNOME desktop.

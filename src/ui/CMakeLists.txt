@@ -43,6 +43,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
     include/lilivy/ui/window_frame.hpp
+    include/lilivy/ui/window_grip.hpp
     src/alloy_title.cpp
     src/batch_panel.cpp
     src/blender.cpp
@@ -93,7 +94,8 @@ add_library(lilivy_ui STATIC
     src/viewport_grid.cpp
     src/window_frame.cpp
     src/window_frame_native.hpp
-    src/window_frame_win.cpp)
+    src/window_frame_win.cpp
+    src/window_grip.cpp)
 add_library(lilivy::ui ALIAS lilivy_ui)
 
 set_target_properties(lilivy_ui PROPERTIES AUTOMOC ON)
