@@ -76,6 +76,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/gem_titles.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/osnap.hpp"
@@ -678,7 +679,7 @@ void CommandPanel::entered() {
         const auto given = core::parse_argument(
             line.toStdString(), ArgumentSpec{.name = "point", .kind = ArgumentKind::Point});
         if (!given) {
-            report_error(given.error().column, QString::fromStdString(given.error().message));
+            report_error(given.error().column, translated(given.error().message));
             return;
         }
         // A point argument parses to a point.
@@ -757,7 +758,7 @@ void CommandPanel::submit(const QString& line, bool remember) {
     report(kPrompt.toString() + line);
     auto parsed = registry_.parse_leading(line.toStdString());
     if (!parsed) {
-        report_error(parsed.error().column, QString::fromStdString(parsed.error().message));
+        report_error(parsed.error().column, translated(parsed.error().message));
         return;
     }
     run_or_ask(*std::move(parsed));

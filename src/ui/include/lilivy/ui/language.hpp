@@ -13,6 +13,8 @@
 #include <span>
 #include <vector>
 
+#include "lilivy/core/message.hpp"
+
 class QApplication;
 class QIODevice;
 class QObject;
@@ -71,6 +73,11 @@ void install_language(QApplication& app, Language language);
 /// The language `install_language` last put the application in, which is what
 /// its windows show; English before any.
 [[nodiscard]] Language current_language();
+
+/// `message`, of any layer, in the language the application is in: each of
+/// its texts translated, the messages it has as values too, and the values
+/// where the translation wants them.
+[[nodiscard]] QString translated(const core::Message& message);
 
 /// Each of `sources`, texts of `context`, in every language the program has,
 /// English first. Reads their files each time it is called.

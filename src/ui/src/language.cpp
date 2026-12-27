@@ -26,6 +26,7 @@
 #include <span>
 #include <vector>
 
+#include "lilivy/core/message.hpp"
 #include "lilivy/ui/make_child.hpp"
 
 namespace lilivy::ui {
@@ -36,6 +37,10 @@ using namespace Qt::StringLiterals;
 /// The object name of the translator `install_language` gives the
 /// application, by which it finds the one to replace.
 constexpr QStringView kTranslatorName = u"lilivy_language";
+
+/// The context of the texts of a `core::Message`.
+constexpr const char* kMessages = "Message";
+static_assert(core::kMessageContext == kMessages);
 
 /// The files of a language: our own texts, kept by lupdate, and those of
 /// the libraries we show, written by hand.
@@ -231,6 +236,12 @@ Language current_language() {
     const auto* const app = QCoreApplication::instance();
     const auto* const translator = app == nullptr ? nullptr : installed(*app);
     return translator == nullptr ? Language::English : translator->target();
+}
+
+QString translated(const core::Message& message) {
+    return QString::fromStdString(message.text([](const char* english) {
+        return QCoreApplication::translate(kMessages, english).toStdString();
+    }));
 }
 
 std::vector<QStringList> in_every_language(const char* context,

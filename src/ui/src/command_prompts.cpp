@@ -49,6 +49,7 @@
 #include "lilivy/ui/command_catalogue.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -394,7 +395,7 @@ void CommandPanel::answer(const QString& line) {
     report(kPrompt.toString() + line);
     auto given = core::parse_argument(line.toStdString(), *next);
     if (!given) {
-        report_error(given.error().column, QString::fromStdString(given.error().message));
+        report_error(given.error().column, translated(given.error().message));
         return;
     }
     asking->command.arguments.push_back(*std::move(given));

@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -522,6 +523,36 @@ private Q_SLOTS:
         QVERIFY(log_text(*panel).contains(u"Se agregó una caja de 4 × 5 × 6 mm"_s));
         QCOMPARE(document.document().model().objects().front().name, "Caja");
         QCOMPARE(misses.texts().join(u'\n'), QString{});
+    }
+
+    // A layer with no Qt words its errors in English and marks them; `ui`
+    // looks each text up, those that are values of another too.
+    void a_message_is_translated_with_the_messages_in_it() {
+        const core::Message message{
+            core::marked("Message", "%1 is not a usable length: '%2'"),
+            core::Message{core::marked("Message", "A coordinate of <%1>"), "centre"}, "1e999"};
+        QCOMPARE(translated(message),
+                 u"A coordinate of <centre> is not a usable length: '1e999'"_s);
+        install_language(application(), Language::Spanish);
+        QCOMPARE(translated(message),
+                 u"Una coordenada de <centre> no es una longitud válida: “1e999”"_s);
+        // One with no translation is in English, as any other text is.
+        QCOMPARE(translated(core::Message::verbatim("Type a command")), u"Type a command"_s);
+    }
+
+    void a_wrong_command_is_refused_in_the_language() {
+        install_language(application(), Language::Spanish);
+        DocumentController document;
+        const MainWindow window(document);
+        const auto* const panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        type_line(*panel, u"esfera"_s);
+        QVERIFY2(log_text(*panel).contains(u"Comando desconocido: “esfera”"_s),
+                 qPrintable(log_text(*panel)));
+        type_line(*panel, u"layer delete"_s);
+        QVERIFY2(log_text(*panel).contains(u"“layer” no tiene “delete”: se esperaba "_s),
+                 qPrintable(log_text(*panel)));
+        QVERIFY(log_text(*panel).contains(u" o "_s));
     }
 
     void the_menu_has_the_languages_the_program_has() {

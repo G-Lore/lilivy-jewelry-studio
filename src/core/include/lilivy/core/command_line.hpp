@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
@@ -20,8 +21,8 @@ namespace lilivy::core {
 /// Why a command line was rejected, and where: `column` counts characters
 /// (Unicode code points) from 1, so a caret can be drawn under it.
 struct CommandError {
-    std::size_t column;
-    std::string message;
+    std::size_t column = 1;
+    Message message;
 
     friend bool operator==(const CommandError& lhs, const CommandError& rhs) = default;
 };

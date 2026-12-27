@@ -21,7 +21,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dir=src/ui/translations
-sources=(src/ui -I src/ui/include -source-language en -locations none)
+# `core`, `geometry` and `render` have no Qt, and mark the texts of their
+# errors with `core::marked` and `core::phrase` (message.hpp).
+sources=(
+	src/core src/geometry src/render src/ui
+	-I src/core/include -I src/geometry/include -I src/render/include -I src/ui/include
+	-tr-function-alias "QT_TRANSLATE_NOOP+=marked,QT_TRANSLATE_NOOP+=phrase"
+	-source-language en -locations none
+)
 
 if [ -n "${LUPDATE:-}" ]; then
 	lupdate=$LUPDATE
