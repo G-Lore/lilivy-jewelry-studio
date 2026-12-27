@@ -3364,7 +3364,7 @@
     </message>
     <message>
         <source>Quick Commands</source>
-        <translation>Comandos rápidos</translation>
+        <translation>Acceso rápido</translation>
     </message>
     <message>
         <source>Recent</source>
