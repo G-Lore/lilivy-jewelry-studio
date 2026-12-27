@@ -19,15 +19,14 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
-#include <format>
 #include <span>
 #include <sstream>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "errors.hpp"
 #include "guarded.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -52,7 +51,7 @@ std::expected<void, GeometryError> add_solids(std::span<const Shape> shapes, std
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(shapes[index]);
         if (!detail::is_solids(occt)) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("input {} must be a solid", first + index));
+                                core::marked("Message", "input %1 must be a solid"), first + index);
         }
         list.Append(occt);
     }
@@ -98,18 +97,19 @@ bool same_solid(const TopoDS_Shape& merged, const TopoDS_Shape& result) {
 }
 
 /// The error of the operation `what`, stopped through its `Interrupt`.
-std::unexpected<GeometryError> cancelled(std::string_view what) {
-    return detail::fail(GeometryErrorKind::Cancelled, std::format("the {} was cancelled", what));
+std::unexpected<GeometryError> cancelled(const core::Message& what) {
+    return detail::fail(GeometryErrorKind::Cancelled, core::marked("Message", "%1 was cancelled"),
+                        what);
 }
 
 /// Runs `maker` on `arguments` and `tools`, solids only, numbered in that
-/// order, and gives its result, merged and checked, named `what`; a result
-/// with no solid is refused with `empty`. The kernel polls `interrupt` for a
-/// stop and reports its progress to it.
+/// order, and gives its result, merged and checked, named `what` ("the
+/// union"); a result with no solid is refused with `empty`. The kernel polls
+/// `interrupt` for a stop and reports its progress to it.
 std::expected<Shape, GeometryError> run(BRepAlgoAPI_BooleanOperation& maker,
                                         std::span<const Shape> arguments,
-                                        std::span<const Shape> tools, std::string_view what,
-                                        std::string_view empty, const Interrupt& interrupt) {
+                                        std::span<const Shape> tools, const core::Message& what,
+                                        const core::Message& empty, const Interrupt& interrupt) {
     ShapeList argument_list;
     ShapeList tool_list;
     if (auto added = add_solids(arguments, 1, argument_list); !added) {
@@ -143,11 +143,11 @@ std::expected<Shape, GeometryError> run(BRepAlgoAPI_BooleanOperation& maker,
             reported.pop_back();
         }
         return detail::fail(GeometryErrorKind::KernelFailure,
-                            std::format("the {} failed: {}", what, reported));
+                            core::marked("Message", "%1 failed: %2"), what, reported);
     }
     const TopoDS_Shape& result = maker.Shape();
     if (!TopExp_Explorer{result, TopAbs_SOLID}.More()) {
-        return detail::fail(GeometryErrorKind::InvalidArgument, std::string{empty});
+        return detail::fail(GeometryErrorKind::InvalidArgument, empty);
     }
     // The kernel splits faces where the inputs met; faces on one surface
     // are joined back, so the result has the faces a person would draw.
@@ -175,13 +175,13 @@ std::expected<Shape, GeometryError> boolean_union(std::span<const Shape> solids,
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         constexpr std::size_t kLeast = 2;
         if (solids.size() < kLeast) {
-            return detail::fail(
-                GeometryErrorKind::InvalidArgument,
-                std::format("a union needs two solids or more, not {}", solids.size()));
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::marked("Message", "a union needs two solids or more, not %1"),
+                                solids.size());
         }
         BRepAlgoAPI_Fuse maker;
-        return run(maker, solids.first(1), solids.subspan(1), "union", "the union is empty",
-                   interrupt);
+        return run(maker, solids.first(1), solids.subspan(1), core::phrase("Message", "the union"),
+                   core::phrase("Message", "the union is empty"), interrupt);
     });
 }
 
@@ -196,11 +196,12 @@ std::expected<Shape, GeometryError> boolean_difference(const Shape& target,
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         if (tools.empty()) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "a difference needs one tool or more");
+                                core::marked("Message", "a difference needs one tool or more"));
         }
         BRepAlgoAPI_Cut maker;
-        return run(maker, std::span{&target, 1}, tools, "difference",
-                   "the tools take all of the target: nothing is left", interrupt);
+        return run(maker, std::span{&target, 1}, tools, core::phrase("Message", "the difference"),
+                   core::phrase("Message", "the tools take all of the target: nothing is left"),
+                   interrupt);
     });
 }
 
@@ -213,8 +214,9 @@ std::expected<Shape, GeometryError> boolean_intersection(const Shape& first, con
                                                          const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         BRepAlgoAPI_Common maker;
-        return run(maker, std::span{&first, 1}, std::span{&second, 1}, "intersection",
-                   "the solids do not overlap", interrupt);
+        return run(maker, std::span{&first, 1}, std::span{&second, 1},
+                   core::phrase("Message", "the intersection"),
+                   core::phrase("Message", "the solids do not overlap"), interrupt);
     });
 }
 

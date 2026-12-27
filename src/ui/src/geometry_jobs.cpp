@@ -17,6 +17,7 @@
 
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
+#include "lilivy/ui/language.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -93,7 +94,7 @@ void GeometryJobs::land() {
     } else if (!*outcome) {
         Q_EMIT this->failed(outcome->error().kind == geometry::GeometryErrorKind::Cancelled
                                 ? tr("Cancelled")
-                                : QString::fromStdString(outcome->error().message));
+                                : translated(outcome->error().message));
     } else if (**outcome) {
         (**outcome)();
     }

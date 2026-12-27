@@ -71,7 +71,7 @@ Gem round(double diameter, const Point3& at = Point3{.x = 0.0, .y = 0.0, .z = 0.
 Document with_gem(const Gem& gem) {
     Document document;
     auto edit = Edit::add_gem("Round 6.50 mm Diamond", LayerTable::kDefaultLayer, gem, kDeflection);
-    EXPECT_TRUE(edit.has_value()) << edit.error().message;
+    EXPECT_TRUE(edit.has_value()) << edit.error().message.text();
     if (edit) {
         EXPECT_TRUE(document.push(*std::move(edit)).has_value());
     }
@@ -195,7 +195,7 @@ TEST(GemObject, MoveRotateAndScaleKeepTheFrameAndTheShapeInStep) {
     double diameter = 6.5;
     for (const Transform& placement : placements) {
         auto edit = Edit::transform_object(only(document), placement, kDeflection);
-        ASSERT_TRUE(edit.has_value()) << edit.error().message;
+        ASSERT_TRUE(edit.has_value()) << edit.error().message.text();
         ASSERT_TRUE(document.push(*std::move(edit)));
         centre = placement.apply(centre);
         diameter *= placement.scale_factor();
@@ -225,8 +225,10 @@ TEST(GemObject, AScaleBeyondTheLargestGemIsRefused) {
         kDeflection);
     ASSERT_FALSE(edit.has_value());
     EXPECT_EQ(edit.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(edit.error().message.find("0.5 to 30 mm"), std::string::npos) << edit.error().message;
-    EXPECT_NE(edit.error().message.find("40.000 mm"), std::string::npos) << edit.error().message;
+    EXPECT_NE(edit.error().message.text().find("0.5 to 30 mm"), std::string::npos)
+        << edit.error().message.text();
+    EXPECT_NE(edit.error().message.text().find("40.000 mm"), std::string::npos)
+        << edit.error().message.text();
 }
 
 // A gem's girdle has a floor (`kMinimumGirdle`) that a scale of its solid
@@ -238,7 +240,7 @@ TEST(GemObject, AScaleAcrossTheGirdleFloorKeepsTheSolidOfTheGem) {
         Document document = with_gem(round(diameter));
         auto edit = Edit::transform_object(only(document), made(Transform::scale(origin, factor)),
                                            kDeflection);
-        ASSERT_TRUE(edit.has_value()) << edit.error().message;
+        ASSERT_TRUE(edit.has_value()) << edit.error().message.text();
         ASSERT_TRUE(document.push(*std::move(edit)));
         const Gem placed = gem_of(only(document));
         EXPECT_DOUBLE_EQ(placed.size().length().value(), diameter * factor);

@@ -27,7 +27,6 @@
 #include <expected>
 #include <numbers>
 #include <optional>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -37,6 +36,7 @@
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -125,17 +125,18 @@ std::expected<Shape, GeometryError> make_gem(const core::Gem& gem) noexcept {
             const TopoDS_Shape solid = cabochon_solid(gem, *cap);
             if (solid.IsNull()) {
                 return detail::fail(GeometryErrorKind::KernelFailure,
-                                    "the cabochon could not be made");
+                                    core::marked("Message", "the cabochon could not be made"));
             }
-            return detail::valid(solid, "gem");
+            return detail::valid(solid, core::phrase("Message", "the gem"));
         }
-        std::string failure;
+        core::Message failure;
         const TopoDS_Shape solid =
-            detail::polyhedron_solid(core::facets(gem), "facet", "the gem", failure);
+            detail::polyhedron_solid(core::facets(gem), core::phrase("Message", "facet"),
+                                     core::phrase("Message", "the gem"), failure);
         if (solid.IsNull()) {
-            return detail::fail(GeometryErrorKind::KernelFailure, failure);
+            return detail::fail(GeometryErrorKind::KernelFailure, std::move(failure));
         }
-        return detail::valid(solid, "gem");
+        return detail::valid(solid, core::phrase("Message", "the gem"));
     });
 }
 

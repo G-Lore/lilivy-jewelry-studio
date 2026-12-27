@@ -19,9 +19,9 @@
 #include <array>
 #include <cstddef>
 #include <memory>
-#include <string>
 #include <vector>
 
+#include "lilivy/core/message.hpp"
 #include "rhino_include.hpp"
 #include "rhino_out_parts.hpp"
 
@@ -59,7 +59,7 @@ bool close_loop(std::vector<Piece>& loop) {
 /// The pieces of `wire`, a wire of `face` (turned forward), in its order.
 /// Empty, with `failure` set, if one cannot be made.
 std::vector<Piece> pieces_of(const Parts& parts, const TopoDS_Face& face, const TopoDS_Wire& wire,
-                             std::string& failure) {
+                             core::Message& failure) {
     const ON_Brep& brep = *parts.brep;
     std::vector<Piece> pieces;
     for (BRepTools_WireExplorer explorer{wire, face}; explorer.More(); explorer.Next()) {
@@ -73,7 +73,8 @@ std::vector<Piece> pieces_of(const Parts& parts, const TopoDS_Face& face, const 
         piece.reversed = edge.Orientation() == TopAbs_REVERSED;
         piece.curve = curve.IsNull() ? nullptr : trim_curve(curve, from, to, piece.reversed);
         if (piece.curve == nullptr) {
-            failure = "has an edge whose curve on a face cannot be made a NURBS curve";
+            failure = core::phrase(
+                "Message", "has an edge whose curve on a face cannot be made a NURBS curve");
             return {};
         }
         piece.edge = parts.edge_at[static_cast<std::size_t>(parts.edges.FindIndex(edge))];
@@ -87,7 +88,7 @@ std::vector<Piece> pieces_of(const Parts& parts, const TopoDS_Face& face, const 
         }
     }
     if (pieces.empty()) {
-        failure = "has a face boundary of no edge";
+        failure = core::phrase("Message", "has a face boundary of no edge");
     }
     return pieces;
 }
@@ -95,7 +96,7 @@ std::vector<Piece> pieces_of(const Parts& parts, const TopoDS_Face& face, const 
 /// `wire`, a wire of `face` (turned forward), as a loop of the B-rep's
 /// face `face_index`. False, with `failure` set, if it cannot be made.
 bool add_loop(Parts& parts, int face_index, const TopoDS_Face& face, const TopoDS_Wire& wire,
-              bool outer, std::string& failure) {
+              bool outer, core::Message& failure) {
     std::vector<Piece> pieces = pieces_of(parts, face, wire, failure);
     if (pieces.empty()) {
         return false;
@@ -104,12 +105,12 @@ bool add_loop(Parts& parts, int face_index, const TopoDS_Face& face, const TopoD
     // `close_loop` joins meet already, to within the kernel's tolerance.
     for (std::size_t at = 0; at < pieces.size(); ++at) {
         if (pieces[at].ends[1] != pieces[(at + 1) % pieces.size()].ends[0]) {
-            failure = "has a face boundary that does not close";
+            failure = core::phrase("Message", "has a face boundary that does not close");
             return false;
         }
     }
     if (!close_loop(pieces)) {
-        failure = "has a face boundary whose edges cannot be made to meet";
+        failure = core::phrase("Message", "has a face boundary whose edges cannot be made to meet");
         return false;
     }
     ON_Brep& brep = *parts.brep;
@@ -128,7 +129,8 @@ bool add_loop(Parts& parts, int face_index, const TopoDS_Face& face, const TopoD
             brep.m_S[brep.m_F[face_index].m_si]->IsIsoparametric(*brep.m_C2[curve_index]);
         if (iso != ON_Surface::N_iso && iso != ON_Surface::S_iso && iso != ON_Surface::E_iso &&
             iso != ON_Surface::W_iso) {
-            failure = "has a degenerated edge that is not along a side of its face";
+            failure = core::phrase("Message",
+                                   "has a degenerated edge that is not along a side of its face");
             return false;
         }
         brep.NewSingularTrim(brep.m_V[piece.ends[0]], brep.m_L[loop_index], iso, curve_index);
@@ -140,14 +142,15 @@ bool add_loop(Parts& parts, int face_index, const TopoDS_Face& face, const TopoD
 
 /// `oriented`, a face of the shape turned as it is there, as a face of
 /// the B-rep. False, with `failure` set, if it cannot be made.
-bool add_face(Parts& parts, const TopoDS_Face& oriented, std::string& failure) {
+bool add_face(Parts& parts, const TopoDS_Face& oriented, core::Message& failure) {
     ON_Brep& brep = *parts.brep;
     // Its parameter curves are followed on the face turned forward, where
     // each wire runs with the face on its left, as openNURBS's loops do.
     const TopoDS_Face face = TopoDS::Face(oriented.Oriented(TopAbs_FORWARD));
     std::unique_ptr<ON_NurbsSurface> surface = face_surface(face);
     if (surface == nullptr) {
-        failure = "has a face whose surface cannot be made a NURBS surface";
+        failure =
+            core::phrase("Message", "has a face whose surface cannot be made a NURBS surface");
         return false;
     }
     ON_BrepFace& made = brep.NewFace(brep.AddSurface(surface.release()));
@@ -155,7 +158,7 @@ bool add_face(Parts& parts, const TopoDS_Face& oriented, std::string& failure) {
     const int face_index = made.m_face_index;
     const TopoDS_Wire outer = BRepTools::OuterWire(face);
     if (outer.IsNull()) {
-        failure = "has a face with no boundary";
+        failure = core::phrase("Message", "has a face with no boundary");
         return false;
     }
     if (!add_loop(parts, face_index, face, outer, true, failure)) {

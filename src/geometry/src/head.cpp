@@ -5,8 +5,6 @@
 // false clang-analyzer-cplusplus.NewDelete report), which it does not from
 // the parts' own entry points.
 #include <expected>
-#include <format>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -14,6 +12,7 @@
 #include "guarded.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/setting.hpp"
 #include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -25,10 +24,10 @@ namespace lilivy::geometry {
 
 namespace {
 
-std::expected<void, GeometryError> cancelled_if(const Interrupt& interrupt, std::string_view what) {
+std::expected<void, GeometryError> cancelled_if(const Interrupt& interrupt, core::TextFor<0> what) {
     if (interrupt.stopped()) {
         return detail::fail(GeometryErrorKind::Cancelled,
-                            std::format("the {} was cancelled", what));
+                            core::marked("Message", "%1 was cancelled"), what);
     }
     return {};
 }
@@ -42,16 +41,17 @@ std::expected<Shape, GeometryError> make_head(const core::Gem& gem, const core::
         if (!core::check_gallery(spec, gallery)) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("a gallery {} mm below the girdle of {} mm wire does not fit prongs "
-                            "{} mm of wire reaching {} mm below it",
-                            gallery.height.value(), gallery.wire.value(),
-                            spec.values().wire.value(), spec.values().sink.value()));
+                core::marked("Message",
+                             "a gallery %1 mm below the girdle of %2 mm wire does not fit prongs "
+                             "%3 mm of wire reaching %4 mm below it"),
+                gallery.height.value(), gallery.wire.value(), spec.values().wire.value(),
+                spec.values().sink.value());
         }
         const std::vector<core::ProngPlacement> placements = core::prong_placements(gem, spec);
         std::vector<Shape> parts;
         parts.reserve(placements.size() + 1);
         for (const core::ProngPlacement& placement : placements) {
-            if (auto going = cancelled_if(interrupt, "head"); !going) {
+            if (auto going = cancelled_if(interrupt, core::phrase("Message", "the head")); !going) {
                 return std::unexpected{std::move(going).error()};
             }
             auto prong = make_prong(placement, spec.values().wire, spec.values().tip);
@@ -60,7 +60,7 @@ std::expected<Shape, GeometryError> make_head(const core::Gem& gem, const core::
             }
             parts.push_back(*std::move(prong));
         }
-        if (auto going = cancelled_if(interrupt, "head"); !going) {
+        if (auto going = cancelled_if(interrupt, core::phrase("Message", "the head")); !going) {
             return std::unexpected{std::move(going).error()};
         }
         const core::Frame& frame = gem.frame();
@@ -68,8 +68,9 @@ std::expected<Shape, GeometryError> make_head(const core::Gem& gem, const core::
         const auto lowered =
             core::Frame::make(frame.place({.x = 0.0, .y = 0.0, .z = -below}), frame.z(), frame.x());
         if (!lowered) {
-            return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "the gallery's plane is not one a rail can lie in");
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "the gallery's plane is not one a rail can lie in"));
         }
         auto rail = make_rail(core::gallery_outline(gem, spec), *lowered, gallery.wire);
         if (!rail) {
@@ -89,23 +90,26 @@ std::expected<Shape, GeometryError> make_halo_frame(const core::Gem& centre,
         if (!layout && layout.error() == core::SettingError::GapTooWide) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("stones {} mm across come further apart than prongs of {} mm wire "
-                            "can hold",
-                            halo.values().stone.value(), prongs.values().wire.value()));
+                core::marked("Message",
+                             "stones %1 mm across come further apart than prongs of %2 mm wire "
+                             "can hold"),
+                halo.values().stone.value(), prongs.values().wire.value());
         }
         if (!layout) {
-            return detail::fail(GeometryErrorKind::InvalidArgument, "a halo's place is not finite");
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::marked("Message", "a halo's place is not finite"));
         }
         if (layout->stones.empty()) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("no ring of 3 stones {} mm across fits about the centre",
-                            halo.values().stone.value()));
+                core::marked("Message", "no ring of 3 stones %1 mm across fits about the centre"),
+                halo.values().stone.value());
         }
         std::vector<Shape> parts;
         parts.reserve(layout->prongs.size() + 1);
         for (const core::ProngPlacement& placement : layout->prongs) {
-            if (auto going = cancelled_if(interrupt, "halo frame"); !going) {
+            if (auto going = cancelled_if(interrupt, core::phrase("Message", "the halo frame"));
+                !going) {
                 return std::unexpected{std::move(going).error()};
             }
             auto prong = make_prong(placement, prongs.values().wire, prongs.values().tip);
@@ -114,7 +118,8 @@ std::expected<Shape, GeometryError> make_halo_frame(const core::Gem& centre,
             }
             parts.push_back(*std::move(prong));
         }
-        if (auto going = cancelled_if(interrupt, "halo frame"); !going) {
+        if (auto going = cancelled_if(interrupt, core::phrase("Message", "the halo frame"));
+            !going) {
             return std::unexpected{std::move(going).error()};
         }
         auto rail = make_rail(layout->rail, layout->rail_frame, layout->rail_wire);

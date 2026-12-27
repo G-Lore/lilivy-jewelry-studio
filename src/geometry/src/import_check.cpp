@@ -9,17 +9,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <format>
 #include <optional>
-#include <string>
 
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/interchange.hpp"
 
 namespace lilivy::geometry::detail {
 
-std::optional<std::string> import_refusal(const TopoDS_Shape& shape) {
+std::optional<core::Message> import_refusal(const TopoDS_Shape& shape) {
     if (!BRepCheck_Analyzer{shape}.IsValid()) {
-        return "is not a valid shape";
+        return core::phrase("Message", "is not a valid shape");
     }
     Bnd_Box box;
     BRepBndLib::Add(shape, box);
@@ -39,7 +38,8 @@ std::optional<std::string> import_refusal(const TopoDS_Shape& shape) {
         return std::isfinite(bound) && std::abs(bound) <= kImportReach.value();
     };
     if (!std::ranges::all_of(std::array{x_min, y_min, z_min, x_max, y_max, z_max}, within)) {
-        return std::format("reaches further than {} mm from 0", kImportReach.value());
+        return core::Message{core::marked("Message", "reaches further than %1 mm from 0"),
+                             kImportReach.value()};
     }
     return std::nullopt;
 }

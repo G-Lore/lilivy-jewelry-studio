@@ -8,13 +8,12 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <format>
 #include <iterator>
 #include <string>
-#include <string_view>
 #include <system_error>
 
 #include "errors.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 
 namespace lilivy::geometry::detail {
@@ -32,8 +31,17 @@ namespace lilivy::geometry::detail {
 /// An error about the file at `path`: its name, then `what`.
 [[nodiscard]] inline std::unexpected<GeometryError> file_error(const std::filesystem::path& path,
                                                                GeometryErrorKind kind,
-                                                               std::string_view what) {
-    return fail(kind, std::format("{}: {}", utf8(path.filename()), what));
+                                                               const core::Message& what) {
+    return fail(kind, core::marked("Message", "%1: %2"), utf8(path.filename()), what);
+}
+
+/// As above, `what` being `text` with `values` in its places.
+template <typename... Values>
+[[nodiscard]] std::unexpected<GeometryError> file_error(const std::filesystem::path& path,
+                                                        GeometryErrorKind kind,
+                                                        core::TextFor<sizeof...(Values)> text,
+                                                        const Values&... values) {
+    return file_error(path, kind, core::Message{text, values...});
 }
 
 /// The size of the file at `path`, or why it cannot be read: it is not a
@@ -43,14 +51,17 @@ namespace lilivy::geometry::detail {
     std::error_code error;
     const bool regular = std::filesystem::is_regular_file(path, error);
     if (error || !regular) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "there is no such file");
+        return file_error(path, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "there is no such file"));
     }
     const std::uintmax_t size = std::filesystem::file_size(path, error);
     if (error) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be read");
+        return file_error(path, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "the file cannot be read"));
     }
     if (size == 0) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "the file is empty");
+        return file_error(path, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "the file is empty"));
     }
     return size;
 }

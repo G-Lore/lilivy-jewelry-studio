@@ -279,10 +279,12 @@ set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
 lilivy_set_warnings(lilivy_ui_tests)
 # The golden document files, which File > Open reads too (ADR021), and the
-# Rhino fixtures File > Import reads, which the main window suite needs
-# written first (`rhino_corpus`, below).
+# Rhino fixtures File > Import reads, which these two suites need written
+# first (`rhino_corpus`, below).
 set_source_files_properties(ui/main_window_test.cpp PROPERTIES COMPILE_DEFINITIONS
     "LILIVY_TEST_DATA_DIR=\"${PROJECT_SOURCE_DIR}/tests/data\";LILIVY_RHINO_CORPUS_DIR=\"${lilivy_rhino_corpus_dir}\"")
+set_source_files_properties(ui/language_test.cpp PROPERTIES COMPILE_DEFINITIONS
+    "LILIVY_RHINO_CORPUS_DIR=\"${lilivy_rhino_corpus_dir}\"")
 # The icon in lilivy.exe, which must be what the brand's SVGs render to.
 set_source_files_properties(ui/icons_test.cpp PROPERTIES COMPILE_DEFINITIONS
     "LILIVY_APP_ICON_PATH=\"${PROJECT_SOURCE_DIR}/src/app/lilivy.ico\"")
@@ -373,7 +375,7 @@ foreach(test IN LISTS lilivy_ui_cases)
         set_tests_properties(${test} PROPERTIES RESOURCE_LOCK desktop)
     endif()
     # File > Import's tests read the Rhino fixtures as files.
-    if(test MATCHES "^lilivy_ui_tests\\.main_window")
+    if(test MATCHES "^lilivy_ui_tests\\.(main_window|language)")
         set_tests_properties(${test} PROPERTIES FIXTURES_REQUIRED rhino_corpus)
     endif()
 endforeach()

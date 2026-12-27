@@ -19,6 +19,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
@@ -374,12 +375,14 @@ GeometryError unplaceable(const core::Gem& gem, const core::Transform& placement
         const core::Millimetres side = factor < 1.0 ? gem.size().width() : gem.size().length();
         return GeometryError{
             .kind = GeometryErrorKind::InvalidArgument,
-            .message = std::format(
-                "a gem must be {} to {} mm across, and this one would be {:.3f} mm",
-                core::GemSize::kMinimum, core::GemSize::kMaximum, side.value() * factor)};
+            .message = core::Message{
+                core::marked("Message",
+                             "a gem must be %1 to %2 mm across, and this one would be %3 mm"),
+                core::GemSize::kMinimum, core::GemSize::kMaximum,
+                std::format("{:.3f}", side.value() * factor)}};
     }
     return GeometryError{.kind = GeometryErrorKind::InvalidArgument,
-                         .message = "the gem's place would not be finite"};
+                         .message = core::phrase("Message", "the gem's place would not be finite")};
 }
 
 }  // namespace

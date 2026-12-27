@@ -45,7 +45,7 @@ constexpr double kRelative = 1e-6;
 constexpr Millimetres kDeflection{0.05};
 
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(detail::ShapeAccess::wrap(BRepPrimAPI_MakeBox{1.0, 1.0, 1.0}.Shape()));
 }
 
@@ -53,19 +53,19 @@ Shape cube() { return made(make_box(Millimetres{10.0}, Millimetres{10.0}, Millim
 
 void expect_volume(const Shape& shape, double expected) {
     const auto enclosed = volume(shape);
-    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     EXPECT_NEAR(*enclosed, expected, expected * kRelative);
 }
 
 void expect_failure(const std::expected<Shape, GeometryError>& result, GeometryErrorKind kind) {
     ASSERT_FALSE(result.has_value()) << "a shape was made";
-    EXPECT_EQ(result.error().kind, kind) << result.error().message;
+    EXPECT_EQ(result.error().kind, kind) << result.error().message.text();
 }
 
 /// The ids of every edge `display` draws for `shape`.
 std::vector<EdgeId> drawn_edges(const Shape& shape) {
     const auto shown = display(shape, kDeflection);
-    EXPECT_TRUE(shown.has_value()) << shown.error().message;
+    EXPECT_TRUE(shown.has_value()) << shown.error().message.text();
     std::vector<EdgeId> ids;
     if (shown) {
         for (std::size_t index = 0; index < shown->edges.edges.size(); ++index) {
@@ -134,7 +134,7 @@ TEST(Fillet, RadiusTooLargeIsAKernelFailure) {
     const auto result = fillet(cube(), edge, Millimetres{11.0});
     expect_failure(result, GeometryErrorKind::KernelFailure);
     if (!result) {
-        EXPECT_EQ(result.error().message, "the fillet failed at edge 0");
+        EXPECT_EQ(result.error().message.text(), "the fillet failed at edge 0");
     }
 }
 
@@ -151,7 +151,7 @@ TEST(Fillet, RejectsASeam) {
     const Shape cylinder = made(make_cylinder(Point3{0.0, 0.0, 0.0}, Vector3{0.0, 0.0, 1.0},
                                               Millimetres{2.0}, Millimetres{5.0}));
     const auto shown = display(cylinder, kDeflection);
-    ASSERT_TRUE(shown.has_value()) << shown.error().message;
+    ASSERT_TRUE(shown.has_value()) << shown.error().message.text();
     std::vector<EdgeId> empty;
     for (std::size_t index = 0; index < shown->edges.edges.size(); ++index) {
         if (shown->edges.edges[index].points.empty()) {
@@ -197,7 +197,7 @@ TEST(Fillet, RimsOfAHoleInABooleanResult) {
                                               Millimetres{kHole}, Millimetres{12.0}))};
     const Shape holed = made(boolean_difference(cube(), tools));
     const auto shown = display(holed, kDeflection);
-    ASSERT_TRUE(shown.has_value()) << shown.error().message;
+    ASSERT_TRUE(shown.has_value()) << shown.error().message.text();
     std::vector<EdgeId> rims;
     for (std::size_t index = 0; index < shown->edges.edges.size(); ++index) {
         const core::Polyline& line = shown->edges.edges[index];

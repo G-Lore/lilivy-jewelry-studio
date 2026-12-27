@@ -10,12 +10,12 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
-#include <format>
 #include <initializer_list>
 #include <optional>
 
 #include "errors.hpp"
 #include "guarded.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -63,7 +63,7 @@ std::expected<Shape, GeometryError> transform(const Shape& shape,
         BRepBuilderAPI_Transform placed{detail::ShapeAccess::occt(shape), trsf, true};
         if (!placed.IsDone()) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                "the shape could not be transformed");
+                                core::marked("Message", "the shape could not be transformed"));
         }
         // Within the modeling extent, or no further out than the shape
         // already was: one made or imported past it can still come back.
@@ -73,11 +73,12 @@ std::expected<Shape, GeometryError> transform(const Shape& shape,
             if (!(*reach <= allowed)) {
                 return detail::fail(
                     GeometryErrorKind::InvalidArgument,
-                    std::format("the transformed shape would reach {} mm from 0, beyond {} mm",
-                                *reach, allowed));
+                    core::marked("Message",
+                                 "the transformed shape would reach %1 mm from 0, beyond %2 mm"),
+                    *reach, allowed);
             }
         }
-        return detail::valid(placed.Shape(), "transformed shape");
+        return detail::valid(placed.Shape(), core::phrase("Message", "the transformed shape"));
     });
 }
 

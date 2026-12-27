@@ -34,14 +34,15 @@ constexpr double kInfinity = std::numeric_limits<double>::infinity();
 // factory that wrongly accepts its input pass.
 void expect_rejected(const std::expected<Shape, GeometryError>& result) {
     ASSERT_FALSE(result.has_value()) << "a box was made";
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
 }
 
 TEST(MakeBox, VolumeIsTheProductOfTheSides) {
     const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
-    ASSERT_TRUE(box.has_value()) << box.error().message;
+    ASSERT_TRUE(box.has_value()) << box.error().message.text();
     const auto cubic_millimetres = volume(*box);
-    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message;
+    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message.text();
     EXPECT_NEAR(*cubic_millimetres, 1000.0, kVolumeTolerance);
 }
 
@@ -74,7 +75,7 @@ TEST(MakeBox, RejectsASideOutsideTheModelingRange) {
 
 void expect_volume(const Shape& shape, double expected) {
     const auto cubic_millimetres = volume(shape);
-    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message;
+    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message.text();
     EXPECT_NEAR(*cubic_millimetres, expected, kVolumeTolerance);
 }
 
@@ -82,7 +83,7 @@ void expect_volume(const Shape& shape, double expected) {
 // encloses the same space.
 TEST(Volume, IgnoresTheShapeOrientation) {
     const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
-    ASSERT_TRUE(box.has_value()) << box.error().message;
+    ASSERT_TRUE(box.has_value()) << box.error().message.text();
     const TopoDS_Shape reversed = detail::ShapeAccess::occt(*box).Reversed();
     expect_volume(detail::ShapeAccess::wrap(reversed), 1000.0);
 }
@@ -91,7 +92,7 @@ TEST(Volume, IgnoresTheShapeOrientation) {
 // must not reach a null kernel shape.
 TEST(Shape, StaysValidAfterBeingMovedFrom) {
     const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
-    ASSERT_TRUE(box.has_value()) << box.error().message;
+    ASSERT_TRUE(box.has_value()) << box.error().message.text();
     Shape source = *box;
     const Shape target = std::move(source);
     expect_volume(target, 1000.0);
@@ -101,7 +102,7 @@ TEST(Shape, StaysValidAfterBeingMovedFrom) {
 // One piece is one solid, pieces apart are as many, and a curve is none.
 TEST(SolidCount, CountsThePieces) {
     const auto box = make_box(Millimetres{10.0}, Millimetres{20.0}, Millimetres{5.0});
-    ASSERT_TRUE(box.has_value()) << box.error().message;
+    ASSERT_TRUE(box.has_value()) << box.error().message.text();
     EXPECT_EQ(solid_count(*box), 1U);
 
     const auto first = make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{1.0});
@@ -109,11 +110,11 @@ TEST(SolidCount, CountsThePieces) {
     ASSERT_TRUE(first.has_value() && second.has_value());
     const std::array apart{*first, *second};
     const auto both = boolean_union(apart);
-    ASSERT_TRUE(both.has_value()) << both.error().message;
+    ASSERT_TRUE(both.has_value()) << both.error().message.text();
     EXPECT_EQ(solid_count(*both), 2U);
 
     const auto line = make_line({.x = 0.0, .y = 0.0, .z = 0.0}, {.x = 1.0, .y = 0.0, .z = 0.0});
-    ASSERT_TRUE(line.has_value()) << line.error().message;
+    ASSERT_TRUE(line.has_value()) << line.error().message.text();
     EXPECT_EQ(solid_count(*line), 0U);
 }
 

@@ -22,6 +22,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStatusBar>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -51,6 +52,7 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/native.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
@@ -123,6 +125,12 @@ std::vector<Written> written_in(const QString& path) {
         qFatal("%ls is broken: %ls", qUtf16Printable(path), qUtf16Printable(xml.errorString()));
     }
     return messages;
+}
+
+/// Whether the file `path` now holds `bytes` and nothing else.
+bool write_bytes(const QString& path, const QByteArray& bytes) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
 }
 
 /// The places for values (`%1`) in `text`, sorted.
@@ -555,6 +563,67 @@ private Q_SLOTS:
         QVERIFY(log_text(*panel).contains(u" o "_s));
     }
 
+    // What `geometry` refuses at once, and what it refuses in a job.
+    void a_geometry_refusal_is_in_the_language() {
+        install_language(application(), Language::Spanish);
+        DocumentController document;
+        const MainWindow window(document);
+        const auto* const panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        type_line(*panel, u"sphere 0,0,0 0"_s);
+        QVERIFY2(log_text(*panel).contains(u"el radio debe ser de 0.001 mm a 1000 mm, no 0"_s),
+                 qPrintable(log_text(*panel)));
+
+        const QSignalSpy failed(&document.jobs(), &GeometryJobs::failed);
+        for (const QString& line : {u"box 1 1 1"_s, u"select all"_s, u"move 9,0,0"_s,
+                                    u"box 1 1 1"_s, u"select all"_s, u"intersection"_s}) {
+            type_line(*panel, line);
+        }
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().first().toString(), u"los sólidos no se superponen"_s);
+    }
+
+    // The reason is in the language; what is wrong inside a damaged file
+    // stays in English, for whoever mends it.
+    void a_file_refused_is_refused_in_the_language() {
+        install_language(application(), Language::Spanish);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString mesh = directory.filePath(u"ring.stl"_s);
+        QVERIFY(write_bytes(mesh, "ring"));
+        DocumentController document;
+        MainWindow window(document);
+        const auto refused =
+            import_file(document.document().layers(), mesh, geometry::Interrupt::never());
+        QVERIFY(!refused.has_value());
+        QCOMPARE(refused.error(), u"ring.stl: el archivo no es STL"_s);
+
+        const QString design = directory.filePath(u"ring.lilivy"_s);
+        QVERIFY(write_bytes(design, "ring"));
+        QVERIFY(!window.open_from(design));
+        QCOMPARE(window.statusBar()->currentMessage(),
+                 u"ring.lilivy: el archivo no es un documento de Lilivy"_s);
+        QVERIFY(geometry::save_document(to_path(design), geometry::Document{}).has_value());
+        constexpr qint64 kMidHeader = 10;  // Past what names the format: in its version.
+        QVERIFY(QFile::resize(design, kMidHeader));
+        QVERIFY(!window.open_from(design));
+        QCOMPARE(window.statusBar()->currentMessage(),
+                 u"ring.lilivy: no se puede leer el archivo: the file's header is cut short"_s);
+    }
+
+    void what_an_import_leaves_out_is_told_in_the_language() {
+        install_language(application(), Language::Spanish);
+        const DocumentController document;
+        const auto import = import_file(document.document().layers(),
+                                        QString::fromUtf8(LILIVY_RHINO_CORPUS_DIR "/leftovers.3dm"),
+                                        geometry::Interrupt::never());
+        QVERIFY(import.has_value());
+        const QString notes = import->notes.join(u'\n');
+        QVERIFY2(notes.contains(u"1 punto (no se admite su importación)"_s), qPrintable(notes));
+        QVERIFY2(notes.contains(u"bloque “Setting” ("_s), qPrintable(notes));
+    }
+
     void the_menu_has_the_languages_the_program_has() {
         install_language(application(), Language::Spanish);
         DocumentController document;
@@ -625,9 +694,9 @@ private Q_SLOTS:
                 while (!interrupt.stopped()) {
                     std::this_thread::yield();
                 }
-                return std::unexpected(
-                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
-                                            .message = "the job was cancelled"});
+                return std::unexpected(geometry::GeometryError{
+                    .kind = geometry::GeometryErrorKind::Cancelled,
+                    .message = core::Message::verbatim("the job was cancelled")});
             }));
         const QSignalSpy asked(&window, &MainWindow::restart_asked);
         const Answers answers({restart(true)});

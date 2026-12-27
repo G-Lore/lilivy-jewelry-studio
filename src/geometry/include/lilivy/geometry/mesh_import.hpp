@@ -3,9 +3,9 @@
 
 #include <cstddef>
 #include <expected>
-#include <string_view>
 
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -79,7 +79,7 @@ struct MeshImportOptions {
 /// along an edge are refused so). `Cancelled` once `interrupt` is stopped,
 /// which is polled between the steps.
 [[nodiscard]] std::expected<MeshShape, GeometryError> shape_from_mesh(
-    const core::Mesh& mesh, std::string_view source, const MeshImportOptions& options,
+    const core::Mesh& mesh, const core::Message& source, const MeshImportOptions& options,
     const Interrupt& interrupt) noexcept;
 
 }  // namespace lilivy::geometry

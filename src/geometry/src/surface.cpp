@@ -35,6 +35,7 @@
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -126,10 +127,12 @@ std::expected<SurfacePoint, GeometryError> surface_frame(const Shape& shape,
                                                          const core::Point3& near,
                                                          const core::Vector3& toward_eye) noexcept {
     return detail::guarded([&]() -> std::expected<SurfacePoint, GeometryError> {
-        if (auto checked = detail::check_point("the point", near); !checked) {
+        if (auto checked = detail::check_point(core::phrase("Message", "the point"), near);
+            !checked) {
             return std::unexpected{std::move(checked).error()};
         }
-        const auto eye = detail::to_direction("the direction toward the eye", toward_eye);
+        const auto eye = detail::to_direction(
+            core::phrase("Message", "the direction toward the eye"), toward_eye);
         if (!eye) {
             return std::unexpected{eye.error()};
         }
@@ -156,11 +159,11 @@ std::expected<SurfacePoint, GeometryError> surface_frame(const Shape& shape,
         }
         if (!any_face) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "the shape has no faces to place on");
+                                core::marked("Message", "the shape has no faces to place on"));
         }
         if (candidates.empty()) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                "no point of the faces was found");
+                                core::marked("Message", "no point of the faces was found"));
         }
         // Of the faces as near as the nearest and with a normal there, the
         // one that turns most toward the eye: on an edge, the face the
@@ -172,7 +175,7 @@ std::expected<SurfacePoint, GeometryError> surface_frame(const Shape& shape,
         });
         if (candidates.empty()) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                "the surface has no normal at the point");
+                                core::marked("Message", "the surface has no normal at the point"));
         }
         const Candidate chosen =
             std::ranges::max(candidates, {}, [&eye](const Candidate& candidate) {

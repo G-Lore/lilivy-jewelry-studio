@@ -46,7 +46,7 @@ Shape make_test_box() {
 
 core::Mesh mesh_of(const Shape& shape) {
     auto mesh = tessellate(shape, Millimetres{kDeflection});
-    EXPECT_TRUE(mesh.has_value()) << mesh.error().message;
+    EXPECT_TRUE(mesh.has_value()) << mesh.error().message.text();
     return mesh.has_value() ? *std::move(mesh) : core::Mesh{};
 }
 
@@ -142,7 +142,7 @@ TEST(Tessellate, RejectsADeflectionThatIsNotPositive) {
 TEST(Tessellate, RejectsADeflectionBelowTheFloor) {
     const Shape box = make_test_box();
     const auto at_floor = tessellate(box, kDeflectionFloor);
-    EXPECT_TRUE(at_floor.has_value()) << at_floor.error().message;
+    EXPECT_TRUE(at_floor.has_value()) << at_floor.error().message.text();
     const double below = std::nextafter(kDeflectionFloor.value(), 0.0);
     const auto mesh = tessellate(box, Millimetres{below});
     ASSERT_FALSE(mesh.has_value()) << "a deflection below the floor was taken";

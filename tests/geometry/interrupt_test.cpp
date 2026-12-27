@@ -38,7 +38,7 @@ constexpr double kRelative = 1e-6;
 
 /// `shape`, which the test expects to have been made.
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0}).value());
 }
 
@@ -53,7 +53,7 @@ Shape through_tool() {
 
 void expect_volume(const Shape& shape, double expected) {
     const auto enclosed = volume(shape);
-    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     EXPECT_NEAR(*enclosed, expected, expected * kRelative);
 }
 
@@ -124,7 +124,7 @@ TEST(Cancel, StoppedDifferenceLeavesInputs) {
     const std::array tools{through_tool()};
     const auto cut = boolean_difference(target, tools, interrupt);
     ASSERT_FALSE(cut.has_value());
-    EXPECT_EQ(cut.error().kind, GeometryErrorKind::Cancelled) << cut.error().message;
+    EXPECT_EQ(cut.error().kind, GeometryErrorKind::Cancelled) << cut.error().message.text();
     EXPECT_TRUE(is_solids(target));
     expect_volume(target, kSide * kSide * kSide);
     expect_volume(made(boolean_difference(target, tools, Interrupt::never())), kCutVolume);
@@ -137,10 +137,10 @@ TEST(Cancel, StoppedUnionAndIntersection) {
     const std::array solids{cube(), through_tool()};
     const auto united = boolean_union(solids, interrupt);
     ASSERT_FALSE(united.has_value());
-    EXPECT_EQ(united.error().kind, GeometryErrorKind::Cancelled) << united.error().message;
+    EXPECT_EQ(united.error().kind, GeometryErrorKind::Cancelled) << united.error().message.text();
     const auto common = boolean_intersection(solids[0], solids[1], interrupt);
     ASSERT_FALSE(common.has_value());
-    EXPECT_EQ(common.error().kind, GeometryErrorKind::Cancelled) << common.error().message;
+    EXPECT_EQ(common.error().kind, GeometryErrorKind::Cancelled) << common.error().message.text();
 }
 
 // A completed boolean has reported its progress through to the whole.

@@ -37,20 +37,21 @@ const Millimetres kTooShort{std::nextafter(kModelingTolerance.value(), 0.0)};
 
 void expect_rejected(const std::expected<Shape, GeometryError>& result) {
     ASSERT_FALSE(result.has_value()) << "a shape was made";
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
 }
 
 void expect_volume(const std::expected<Shape, GeometryError>& shape, double expected) {
-    ASSERT_TRUE(shape.has_value()) << shape.error().message;
+    ASSERT_TRUE(shape.has_value()) << shape.error().message.text();
     const auto cubic_millimetres = volume(*shape);
-    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message;
+    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message.text();
     EXPECT_NEAR(*cubic_millimetres, expected, expected * kRelative);
 }
 
 /// The box around `shape` as displayed at `deflection`.
 core::Aabb bounds_of(const Shape& shape, Millimetres deflection) {
     const auto drawn = display(shape, deflection);
-    EXPECT_TRUE(drawn.has_value()) << drawn.error().message;
+    EXPECT_TRUE(drawn.has_value()) << drawn.error().message.text();
     const auto box = drawn.has_value() ? core::bounds(drawn->mesh) : std::nullopt;
     EXPECT_TRUE(box.has_value());
     return box.value_or(core::Aabb{.min = kOrigin, .max = kOrigin});
@@ -95,7 +96,7 @@ TEST(MakeCylinder, VolumeIsPiRSquaredH) {
 TEST(MakeCylinder, StandsOnItsBaseAlongItsAxis) {
     const auto cylinder = make_cylinder(Point3{1.0, 2.0, 3.0}, Vector3{2.0, 0.0, 0.0},
                                         Millimetres{1.0}, Millimetres{4.0});
-    ASSERT_TRUE(cylinder.has_value()) << cylinder.error().message;
+    ASSERT_TRUE(cylinder.has_value()) << cylinder.error().message.text();
     constexpr Millimetres kDeflection{0.01};
     const core::Aabb box = bounds_of(*cylinder, kDeflection);
     EXPECT_NEAR(box.min.x, 1.0, 1e-9);
@@ -136,8 +137,8 @@ TEST(MakeCone, RejectsEqualRadiiAndBadInputs) {
     expect_rejected(make_cone(kOrigin, kUp, zero, zero, one));
     const auto point = make_cone(kOrigin, kUp, zero, zero, one);
     ASSERT_FALSE(point.has_value());
-    EXPECT_NE(point.error().message.find("radius above 0"), std::string::npos)
-        << point.error().message;
+    EXPECT_NE(point.error().message.text().find("radius above 0"), std::string::npos)
+        << point.error().message.text();
     expect_rejected(make_cone(kOrigin, kUp, one, Millimetres{1.0 + 1e-4}, one));
     expect_rejected(make_cone(kOrigin, kUp, kTooShort, one, one));
     expect_rejected(make_cone(kOrigin, kUp, Millimetres{-1.0}, one, one));
@@ -170,9 +171,9 @@ TEST(MakeTorus, RejectsAMinorRadiusNotBelowTheMajor) {
 // floor, and the next double below it is refused before the kernel sees it.
 TEST(MakeSphere, DisplaysAtTheDeflectionFloorAndNotBelow) {
     const auto sphere = make_sphere(kOrigin, Millimetres{1.0});
-    ASSERT_TRUE(sphere.has_value()) << sphere.error().message;
+    ASSERT_TRUE(sphere.has_value()) << sphere.error().message.text();
     const auto at_floor = display(*sphere, kDeflectionFloor);
-    ASSERT_TRUE(at_floor.has_value()) << at_floor.error().message;
+    ASSERT_TRUE(at_floor.has_value()) << at_floor.error().message.text();
     EXPECT_FALSE(at_floor->mesh.triangles.empty());
     for (const Point3& point : at_floor->mesh.positions) {
         EXPECT_NEAR(std::hypot(point.x, point.y, point.z), 1.0, 1e-9);

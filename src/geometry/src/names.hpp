@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 
+#include "lilivy/core/message.hpp"
+
 namespace lilivy::geometry::detail {
 
 /// Why `text` cannot be a name in a document file, completing a sentence
@@ -15,7 +17,7 @@ namespace lilivy::geometry::detail {
 /// UTF-8, at most `kNativeNameCap` bytes long, and holds no control
 /// character: C0, DEL, C1, or a bidirectional embedding, override or
 /// isolate, which can make a name in a list read as another.
-[[nodiscard]] std::optional<std::string> name_refusal(std::string_view text);
+[[nodiscard]] std::optional<core::Message> name_refusal(std::string_view text);
 
 /// `text`, a name read from a file, made one `name_refusal` takes: each
 /// sequence of bytes that is not valid UTF-8 becomes U+FFFD, every control

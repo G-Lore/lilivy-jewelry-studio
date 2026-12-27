@@ -7,7 +7,8 @@
 #include <TopoDS_Shape.hxx>
 
 #include <optional>
-#include <string>
+
+#include "lilivy/core/message.hpp"
 
 namespace lilivy::geometry::detail {
 
@@ -20,6 +21,6 @@ namespace lilivy::geometry::detail {
 /// Defined out of line: clang's analyzer, following the kernel's handles
 /// through it inlined into a reader, reports a release in
 /// `Standard_Transient` that never happens.
-[[nodiscard]] std::optional<std::string> import_refusal(const TopoDS_Shape& shape);
+[[nodiscard]] std::optional<core::Message> import_refusal(const TopoDS_Shape& shape);
 
 }  // namespace lilivy::geometry::detail

@@ -23,6 +23,7 @@
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
@@ -37,6 +38,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/standard_layers.hpp"
 
 namespace lilivy::ui {
@@ -72,7 +74,7 @@ QString reason(const geometry::GeometryError& error) {
     if (error.kind == geometry::GeometryErrorKind::Cancelled) {
         return cancelled();  // As the job runner says it.
     }
-    return QString::fromStdString(error.message);
+    return translated(error.message);
 }
 
 /// Why nothing can be added to the existing layer `id`, naming it, if it is
@@ -225,8 +227,8 @@ std::expected<Import, QString> import_rhino_file(const core::LayerTable& layers,
         return std::unexpected{reason(read.error())};
     }
     QStringList notes;
-    for (const std::string& line : read->report.left_out) {
-        notes.append(Texts::tr("left out: %1").arg(QString::fromStdString(line)));
+    for (const core::Message& line : read->report.left_out) {
+        notes.append(Texts::tr("left out: %1").arg(translated(line)));
     }
     const std::size_t count = read->objects.size();
     auto edit = add_all(layers, std::move(read->objects), interrupt);
@@ -405,8 +407,8 @@ std::expected<PrintExport, geometry::GeometryError> print_shapes(
     if (!report) {
         geometry::GeometryError error = report.error();
         if (error.kind != geometry::GeometryErrorKind::Cancelled && shapes.size() > 1) {
-            error.message +=
-                Texts::tr(" (%1)").arg(order.names.join(QStringLiteral(", "))).toStdString();
+            error.message = core::Message{core::marked("Message", "%1 (%2)"), error.message,
+                                          order.names.join(QStringLiteral(", ")).toStdString()};
         }
         return std::unexpected{std::move(error)};
     }

@@ -12,9 +12,9 @@
 #include <TopoDS_Shape.hxx>
 
 #include <memory>
-#include <string>
 #include <vector>
 
+#include "lilivy/core/message.hpp"
 #include "rhino_include.hpp"
 
 namespace lilivy::geometry::detail {
@@ -35,7 +35,7 @@ namespace lilivy::geometry::detail {
 /// why (completing a sentence whose subject is the object), when it
 /// cannot be built. Call it inside `guarded`: the kernel throws on what it
 /// cannot convert.
-[[nodiscard]] std::unique_ptr<ON_Brep> brep_of(const TopoDS_Shape& shape, std::string& failure);
+[[nodiscard]] std::unique_ptr<ON_Brep> brep_of(const TopoDS_Shape& shape, core::Message& failure);
 
 /// The curves of `shape`, which has no face: one for each wire, in the
 /// wire's order, and one for each edge outside a wire, degenerated edges
@@ -45,6 +45,6 @@ namespace lilivy::geometry::detail {
 /// with `failure` set, when a curve cannot be made, or when there is none.
 /// Call it inside `guarded`.
 [[nodiscard]] std::vector<std::unique_ptr<ON_Curve>> curves_of(const TopoDS_Shape& shape,
-                                                               std::string& failure);
+                                                               core::Message& failure);
 
 }  // namespace lilivy::geometry::detail

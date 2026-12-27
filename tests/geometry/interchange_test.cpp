@@ -77,7 +77,7 @@ constexpr std::size_t kCountBytes = 4;
 constexpr std::size_t kTriangleBytes = 50;
 
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(detail::ShapeAccess::wrap(BRepPrimAPI_MakeBox{1.0, 1.0, 1.0}.Shape()));
 }
 
@@ -85,7 +85,7 @@ Shape cube() { return made(make_box(Millimetres{10.0}, Millimetres{10.0}, Millim
 
 void expect_volume(const Shape& shape, double expected) {
     const auto enclosed = volume(shape);
-    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     EXPECT_NEAR(*enclosed, expected, expected * kRelative);
 }
 
@@ -94,9 +94,9 @@ template <typename T>
 void expect_refused(const std::expected<T, GeometryError>& result, GeometryErrorKind kind,
                     const std::filesystem::path& file) {
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().kind, kind) << result.error().message;
-    EXPECT_NE(result.error().message.find(file.filename().string()), std::string::npos)
-        << result.error().message;
+    EXPECT_EQ(result.error().kind, kind) << result.error().message.text();
+    EXPECT_NE(result.error().message.text().find(file.filename().string()), std::string::npos)
+        << result.error().message.text();
 }
 
 std::vector<char> bytes_of(const std::filesystem::path& path) {
@@ -153,10 +153,10 @@ TEST_F(Interchange, StepRoundTripKeepsShapesNamesLayersAndColours) {
         ExportObject{.name = "Stone", .layer = "Stones", .colour = kRuby, .shape = torus}};
     const auto path = file("ring.step");
     const auto exported = export_step(path, written);
-    ASSERT_TRUE(exported.has_value()) << exported.error().message;
+    ASSERT_TRUE(exported.has_value()) << exported.error().message.text();
 
     const auto read = import_step(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->size(), 2U);
     const ImportedObject& shank = read->at(0);
     const ImportedObject& stone = read->at(1);
@@ -187,7 +187,7 @@ TEST_F(Interchange, StepKeepsObjectsThatShareAShapeOrArePlaced) {
     ASSERT_TRUE(export_step(path, written).has_value());
 
     const auto read = import_step(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->size(), 3U);
     for (std::size_t index = 0; index < written.size(); ++index) {
         EXPECT_EQ(read->at(index).name, written.at(index).name);
@@ -229,7 +229,7 @@ TEST_F(Interchange, StepImportFindsAStyleAndALayerOnASubShape) {
         document->Main().Root().ForgetAllAttributes(true);
     }
     const auto read = import_step(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->size(), 1U);
     EXPECT_EQ(read->front().layer, "Stones");
     EXPECT_EQ(read->front().colour, (Rgb{.red = 51, .green = 102, .blue = 153}));
@@ -241,13 +241,13 @@ TEST_F(Interchange, StepImportFindsAStyleAndALayerOnASubShape) {
 TEST_F(Interchange, ADesignReachingPastTheExtentSurvivesItsExport) {
     const auto ball =
         make_sphere(Point3{.x = kModelingExtent.value(), .y = 0.0, .z = 0.0}, Millimetres{10.0});
-    ASSERT_TRUE(ball.has_value()) << ball.error().message;
+    ASSERT_TRUE(ball.has_value()) << ball.error().message.text();
     const std::array<ExportObject, 1> written{
         ExportObject{.name = "Ball", .layer = "Metal", .colour = kGold, .shape = *ball}};
     const auto step = file("edge.step");
     ASSERT_TRUE(export_step(step, written).has_value());
     const auto read = import_step(step);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->size(), 1U);
 
     const auto stl = file("edge.stl");
@@ -255,7 +255,7 @@ TEST_F(Interchange, ADesignReachingPastTheExtentSurvivesItsExport) {
     // Coarse, to keep the triangles, which are sewn one by one, few.
     ASSERT_TRUE(export_stl(stl, shapes, Millimetres{1.0}, true).has_value());
     const auto mesh = import_stl(stl);
-    ASSERT_TRUE(mesh.has_value()) << mesh.error().message;
+    ASSERT_TRUE(mesh.has_value()) << mesh.error().message.text();
 }
 
 TEST_F(Interchange, StepImportRefusesAPartOutOfReach) {
@@ -270,7 +270,8 @@ TEST_F(Interchange, StepImportRefusesAPartOutOfReach) {
     const auto read = import_step(path);
     ASSERT_FALSE(read.has_value());
     expect_refused(read, GeometryErrorKind::InvalidArgument, path);
-    EXPECT_NE(read.error().message.find("part 1 (Far)"), std::string::npos) << read.error().message;
+    EXPECT_NE(read.error().message.text().find("part 1 (Far)"), std::string::npos)
+        << read.error().message.text();
 }
 
 // A STEP file can keep a part in another file, which the kernel would read
@@ -299,8 +300,8 @@ TEST_F(Interchange, StepImportRefusesAFileThatRefersToAnother) {
     const auto read = import_step(path);
     expect_refused(read, GeometryErrorKind::InvalidArgument, path);
     ASSERT_FALSE(read.has_value());
-    EXPECT_NE(read.error().message.find("refers to other files"), std::string::npos)
-        << read.error().message;
+    EXPECT_NE(read.error().message.text().find("refers to other files"), std::string::npos)
+        << read.error().message.text();
 }
 
 TEST_F(Interchange, StepImportSkipsAByteOrderMark) {
@@ -312,7 +313,7 @@ TEST_F(Interchange, StepImportSkipsAByteOrderMark) {
     const auto marked = file("marked.step");
     write_text(marked, "\xEF\xBB\xBF" + std::string(bytes.begin(), bytes.end()));
     const auto read = import_step(marked);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->size(), 1U);
     EXPECT_EQ(read->front().name, "Shank");
 }
@@ -328,7 +329,7 @@ TEST_F(Interchange, StepImportCleansTheNamesItReads) {
                                                            .shape = cube()}};
     ASSERT_TRUE(export_step(path, written).has_value());
     const auto read = import_step(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->size(), 1U);
     EXPECT_EQ(read->front().name, "Shankgpj.exe");
     EXPECT_EQ(read->front().layer, "Metal");
@@ -345,7 +346,8 @@ TEST_F(Interchange, StepImportOverTheCapIsRefusedUnread) {
     std::filesystem::resize_file(over, kStepFileCap + 1);
     const auto read = import_step(over);
     expect_refused(read, GeometryErrorKind::InvalidArgument, over);
-    EXPECT_NE(read.error().message.find("256 MiB"), std::string::npos) << read.error().message;
+    EXPECT_NE(read.error().message.text().find("256 MiB"), std::string::npos)
+        << read.error().message.text();
 }
 
 TEST(ColourChannel, RoundsAndClampsAChannel) {
@@ -375,7 +377,7 @@ TEST_F(Interchange, BinaryStlOfABoxHoldsItsTwelveTriangles) {
     const auto path = file("box.stl");
     const std::array shapes{cube()};
     const auto exported = export_stl(path, shapes, kDeflection, true);
-    ASSERT_TRUE(exported.has_value()) << exported.error().message;
+    ASSERT_TRUE(exported.has_value()) << exported.error().message.text();
 
     const std::vector<char> bytes = bytes_of(path);
     ASSERT_EQ(bytes.size(), kHeaderBytes + kCountBytes + (kTriangleBytes * 12));
@@ -386,7 +388,7 @@ TEST_F(Interchange, AsciiStlStartsWithSolid) {
     const auto path = file("box.stl");
     const std::array shapes{cube()};
     const auto exported = export_stl(path, shapes, kDeflection, false);
-    ASSERT_TRUE(exported.has_value()) << exported.error().message;
+    ASSERT_TRUE(exported.has_value()) << exported.error().message.text();
 
     const std::vector<char> bytes = bytes_of(path);
     EXPECT_EQ(std::string(bytes.begin(), bytes.end()).substr(0, 5), "solid");
@@ -423,7 +425,7 @@ TEST_F(Interchange, StlImportOfABoxIsAClosedSolid) {
         ASSERT_TRUE(export_stl(path, shapes, kDeflection, binary).has_value());
 
         const auto read = import_stl(path);
-        ASSERT_TRUE(read.has_value()) << read.error().message;
+        ASSERT_TRUE(read.has_value()) << read.error().message.text();
         EXPECT_TRUE(is_solids(*read));
         expect_volume(*read, 1000.0);
     }
@@ -435,7 +437,7 @@ TEST_F(Interchange, StlImportReportsHowItBuiltTheShape) {
     const std::array shapes{cube()};
     ASSERT_TRUE(export_stl(path, shapes, kDeflection, true).has_value());
     const auto read = import_stl(path, Interrupt::never());
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.triangles, 12U);
     EXPECT_EQ(read->report.shells, 1U);
     EXPECT_EQ(read->report.boundary_edges, 0U);
@@ -452,7 +454,7 @@ TEST_F(Interchange, StlImportOfOneTriangleIsAnOpenFace) {
                "VERTEX 0 0 0\nVERTEX +1.0e+00 0 0\nVertex 0 1 0\n"
                "ENDLOOP\nENDFACET\nENDSOLID one\n");
     const auto read = import_stl(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_FALSE(is_solids(*read));
 }
 
@@ -472,7 +474,7 @@ TEST_F(Interchange, StlImportDropsATriangleItHasMet) {
     const auto path = file("same.stl");
     write_text(path, text);
     const auto read = import_stl(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     int faces = 0;
     for (TopExp_Explorer face{detail::ShapeAccess::occt(*read), TopAbs_FACE}; face.More();
          face.Next()) {
@@ -497,8 +499,8 @@ TEST_F(Interchange, StlImportRefusesAnEdgeOfThreeTriangles) {
     const auto read = import_stl(path);
     expect_refused(read, GeometryErrorKind::InvalidArgument, path);
     ASSERT_FALSE(read.has_value());
-    EXPECT_NE(read.error().message.find("more than two triangles"), std::string::npos)
-        << read.error().message;
+    EXPECT_NE(read.error().message.text().find("more than two triangles"), std::string::npos)
+        << read.error().message.text();
 }
 
 // A triangle with two corners in one cell of the grid, apart by more than
@@ -514,7 +516,7 @@ TEST_F(Interchange, StlImportCountsAnEdgeOnceWhenTwoCornersShareACell) {
                "vertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\n"
                "endsolid cell\n");
     const auto read = import_stl(path);
-    EXPECT_TRUE(read.has_value()) << read.error().message;
+    EXPECT_TRUE(read.has_value()) << read.error().message.text();
 }
 
 TEST_F(Interchange, StlImportSewsOverASliverItLeavesOut) {
@@ -546,7 +548,7 @@ TEST_F(Interchange, StlImportSewsOverASliverItLeavesOut) {
     const auto path = file("sliver.stl");
     write_text(path, text);
     const auto read = import_stl(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_TRUE(is_solids(*read));
     const auto enclosed = volume(*read);
     ASSERT_TRUE(enclosed.has_value());
@@ -573,8 +575,8 @@ TEST_F(Interchange, StlImportOverTheCapIsRefusedUnread) {
         binary, kHeaderBytes + kCountBytes + (kTriangleBytes * (kStlTriangleCap + 1)));
     const auto read = import_stl(binary);
     expect_refused(read, GeometryErrorKind::InvalidArgument, binary);
-    EXPECT_NE(read.error().message.find(std::to_string(kStlTriangleCap)), std::string::npos)
-        << read.error().message;
+    EXPECT_NE(read.error().message.text().find(std::to_string(kStlTriangleCap)), std::string::npos)
+        << read.error().message.text();
 
     // An ASCII file too large to be under the cap.
     const auto ascii = file("ascii.stl");

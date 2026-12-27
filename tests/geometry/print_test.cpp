@@ -68,7 +68,7 @@ constexpr std::size_t kTriangleBytes = 50;
 constexpr std::size_t kFloatBytes = 4;
 
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(detail::ShapeAccess::wrap(BRepPrimAPI_MakeBox{1.0, 1.0, 1.0}.Shape()));
 }
 
@@ -156,8 +156,9 @@ private:
 void expect_refused(const std::expected<PrintReport, GeometryError>& report, GeometryErrorKind kind,
                     std::string_view words, const std::filesystem::path& path) {
     ASSERT_FALSE(report.has_value());
-    EXPECT_EQ(report.error().kind, kind) << report.error().message;
-    EXPECT_NE(report.error().message.find(words), std::string::npos) << report.error().message;
+    EXPECT_EQ(report.error().kind, kind) << report.error().message.text();
+    EXPECT_NE(report.error().message.text().find(words), std::string::npos)
+        << report.error().message.text();
     EXPECT_FALSE(std::filesystem::exists(path));
     std::filesystem::path beside = path;
     beside += ".tmp";
@@ -178,7 +179,7 @@ TEST_F(Print, ShankExportsClosed) {
     const std::array shapes{made(make_shank(size, flat, flat))};
     const auto path = file("shank.stl");
     const auto report = export_print_stl(path, shapes, PrintOptions{});
-    ASSERT_TRUE(report.has_value()) << report.error().message;
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
     EXPECT_EQ(report->solids, 1U);
     EXPECT_DOUBLE_EQ(report->scale, 1.0);
     const double radius = size.diameter().value() / 2.0;
@@ -228,7 +229,7 @@ TEST_F(Print, EverySolidKindMeshesClosed) {
     for (std::size_t index = 0; index < shapes.size(); ++index) {
         const auto report = export_print_stl(file(std::format("{}.stl", index)),
                                              std::span{&shapes[index], 1}, PrintOptions{});
-        EXPECT_TRUE(report.has_value()) << index << ": " << report.error().message;
+        EXPECT_TRUE(report.has_value()) << index << ": " << report.error().message.text();
     }
 }
 
@@ -241,7 +242,7 @@ TEST_F(Print, InsideOutSolidIsWrittenOutward) {
     const std::array shapes{reversed};
     const auto path = file("reversed.stl");
     const auto report = export_print_stl(path, shapes, PrintOptions{});
-    ASSERT_TRUE(report.has_value()) << report.error().message;
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
     EXPECT_NEAR(report->volume, 1000.0, 1e-9);
 
     const std::vector<char> bytes = bytes_of(path);
@@ -268,7 +269,7 @@ TEST_F(Print, InsideOutSolidIsCheckedForOverlapAsThePart) {
     const auto path = file("reversed.stl");
     const std::array touching{reversed, cube(10.0, 10.0)};
     const auto report = export_print_stl(path, touching, PrintOptions{});
-    ASSERT_TRUE(report.has_value()) << report.error().message;
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
     EXPECT_NEAR(report->volume, 2000.0, 1e-9);
 
     std::filesystem::remove(path);
@@ -309,7 +310,7 @@ TEST_F(Print, OverlappingSolidsAreRefused) {
     for (const double x : {20.0, 10.0}) {
         const std::array apart{cube(10.0), cube(10.0, x)};
         const auto report = export_print_stl(path, apart, PrintOptions{});
-        ASSERT_TRUE(report.has_value()) << x << ": " << report.error().message;
+        ASSERT_TRUE(report.has_value()) << x << ": " << report.error().message.text();
         EXPECT_EQ(report->solids, 2U);
         EXPECT_EQ(report->triangles, 24U);
         EXPECT_NEAR(report->volume, 2000.0, 1e-9);
@@ -337,7 +338,7 @@ TEST_F(Print, OverlappingSolidsAreUnitedWhenAsked) {
     const std::stop_source source;
     const Interrupt interrupt{source.get_token()};
     const auto united = export_print_stl(path, overlapping, uniting(), interrupt);
-    ASSERT_TRUE(united.has_value()) << united.error().message;
+    ASSERT_TRUE(united.has_value()) << united.error().message.text();
     EXPECT_EQ(united->solids, 1U);
     EXPECT_EQ(united->united, 2U);
     EXPECT_NEAR(united->volume, 1500.0, 1e-9);
@@ -347,7 +348,7 @@ TEST_F(Print, OverlappingSolidsAreUnitedWhenAsked) {
 
     const std::array four{cube(10.0), cube(10.0, 5.0), cube(10.0, 15.0), cube(10.0, 40.0)};
     const auto beside = export_print_stl(path, four, uniting());
-    ASSERT_TRUE(beside.has_value()) << beside.error().message;
+    ASSERT_TRUE(beside.has_value()) << beside.error().message.text();
     EXPECT_EQ(beside->solids, 3U);
     EXPECT_EQ(beside->united, 2U);
     EXPECT_NEAR(beside->volume, 3500.0, 1e-9);
@@ -355,7 +356,7 @@ TEST_F(Print, OverlappingSolidsAreUnitedWhenAsked) {
     // The first two stand apart, and the third overlaps both: one chain.
     const std::array chain{cube(10.0), cube(10.0, 14.0), cube(10.0, 8.0)};
     const auto chained = export_print_stl(path, chain, uniting());
-    ASSERT_TRUE(chained.has_value()) << chained.error().message;
+    ASSERT_TRUE(chained.has_value()) << chained.error().message.text();
     EXPECT_EQ(chained->solids, 1U);
     EXPECT_EQ(chained->united, 3U);
     EXPECT_NEAR(chained->volume, 2400.0, 1e-9);
@@ -368,14 +369,14 @@ TEST_F(Print, OverlappingSolidsAreUnitedWhenAsked) {
     builder.Add(both, detail::ShapeAccess::occt(overlapping[1]));
     const std::array one{detail::ShapeAccess::wrap(both)};
     const auto inside = export_print_stl(path, one, uniting());
-    ASSERT_TRUE(inside.has_value()) << inside.error().message;
+    ASSERT_TRUE(inside.has_value()) << inside.error().message.text();
     EXPECT_EQ(inside->solids, 1U);
     EXPECT_EQ(inside->united, 2U);
     EXPECT_NEAR(inside->volume, 1500.0, 1e-9);
 
     const std::array apart{cube(10.0), cube(10.0, 10.0)};
     const auto none = export_print_stl(path, apart, uniting());
-    ASSERT_TRUE(none.has_value()) << none.error().message;
+    ASSERT_TRUE(none.has_value()) << none.error().message.text();
     EXPECT_EQ(none->solids, 2U);
     EXPECT_EQ(none->united, 0U);
 }
@@ -389,7 +390,7 @@ TEST_F(Print, AUnionCountsTheSolidsItHolds) {
     const std::array balls{made(make_sphere({.x = 0, .y = 0, .z = 0}, Millimetres{1.0})),
                            made(make_sphere({.x = 1.998, .y = 0, .z = 0}, Millimetres{1.0}))};
     const auto apart = export_print_stl(path, balls, uniting());
-    ASSERT_TRUE(apart.has_value()) << apart.error().message;
+    ASSERT_TRUE(apart.has_value()) << apart.error().message.text();
     EXPECT_EQ(apart->united, 2U);
     EXPECT_EQ(apart->solids, 2U);
 
@@ -399,7 +400,7 @@ TEST_F(Print, AUnionCountsTheSolidsItHolds) {
                                 std::span{&inner, 1})),
         cube(4.0, 4.0)};
     const auto one = export_print_stl(path, hollow, uniting());
-    ASSERT_TRUE(one.has_value()) << one.error().message;
+    ASSERT_TRUE(one.has_value()) << one.error().message.text();
     EXPECT_EQ(one->united, 2U);
     EXPECT_EQ(one->solids, 1U);
     expect_closed(path);
@@ -416,7 +417,7 @@ TEST_F(Print, CylinderThroughATorusUnitesClosed) {
                                               Millimetres{0.8}, Millimetres{6.0}))};
     const auto path = file("torus.stl");
     const auto united = export_print_stl(path, parts, uniting());
-    ASSERT_TRUE(united.has_value()) << united.error().message;
+    ASSERT_TRUE(united.has_value()) << united.error().message.text();
     EXPECT_EQ(united->solids, 1U);
     EXPECT_EQ(united->united, 2U);
     expect_closed(path);
@@ -434,13 +435,13 @@ TEST_F(Print, SolidsApartNeedNoBoolean) {
     const std::array balls{made(make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{5.0})),
                            made(make_sphere({.x = 8.0, .y = 8.0, .z = 0.0}, Millimetres{5.0}))};
     const auto apart = export_print_stl(path, balls, PrintOptions{});
-    ASSERT_TRUE(apart.has_value()) << apart.error().message;
+    ASSERT_TRUE(apart.has_value()) << apart.error().message.text();
     EXPECT_EQ(apart->solids, 2U);
     EXPECT_EQ(apart->overlap_booleans, 0U);
 
     const std::array touching{cube(10.0), cube(10.0, 10.0)};
     const auto faces = export_print_stl(path, touching, PrintOptions{});
-    ASSERT_TRUE(faces.has_value()) << faces.error().message;
+    ASSERT_TRUE(faces.has_value()) << faces.error().message.text();
     EXPECT_EQ(faces->overlap_booleans, 1U);
 }
 
@@ -463,7 +464,7 @@ TEST_F(Print, ShrinkageScalesAboutTheCentre) {
     PrintOptions options;
     options.shrinkage = 0.02;
     const auto report = export_print_stl(path, shapes, options);
-    ASSERT_TRUE(report.has_value()) << report.error().message;
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
     constexpr double kScale = 1.0 / 0.98;
     EXPECT_DOUBLE_EQ(report->scale, kScale);
     EXPECT_NEAR(report->volume, 1000.0 * kScale * kScale * kScale, 1e-9);
@@ -490,12 +491,12 @@ TEST_F(Print, AsciiReadsBackAsTheSolid) {
     PrintOptions options;
     options.binary = false;
     const auto report = export_print_stl(path, shapes, options);
-    ASSERT_TRUE(report.has_value()) << report.error().message;
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
     const std::vector<char> bytes = bytes_of(path);
     const std::string text{bytes.begin(), bytes.end()};
     EXPECT_TRUE(text.starts_with("solid Lilivy print STL units=mm scale=1.000000\n")) << text;
     const auto read = import_stl(path);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_TRUE(is_solids(*read));
     EXPECT_NEAR(volume(*read).value_or(0.0), 1000.0, 1e-3);
 }
@@ -575,7 +576,7 @@ std::vector<PrintCheck> checks_of(const std::filesystem::path& path, std::span<c
     const auto report =
         detail::export_print_stl(path, shapes, options, Interrupt::never(),
                                  [&checks](PrintCheck check) { checks.push_back(check); });
-    EXPECT_TRUE(report.has_value()) << report.error().message;
+    EXPECT_TRUE(report.has_value()) << report.error().message.text();
     return report ? checks : std::vector<PrintCheck>{};
 }
 
@@ -637,7 +638,7 @@ TEST_F(Print, ExportReportsProgressToTheWhole) {
     const Interrupt interrupt{source.get_token()};
     const std::array touching{cube(10.0), cube(10.0, 10.0)};
     const auto report = export_print_stl(file("touching.stl"), touching, PrintOptions{}, interrupt);
-    ASSERT_TRUE(report.has_value()) << report.error().message;
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
     EXPECT_DOUBLE_EQ(interrupt.fraction(), 1.0);
 }
 

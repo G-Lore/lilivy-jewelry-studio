@@ -31,6 +31,7 @@
 #include "import_check.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -74,13 +75,28 @@ constexpr std::size_t kQuotedLeftOut = 3;
 using detail::clean_name;
 
 std::unexpected<GeometryError> model_error(std::string_view source, GeometryErrorKind kind,
-                                           std::string_view what) {
-    return detail::fail(kind, std::format("{}: {}", source, what));
+                                           const core::Message& what) {
+    return detail::fail(kind, core::marked("Message", "%1: %2"), source, what);
+}
+
+/// As above, `what` being `text` with `values` in its places.
+template <typename... Values>
+std::unexpected<GeometryError> model_error(std::string_view source, GeometryErrorKind kind,
+                                           core::TextFor<sizeof...(Values)> text,
+                                           const Values&... values) {
+    return model_error(source, kind, core::Message{text, values...});
+}
+
+/// Why a file whose blocks nest deeper than `kRhinoNestingCap` is refused.
+core::Message nested_too_deep() {
+    return core::Message{
+        core::marked("Message", "its blocks nest deeper than %1, the most a Rhino import takes"),
+        kRhinoNestingCap};
 }
 
 std::unexpected<GeometryError> cancelled(std::string_view source) {
     return detail::fail(GeometryErrorKind::Cancelled,
-                        std::format("the import of {} was cancelled", source));
+                        core::marked("Message", "the import of %1 was cancelled"), source);
 }
 
 std::string utf8_of(const ON_wString& text) {
@@ -233,7 +249,7 @@ const Block* placed_block(const Blocks& blocks, const ON_InstanceRef& instance) 
 }
 
 /// Sets `block`'s count and depth from its members', every one counted.
-std::expected<void, std::string> finish_count(Block& block, const Blocks& blocks) {
+std::expected<void, core::Message> finish_count(Block& block, const Blocks& blocks) {
     block.placed = 0;
     block.depth = 1;
     for (const ON_ModelGeometryComponent* member : block.members) {
@@ -246,10 +262,7 @@ std::expected<void, std::string> finish_count(Block& block, const Blocks& blocks
         }
     }
     if (block.depth > kRhinoNestingCap) {
-        return std::unexpected{
-            std::format("its blocks nest deeper than {}, the most a Rhino "
-                        "import takes",
-                        kRhinoNestingCap)};
+        return std::unexpected{nested_too_deep()};
     }
     block.state = Block::State::Counted;
     return {};
@@ -261,7 +274,7 @@ std::expected<void, std::string> finish_count(Block& block, const Blocks& blocks
 /// nest. Refuses a block that holds an instance of itself at any depth,
 /// and nesting deeper than `kRhinoNestingCap`; a count past
 /// `kRhinoInstanceCap` stays one past it.
-std::expected<void, std::string> count_blocks(Blocks& blocks) {
+std::expected<void, core::Message> count_blocks(Blocks& blocks) {
     struct Frame {
         Block* block;
         std::size_t next;
@@ -293,14 +306,12 @@ std::expected<void, std::string> count_blocks(Blocks& blocks) {
                 continue;
             }
             if (inner->second.state == Block::State::Visiting) {
-                return std::unexpected{std::format("block \"{}\" holds an instance of itself",
-                                                   block_name(inner->second))};
+                return std::unexpected{core::Message{
+                    core::marked("Message", "block \"%1\" holds an instance of itself"),
+                    block_name(inner->second)}};
             }
             if (stack.size() >= kRhinoNestingCap) {
-                return std::unexpected{
-                    std::format("its blocks nest deeper than {}, the most a "
-                                "Rhino import takes",
-                                kRhinoNestingCap)};
+                return std::unexpected{nested_too_deep()};
             }
             inner->second.state = Block::State::Visiting;
             stack.push_back(Frame{.block = &inner->second, .next = 0});
@@ -473,48 +484,61 @@ Kind kind_of(const ON_Geometry* geometry) {
     return Kind::Other;
 }
 
-std::string_view kind_name(Kind kind) {
+core::TextFor<0> kind_name(Kind kind) {
     switch (kind) {
         case Kind::Brep:
-            return "B-rep";
+            return core::phrase("Message", "B-rep");
         case Kind::Extrusion:
-            return "extrusion";
+            return core::phrase("Message", "extrusion");
         case Kind::Surface:
-            return "surface";
+            return core::phrase("Message", "surface");
         case Kind::SubD:
-            return "SubD";
+            return core::phrase("Message", "SubD");
         case Kind::Mesh:
-            return "mesh";
+            return core::phrase("Message", "mesh");
         case Kind::Curve:
-            return "curve";
+            return core::phrase("Message", "curve");
         case Kind::Other:
             break;
     }
-    return "object";
+    return core::phrase("Message", "object");
 }
 
 /// What a kind of object that is never imported is called, one and many.
-std::pair<std::string_view, std::string_view> other_names(const ON_Geometry& geometry) {
+struct OtherNames {
+    core::TextFor<0> one;
+    core::TextFor<0> many;
+};
+
+OtherNames other_names(const ON_Geometry& geometry) {
     if (ON_ClippingPlaneSurface::Cast(&geometry) != nullptr) {
-        return {"clipping plane", "clipping planes"};
+        return {.one = core::phrase("Message", "clipping plane"),
+                .many = core::phrase("Message", "clipping planes")};
     }
     switch (geometry.ObjectType()) {
         case ON::point_object:
-            return {"point", "points"};
+            return {.one = core::phrase("Message", "point"),
+                    .many = core::phrase("Message", "points")};
         case ON::pointset_object:
-            return {"point cloud", "point clouds"};
+            return {.one = core::phrase("Message", "point cloud"),
+                    .many = core::phrase("Message", "point clouds")};
         case ON::annotation_object:
-            return {"annotation", "annotations"};
+            return {.one = core::phrase("Message", "annotation"),
+                    .many = core::phrase("Message", "annotations")};
         case ON::text_dot:
-            return {"text dot", "text dots"};
+            return {.one = core::phrase("Message", "text dot"),
+                    .many = core::phrase("Message", "text dots")};
         case ON::hatch_object:
-            return {"hatch", "hatches"};
+            return {.one = core::phrase("Message", "hatch"),
+                    .many = core::phrase("Message", "hatches")};
         case ON::light_object:
-            return {"light", "lights"};
+            return {.one = core::phrase("Message", "light"),
+                    .many = core::phrase("Message", "lights")};
         default:
             break;
     }
-    return {"other object", "other objects"};
+    return {.one = core::phrase("Message", "other object"),
+            .many = core::phrase("Message", "other objects")};
 }
 
 std::size_t& count_of(RhinoImportReport& report, Kind kind) {
@@ -579,7 +603,7 @@ std::expected<Shape, std::string> shape_of_curve(const ON_Curve& curve, const ON
 /// `mesh`, placed, as a `core::Mesh` (its quads split in two) made a shape
 /// by `shape_from_mesh`, named `source`.
 std::expected<Shape, GeometryError> shape_of_mesh(const ON_Mesh& mesh, const ON_Xform& placement,
-                                                  const std::string& source,
+                                                  const core::Message& source,
                                                   const Interrupt& interrupt) {
     const int vertices = mesh.VertexCount();
     const int faces = mesh.FaceCount();
@@ -589,9 +613,10 @@ std::expected<Shape, GeometryError> shape_of_mesh(const ON_Mesh& mesh, const ON_
     }
     if (triangles > kStlTriangleCap) {
         return detail::fail(GeometryErrorKind::InvalidArgument,
-                            std::format("{}: the mesh has more than {} triangles, the most a mesh "
-                                        "import takes",
-                                        source, kStlTriangleCap));
+                            core::marked("Message",
+                                         "%1: the mesh has more than %2 triangles, the most a mesh "
+                                         "import takes"),
+                            source, kStlTriangleCap);
     }
     core::Mesh made;
     made.positions.reserve(static_cast<std::size_t>(std::max(vertices, 0)));
@@ -615,7 +640,8 @@ std::expected<Shape, GeometryError> shape_of_mesh(const ON_Mesh& mesh, const ON_
         const auto d = corner(face.vi[3]);
         if (!a || !b || !c || !d) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("{}: a face of the mesh names no vertex", source));
+                                core::marked("Message", "%1: a face of the mesh names no vertex"),
+                                source);
         }
         const auto add = [&made, mirrored](std::uint32_t first, std::uint32_t second,
                                            std::uint32_t third) {
@@ -638,10 +664,15 @@ std::expected<Shape, GeometryError> shape_of_mesh(const ON_Mesh& mesh, const ON_
 /// as every shape read from a file is (`import_refusal`). An error's message
 /// is the line the report gives it.
 std::expected<Shape, GeometryError> convert_one(const Placement& placed, Kind kind,
-                                                const std::string& label, double tolerance,
+                                                const core::Message& label, double tolerance,
                                                 const Interrupt& interrupt) {
     const ON_Geometry& geometry = *placed.component->Geometry(nullptr);
-    const std::string described = std::format("{} ({})", label, kind_name(kind));
+    const core::Message described{core::marked("Message", "%1 (%2)"), label, kind_name(kind)};
+    const auto refuse = [&described](const core::Message& why) {
+        //: %1 is an object of a file, %2 what is wrong with it ("has no face").
+        return detail::fail(GeometryErrorKind::InvalidArgument, core::marked("Message", "%1 %2"),
+                            described, why);
+    };
     if (kind == Kind::Mesh) {
         auto meshed =
             shape_of_mesh(*ON_Mesh::Cast(&geometry), placed.placement, described, interrupt);
@@ -649,8 +680,7 @@ std::expected<Shape, GeometryError> convert_one(const Placement& placed, Kind ki
             return meshed;
         }
         if (auto why = detail::import_refusal(detail::ShapeAccess::occt(*meshed))) {
-            return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("{} {}", described, *why));
+            return refuse(*why);
         }
         return meshed;
     }
@@ -670,14 +700,13 @@ std::expected<Shape, GeometryError> convert_one(const Placement& placed, Kind ki
         }
         return std::unexpected{std::string{"is not imported"}};
     }();
-    if (shape) {
-        if (auto why = detail::import_refusal(detail::ShapeAccess::occt(*shape))) {
-            shape = std::unexpected{std::move(*why)};
-        }
-    }
     if (!shape) {
-        return detail::fail(GeometryErrorKind::InvalidArgument,
-                            std::format("{} {}", described, shape.error()));
+        // What is wrong with an object of a file that is read stays in
+        // English, as in a document (`damaged`, native.cpp).
+        return refuse(core::Message::verbatim(shape.error()));
+    }
+    if (auto why = detail::import_refusal(detail::ShapeAccess::occt(*shape))) {
+        return refuse(*why);
     }
     return std::move(shape).value();
 }
@@ -726,35 +755,48 @@ struct Found {
     Shape shape;
 };
 
-/// The kinds never imported, counted by their names.
-using Others = std::map<std::pair<std::string_view, std::string_view>, std::size_t>;
+/// A kind never imported, and how many of it there are.
+struct OtherKind {
+    OtherNames names;
+    std::size_t count = 0;
+};
+
+/// The kinds never imported, by the English name of one.
+using Others = std::map<std::string_view, OtherKind>;
 
 /// The lines of the report for the objects never imported and the instances
 /// that placed nothing.
 void report_unplaced(const Others& others, const Unplaced& unplaced, RhinoImportReport& report) {
-    for (const auto& [names, count] : others) {
-        report.left_out.push_back(std::format("{} {}, which are never imported", count,
-                                              count == 1 ? names.first : names.second));
+    const auto leave_out = [&report]<typename... Values>(core::TextFor<sizeof...(Values)> text,
+                                                         const Values&... values) {
+        report.left_out.emplace_back(text, values...);
+    };
+    for (const auto& [name, kind] : others) {
+        leave_out(core::marked("Message", "%1 %2, which are never imported"), kind.count,
+                  kind.count == 1 ? kind.names.one : kind.names.many);
     }
     for (const auto& [name, count] : unplaced.linked) {
-        report.left_out.push_back(std::format(
-            "block \"{}\" ({} instances), which is linked to another file, which is not read", name,
-            count));
+        leave_out(
+            core::marked("Message",
+                         "block \"%1\" (%2 instances), which is linked to another file, which is "
+                         "not read"),
+            name, count);
     }
     if (unplaced.missing > 0) {
-        report.left_out.push_back(
-            std::format("{} instances of a block the file does not hold", unplaced.missing));
+        leave_out(core::marked("Message", "%1 instances of a block the file does not hold"),
+                  unplaced.missing);
     }
     if (unplaced.odd > 0) {
-        report.left_out.push_back(std::format(
-            "{} instances placed by a map that is not an invertible affine one", unplaced.odd));
+        leave_out(core::marked("Message",
+                               "%1 instances placed by a map that is not an invertible affine one"),
+                  unplaced.odd);
     }
 }
 
 /// Why the objects block instances place in `placements` would take too
 /// much to convert, if they would: their bytes, as openNURBS holds them,
 /// each counted once for every placement, past `kRhinoPlacedCap`.
-std::optional<std::string> over_placed_size(const std::vector<Placement>& placements) {
+std::optional<core::Message> over_placed_size(const std::vector<Placement>& placements) {
     std::map<const ON_ModelGeometryComponent*, std::uintmax_t> sizes;
     std::uintmax_t total = 0;
     for (const Placement& placed : placements) {
@@ -767,10 +809,11 @@ std::optional<std::string> over_placed_size(const std::vector<Placement>& placem
         }
         total += at->second;
         if (total > kRhinoPlacedCap) {
-            return std::format(
-                "its block instances place more than {} MiB of geometry, the most a Rhino "
-                "import takes",
-                kRhinoPlacedCap / kMebibyte);
+            return core::Message{
+                core::marked("Message",
+                             "its block instances place more than %1 MiB of geometry, the most a "
+                             "Rhino import takes"),
+                kRhinoPlacedCap / kMebibyte};
         }
     }
     return std::nullopt;
@@ -778,7 +821,7 @@ std::optional<std::string> over_placed_size(const std::vector<Placement>& placem
 
 /// Why a model whose blocks are `blocks`, counted, would place too many
 /// objects, if it would.
-std::optional<std::string> over_count(const ONX_Model& model, const Blocks& blocks) {
+std::optional<core::Message> over_count(const ONX_Model& model, const Blocks& blocks) {
     // How many objects the instances at the top place, counted before any
     // is placed.
     std::size_t by_instance = 0;
@@ -793,14 +836,16 @@ std::optional<std::string> over_count(const ONX_Model& model, const Blocks& bloc
         }
     }
     if (by_instance > kRhinoInstanceCap) {
-        return std::format(
-            "its block instances place more than {} objects, the most a Rhino "
-            "import takes",
-            kRhinoInstanceCap);
+        return core::Message{
+            core::marked("Message",
+                         "its block instances place more than %1 objects, the most a Rhino import "
+                         "takes"),
+            kRhinoInstanceCap};
     }
     if (at_top + by_instance > kNativeObjectCap) {
-        return std::format("it holds more than {} objects, the most a document holds",
-                           kNativeObjectCap);
+        return core::Message{
+            core::marked("Message", "it holds more than %1 objects, the most a document holds"),
+            kNativeObjectCap};
     }
     return std::nullopt;
 }
@@ -824,11 +869,14 @@ std::expected<std::vector<Found>, GeometryError> found_in(const std::vector<Plac
         const ON_Geometry& geometry = *placed.component->Geometry(nullptr);
         const Kind kind = kind_of(&geometry);
         if (kind == Kind::Other) {
-            ++others[other_names(geometry)];
+            const OtherNames names = other_names(geometry);
+            ++others.try_emplace(names.one.english(), names).first->second.count;
             continue;
         }
         std::optional<std::string> name = name_in_file(placed);
-        const std::string label = name.value_or(std::format("object {}", index + 1));
+        const core::Message label =
+            name ? core::Message::verbatim(*name)
+                 : core::Message{core::marked("Message", "object %1"), index + 1};
         auto shape = detail::guarded([&]() -> std::expected<Shape, GeometryError> {
             return convert_one(placed, kind, label, tolerance, interrupt);
         });
@@ -855,13 +903,17 @@ std::expected<std::vector<Found>, GeometryError> found_in(const std::vector<Plac
 
 /// Why a file from which nothing imports is refused, quoting the first of
 /// what was left out.
-std::string nothing_imported(const std::vector<std::string>& left_out) {
-    std::string why = "the file holds no object that can be imported";
-    for (std::size_t index = 0; index < std::min(left_out.size(), kQuotedLeftOut); ++index) {
-        why += index == 0 ? "; left out: " : "; ";
-        why += left_out[index];
+core::Message nothing_imported(const std::vector<core::Message>& left_out) {
+    if (left_out.empty()) {
+        return core::phrase("Message", "the file holds no object that can be imported");
     }
-    return why;
+    core::Message quoted = left_out.front();
+    for (std::size_t index = 1; index < std::min(left_out.size(), kQuotedLeftOut); ++index) {
+        quoted = core::Message{core::marked("Message", "%1; %2"), quoted, left_out[index]};
+    }
+    return core::Message{
+        core::marked("Message", "the file holds no object that can be imported; left out: %1"),
+        quoted};
 }
 
 /// Whether `found` are on more layers than a document holds.
@@ -898,7 +950,7 @@ std::expected<RhinoImport, GeometryError> convert(const ONX_Model& model, std::s
     const auto unit_scale = unit_scale_of(model);
     if (!unit_scale) {
         return model_error(source, GeometryErrorKind::InvalidArgument,
-                           "the file's unit cannot be read");
+                           core::marked("Message", "the file's unit cannot be read"));
     }
     Blocks blocks = blocks_of(model);
     if (auto counted = count_blocks(blocks); !counted) {
@@ -930,9 +982,10 @@ std::expected<RhinoImport, GeometryError> convert(const ONX_Model& model, std::s
     }
     if (over_layer_cap(*found)) {
         return model_error(source, GeometryErrorKind::InvalidArgument,
-                           std::format("its objects are on more than {} layers, the most a "
-                                       "document holds",
-                                       kNativeLayerCap));
+                           core::marked("Message",
+                                        "its objects are on more than %1 layers, the most a "
+                                        "document holds"),
+                           kNativeLayerCap);
     }
     result.objects = named(std::move(found).value(), stem);
     interrupt.report(1.0);
@@ -951,7 +1004,7 @@ std::expected<RhinoImport, GeometryError> read_archive(ON_BinaryArchive& archive
     // object table only when its bit is *missing* from the filter.
     const auto damaged = [&] {
         return model_error(source, GeometryErrorKind::InvalidArgument,
-                           "the file is not a Rhino model, or is damaged");
+                           core::marked("Message", "the file is not a Rhino model, or is damaged"));
     };
     ONX_Model model;
     constexpr bool kManage = true;
@@ -980,9 +1033,10 @@ std::expected<RhinoImport, GeometryError> read_archive(ON_BinaryArchive& archive
 }
 
 std::unexpected<GeometryError> over_cap(std::string_view source) {
-    return model_error(source, GeometryErrorKind::InvalidArgument,
-                       std::format("the file is larger than {} MiB, the most a Rhino import reads",
-                                   kRhinoFileCap / kMebibyte));
+    return model_error(
+        source, GeometryErrorKind::InvalidArgument,
+        core::marked("Message", "the file is larger than %1 MiB, the most a Rhino import reads"),
+        kRhinoFileCap / kMebibyte);
 }
 
 /// A file name without its extension, as `std::filesystem::path::stem`
@@ -1017,7 +1071,8 @@ std::expected<RhinoImport, GeometryError> read_3dm(std::span<const std::byte> by
     return guarded([&]() -> std::expected<RhinoImport, GeometryError> {
         rhino_session();
         if (bytes.empty()) {
-            return model_error(name, GeometryErrorKind::InvalidArgument, "the file is empty");
+            return model_error(name, GeometryErrorKind::InvalidArgument,
+                               core::marked("Message", "the file is empty"));
         }
         if (bytes.size() > kRhinoFileCap) {
             return over_cap(name);
@@ -1044,7 +1099,7 @@ std::expected<RhinoImport, GeometryError> import_3dm(const std::filesystem::path
         const std::unique_ptr<FILE, FileCloser> file{open_to_read(path.c_str())};
         if (file == nullptr) {
             return model_error(source, GeometryErrorKind::InvalidArgument,
-                               "the file cannot be opened");
+                               core::marked("Message", "the file cannot be opened"));
         }
         ON_BinaryFile archive{ON::archive_mode::read3dm, file.get()};
         return read_archive(archive, source, clean_name(detail::utf8(path.stem())), interrupt);

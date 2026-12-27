@@ -9,17 +9,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <format>
 #include <limits>
 #include <optional>
 #include <span>
-#include <string>
 #include <utility>
 #include <vector>
 
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -31,21 +30,23 @@ namespace {
 using manifold::Manifold;
 
 /// Why Manifold refused a shell, completing a sentence whose subject is it.
-std::string refusal(Manifold::Error error) {
+core::Message refusal(Manifold::Error error) {
     if (error == Manifold::Error::NotManifold) {
-        return "is not closed, or does not wind one way";
+        return core::phrase("Message", "is not closed, or does not wind one way");
     }
     if (error == Manifold::Error::NonFiniteVertex) {
-        return "has a corner that is not finite";
+        return core::phrase("Message", "has a corner that is not finite");
     }
     if (error == Manifold::Error::VertexOutOfBounds) {
-        return "names a corner it does not have";
+        return core::phrase("Message", "names a corner it does not have");
     }
-    return std::format("could not be checked (Manifold error {})", std::to_underlying(error));
+    return core::Message{core::marked("Message", "could not be checked (Manifold error %1)"),
+                         std::to_underlying(error)};
 }
 
 std::unexpected<GeometryError> cancelled() {
-    return fail(GeometryErrorKind::Cancelled, "the union of the shells was cancelled");
+    return fail(GeometryErrorKind::Cancelled,
+                core::marked("Message", "the union of the shells was cancelled"));
 }
 
 /// The Manifolds of some bodies, each made the first time it is asked for.
@@ -86,7 +87,8 @@ std::expected<double, GeometryError> shared_volume(LazySolids& solids, std::size
     const Manifold shared = *first ^ *second;
     if (shared.Status() != Manifold::Error::NoError) {
         return fail(GeometryErrorKind::KernelFailure,
-                    std::format("the mesh library failed ({})", refusal(shared.Status())));
+                    core::marked("Message", "the mesh library failed (%1)"),
+                    refusal(shared.Status()));
     }
     return shared.Volume();
 }
@@ -118,14 +120,16 @@ std::expected<core::Mesh, GeometryError> from_manifold(const Manifold& solid) no
     return guarded([&]() -> std::expected<core::Mesh, GeometryError> {
         if (solid.Status() != Manifold::Error::NoError) {
             return fail(GeometryErrorKind::KernelFailure,
-                        std::format("the mesh library failed ({})", refusal(solid.Status())));
+                        core::marked("Message", "the mesh library failed (%1)"),
+                        refusal(solid.Status()));
         }
         const manifold::MeshGL64 mesh = solid.GetMeshGL64();
         const std::size_t stride = mesh.numProp;
         if (stride < 3 || mesh.vertProperties.size() % stride != 0 ||
             mesh.vertProperties.size() / stride > std::numeric_limits<std::uint32_t>::max()) {
-            return fail(GeometryErrorKind::KernelFailure,
-                        "the mesh library gave positions that cannot be read");
+            return fail(
+                GeometryErrorKind::KernelFailure,
+                core::marked("Message", "the mesh library gave positions that cannot be read"));
         }
         core::Mesh made;
         const std::span<const double> properties{mesh.vertProperties};
@@ -143,7 +147,8 @@ std::expected<core::Mesh, GeometryError> from_manifold(const Manifold& solid) no
             if (std::ranges::any_of(triangle,
                                     [count](std::uint64_t corner) { return corner >= count; })) {
                 return fail(GeometryErrorKind::KernelFailure,
-                            "the mesh library gave a triangle with no such corner");
+                            core::marked("Message",
+                                         "the mesh library gave a triangle with no such corner"));
             }
             made.triangles.push_back({static_cast<std::uint32_t>(triangle[0]),
                                       static_cast<std::uint32_t>(triangle[1]),
@@ -182,7 +187,7 @@ std::expected<std::vector<double>, GeometryError> shared_volumes(
         for (const auto& [one, other] : pairs) {
             if (one >= bodies.size() || other >= bodies.size()) {
                 return fail(GeometryErrorKind::InvalidArgument,
-                            "a pair names a body that is not there");
+                            core::marked("Message", "a pair names a body that is not there"));
             }
         }
         LazySolids solids{bodies};

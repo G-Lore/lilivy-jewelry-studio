@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "guarded.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -20,7 +21,9 @@ std::expected<Shape, GeometryError> make_box(core::Millimetres size_x, core::Mil
                                              core::Millimetres size_z) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         for (const core::Millimetres side : {size_x, size_y, size_z}) {
-            if (auto checked = detail::check_length("every side of a box", side); !checked) {
+            if (auto checked =
+                    detail::check_length(core::phrase("Message", "every side of a box"), side);
+                !checked) {
                 return std::unexpected{std::move(checked).error()};
             }
         }

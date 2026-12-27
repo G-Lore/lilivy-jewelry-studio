@@ -30,7 +30,6 @@
 #include <numeric>
 #include <span>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -39,6 +38,7 @@
 #include "file_errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -120,16 +120,18 @@ std::expected<void, GeometryError> check_options(const PrintOptions& options) {
     }
     if (!std::isfinite(options.shrinkage) || options.shrinkage < 0.0 ||
         options.shrinkage > kMaxShrinkage) {
-        return detail::fail(GeometryErrorKind::InvalidArgument,
-                            std::format("the shrinkage must be from 0 to {} %, not {} %",
-                                        kMaxShrinkage * 100.0, options.shrinkage * 100.0));
+        return detail::fail(
+            GeometryErrorKind::InvalidArgument,
+            core::marked("Message", "the shrinkage must be from 0 to %1 %, not %2 %"),
+            kMaxShrinkage * 100.0, options.shrinkage * 100.0);
     }
     return {};
 }
 
 /// The error of an export stopped through its `Interrupt`.
 std::unexpected<GeometryError> cancelled() {
-    return detail::fail(GeometryErrorKind::Cancelled, "the export was cancelled");
+    return detail::fail(GeometryErrorKind::Cancelled,
+                        core::marked("Message", "the export was cancelled"));
 }
 
 /// The solids of `shapes`, each a copy with no triangulation, so meshing it
@@ -142,9 +144,10 @@ std::expected<std::vector<Solid>, GeometryError> solids_of(std::span<const Shape
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(shapes[index]);
         if (!detail::is_solids(occt)) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("input {} is not a solid: only closed solids "
-                                            "can be printed",
-                                            index + 1));
+                                core::marked("Message",
+                                             "input %1 is not a solid: only closed solids "
+                                             "can be printed"),
+                                index + 1);
         }
         for (TopExp_Explorer found{occt, TopAbs_SOLID}; found.More(); found.Next()) {
             if (watch.stopped_at(PrintCheck::Copy)) {
@@ -189,13 +192,16 @@ std::expected<double, GeometryError> common_volume(const Solid& first, const Sol
         return cancelled();
     }
     if (maker.HasErrors()) {
+        if (first.input == second.input) {
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                core::marked("Message", "the solids of input %1 could not be checked for overlap"),
+                first.input);
+        }
         return detail::fail(
             GeometryErrorKind::KernelFailure,
-            first.input == second.input
-                ? std::format("the solids of input {} could not be checked for overlap",
-                              first.input)
-                : std::format("inputs {} and {} could not be checked for overlap", first.input,
-                              second.input));
+            core::marked("Message", "inputs %1 and %2 could not be checked for overlap"),
+            first.input, second.input);
     }
     GProp_GProps properties;
     BRepGProp::VolumeProperties(maker.Shape(), properties, kVolumePrecision);
@@ -285,13 +291,17 @@ std::expected<Overlaps, GeometryError> check_apart(const std::vector<Solid>& sol
             found.pairs.push_back(pairs.at(step));
             continue;
         }
+        if (a.input == b.input) {
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                core::marked("Message",
+                             "input %1 holds solids that overlap: union them, or leave one out"),
+                a.input);
+        }
         return detail::fail(
             GeometryErrorKind::InvalidArgument,
-            a.input == b.input
-                ? std::format("input {} holds solids that overlap: union them, or leave one out",
-                              a.input)
-                : std::format("inputs {} and {} overlap: union them, or leave one out", a.input,
-                              b.input));
+            core::marked("Message", "inputs %1 and %2 overlap: union them, or leave one out"),
+            a.input, b.input);
     }
     return found;
 }
@@ -300,8 +310,9 @@ std::expected<Overlaps, GeometryError> check_apart(const std::vector<Solid>& sol
 std::unexpected<GeometryError> too_many_triangles() {
     return detail::fail(
         GeometryErrorKind::InvalidArgument,
-        std::format("the file would hold more than {} triangles: print at a coarser deflection",
-                    kPrintTriangleCap));
+        core::marked("Message",
+                     "the file would hold more than %1 triangles: print at a coarser deflection"),
+        kPrintTriangleCap);
 }
 
 /// Whether a mesh's `closure` is that of a closed and manifold mesh.
@@ -333,15 +344,17 @@ std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Sol
         Shell shell = core::weld(*mesh, kModelingTolerance.value());
         if (shell.triangles.empty()) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                std::format("input {} meshes into no triangle", solid.input));
+                                core::marked("Message", "input %1 meshes into no triangle"),
+                                solid.input);
         }
         const core::MeshClosure closure = core::mesh_closure(shell);
         if (!closed(closure)) {
             return detail::fail(
                 GeometryErrorKind::KernelFailure,
-                std::format("input {} does not mesh closed: {} open edges and {} edges of more "
-                            "than two triangles",
-                            solid.input, closure.boundary_edges, closure.non_manifold_edges));
+                core::marked("Message",
+                             "input %1 does not mesh closed: %2 open edges and %3 edges of more "
+                             "than two triangles"),
+                solid.input, closure.boundary_edges, closure.non_manifold_edges);
         }
         triangles += shell.triangles.size();
         if (triangles > kPrintTriangleCap) {
@@ -384,7 +397,7 @@ std::vector<std::vector<std::size_t>> groups_of(std::size_t count,
 
 /// The inputs `members`' solids came from, in words: "input 2", "inputs 1
 /// and 2", "inputs 1, 2 and 4".
-std::string inputs_of(const std::vector<Solid>& solids, const std::vector<std::size_t>& members) {
+core::Message inputs_of(const std::vector<Solid>& solids, const std::vector<std::size_t>& members) {
     std::vector<std::size_t> inputs(members.size());
     std::ranges::transform(members, inputs.begin(),
                            [&solids](std::size_t member) { return solids.at(member).input; });
@@ -392,18 +405,13 @@ std::string inputs_of(const std::vector<Solid>& solids, const std::vector<std::s
     const auto [last, end] = std::ranges::unique(inputs);
     inputs.erase(last, end);
     if (inputs.size() == 1) {
-        return std::format("input {}", inputs.front());
+        return core::Message{core::marked("Message", "input %1"), inputs.front()};
     }
-    std::string named = "inputs ";
-    for (std::size_t index = 0; index < inputs.size(); ++index) {
-        if (index + 1 == inputs.size()) {
-            named += " and ";
-        } else if (index > 0) {
-            named += ", ";
-        }
-        named += std::format("{}", inputs.at(index));
+    std::string before = std::format("{}", inputs.front());
+    for (std::size_t index = 1; index + 1 < inputs.size(); ++index) {
+        before += std::format(", {}", inputs.at(index));
     }
-    return named;
+    return core::Message{core::marked("Message", "inputs %1 and %2"), before, inputs.back()};
 }
 
 /// What uniting the overlapping solids left: the shells for the file, in
@@ -472,25 +480,28 @@ std::expected<United, GeometryError> unite_overlapping(
         }
         auto mesh = detail::unite(bodies, watch.interrupt());
         if (!mesh) {
-            GeometryError error = std::move(mesh).error();
+            const GeometryError error = std::move(mesh).error();
             if (error.kind == GeometryErrorKind::Cancelled) {
                 return cancelled();
             }
+            if (error.kind == GeometryErrorKind::InvalidArgument) {
+                return detail::fail(
+                    GeometryErrorKind::KernelFailure,
+                    core::marked("Message", "%1 cannot be united: the mesh of one %2"),
+                    inputs_of(solids, members), error.message);
+            }
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                error.kind == GeometryErrorKind::InvalidArgument
-                                    ? std::format("{} cannot be united: the mesh of one {}",
-                                                  inputs_of(solids, members), error.message)
-                                    : std::format("{} cannot be united: {}",
-                                                  inputs_of(solids, members), error.message));
+                                core::marked("Message", "%1 cannot be united: %2"),
+                                inputs_of(solids, members), error.message);
         }
         const core::MeshClosure closure = core::mesh_closure(*mesh);
         if (mesh->triangles.empty() || !closed(closure)) {
             return detail::fail(
                 GeometryErrorKind::KernelFailure,
-                std::format("the union of {} is not closed: {} open edges and {} edges of more "
-                            "than two triangles",
-                            inputs_of(solids, members), closure.boundary_edges,
-                            closure.non_manifold_edges));
+                core::marked("Message",
+                             "the union of %1 is not closed: %2 open edges and %3 edges of more "
+                             "than two triangles"),
+                inputs_of(solids, members), closure.boundary_edges, closure.non_manifold_edges);
         }
         pieces += solids_in(*mesh);
         shells.at(members.front()) = *std::move(mesh);
@@ -635,7 +646,7 @@ std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
         std::ofstream out{written, std::ios::binary | std::ios::trunc};
         if (!out) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file cannot be written");
+                              core::marked("Message", "the file cannot be written"));
         }
         const bool written_out =
             binary ? write_binary(out, shells, triangles, scale) : write_ascii(out, shells, scale);
@@ -645,14 +656,15 @@ std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
         if (!written_out || !out) {
             std::filesystem::remove(written, ignored);
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file cannot be written");
+                              core::marked("Message", "the file cannot be written"));
         }
     }
     std::error_code error;
     std::filesystem::rename(written, path, error);
     if (error) {
         std::filesystem::remove(written, ignored);
-        return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be replaced");
+        return file_error(path, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "the file cannot be replaced"));
     }
     return {};
 }
@@ -685,7 +697,8 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
             return std::unexpected{std::move(checked).error()};
         }
         if (shapes.empty()) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "nothing to print");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "nothing to print"));
         }
         auto solids = solids_of(shapes, watch);
         if (!solids) {

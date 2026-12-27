@@ -52,7 +52,7 @@ constexpr double kRelative = 1e-6;
 
 /// `shape`, which the test expects to have been made.
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0}).value());
 }
 
@@ -67,7 +67,7 @@ Shape through_tool() {
 
 void expect_volume(const Shape& shape, double expected) {
     const auto enclosed = volume(shape);
-    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     EXPECT_NEAR(*enclosed, expected, expected * kRelative);
 }
 
@@ -169,20 +169,20 @@ TEST(Isolation, DifferenceOnAThreadBesideMeshing) {
         // kernel keeps a triangulation as fine as the one asked for.
         const Millimetres deflection{kCoarsest / static_cast<double>(round + 1)};
         const auto target_mesh = tessellate(target, deflection);
-        ASSERT_TRUE(target_mesh.has_value()) << target_mesh.error().message;
+        ASSERT_TRUE(target_mesh.has_value()) << target_mesh.error().message.text();
         const auto tool_mesh = tessellate(tool, deflection);
-        ASSERT_TRUE(tool_mesh.has_value()) << tool_mesh.error().message;
+        ASSERT_TRUE(tool_mesh.has_value()) << tool_mesh.error().message.text();
         expect_volume(made(fillet(target, edge, Millimetres{1.0})),
                       (kSide * kSide * kSide) - ((1.0 - (kPi / 4.0)) * kSide));
         const auto frame =
             surface_frame(tool, {.x = 8.0, .y = 5.0, .z = 5.0}, {.x = 1.0, .y = 0.0, .z = 0.0});
-        ASSERT_TRUE(frame.has_value()) << frame.error().message;
+        ASSERT_TRUE(frame.has_value()) << frame.error().message.text();
         EXPECT_NEAR(frame->normal.x, 1.0, kRelative);
         ++round;
     } while (!done.load(std::memory_order_acquire) && round < kMostRounds);
     worker.join();
     ASSERT_TRUE(cut.has_value());
-    ASSERT_TRUE(cut->has_value()) << cut->error().message;
+    ASSERT_TRUE(cut->has_value()) << cut->error().message.text();
     expect_volume(**cut, kCutVolume);
 }
 

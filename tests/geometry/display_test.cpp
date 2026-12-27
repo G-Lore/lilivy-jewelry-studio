@@ -69,7 +69,7 @@ Shape make_test_box() {
 
 Display display_of(const Shape& shape) {
     auto drawn = display(shape, kDeflection);
-    EXPECT_TRUE(drawn.has_value()) << drawn.error().message;
+    EXPECT_TRUE(drawn.has_value()) << drawn.error().message.text();
     return drawn.has_value() ? *std::move(drawn) : Display{};
 }
 
@@ -292,7 +292,7 @@ TEST(Display, InternalFaceIsNotMeshedButItsEdgesAreDrawn) {
 
     const Display drawn = display_of(shape);
     auto tessellated = tessellate(shape, kDeflection);
-    ASSERT_TRUE(tessellated.has_value()) << tessellated.error().message;
+    ASSERT_TRUE(tessellated.has_value()) << tessellated.error().message.text();
     for (const core::Mesh* mesh : std::array<const core::Mesh*, 2>{&drawn.mesh, &*tessellated}) {
         ASSERT_FALSE(mesh->triangles.empty());
         for (const auto& [first, second, third] : mesh->triangles) {
@@ -411,7 +411,7 @@ TEST(Display, RejectsADeflectionThatIsNotPositive) {
 TEST(Display, RejectsADeflectionBelowTheFloor) {
     const Shape box = make_test_box();
     const auto at_floor = display(box, kDeflectionFloor);
-    EXPECT_TRUE(at_floor.has_value()) << at_floor.error().message;
+    EXPECT_TRUE(at_floor.has_value()) << at_floor.error().message.text();
     const auto drawn = display(box, Millimetres{std::nextafter(kDeflectionFloor.value(), 0.0)});
     ASSERT_FALSE(drawn.has_value()) << "a deflection below the floor was taken";
     EXPECT_EQ(drawn.error().kind, GeometryErrorKind::InvalidArgument);

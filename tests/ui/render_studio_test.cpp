@@ -482,8 +482,9 @@ private Q_SLOTS:
                 while (!interrupt.stopped()) {
                     std::this_thread::sleep_for(std::chrono::milliseconds{1});
                 }
-                return std::unexpected(geometry::GeometryError{
-                    .kind = geometry::GeometryErrorKind::Cancelled, .message = "cancelled"});
+                return std::unexpected(
+                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                            .message = core::Message::verbatim("cancelled")});
             }));
         const QTemporaryDir folder;
         QVERIFY(bench.studio.save_as(folder.filePath(u"ring.png"_s)));

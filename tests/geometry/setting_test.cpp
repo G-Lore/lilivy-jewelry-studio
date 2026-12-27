@@ -64,7 +64,7 @@ int solids_in(const Shape& shape) {
 double shared(const Gem& gem, const Shape& head) {
     const auto solid = make_gem(gem);
     if (!solid) {
-        ADD_FAILURE() << solid.error().message;
+        ADD_FAILURE() << solid.error().message.text();
         return 0.0;
     }
     const auto common = boolean_intersection(*solid, head);
@@ -78,7 +78,7 @@ void expect_one_head(Cut cut, double size) {
     const Gem gem = stone(cut, size);
     const ProngSpec spec = ProngSpec::standard(gem);
     const auto head = make_head(gem, spec, core::standard_gallery(spec), Interrupt::never());
-    ASSERT_TRUE(head.has_value()) << head.error().message;
+    ASSERT_TRUE(head.has_value()) << head.error().message.text();
     EXPECT_TRUE(is_solids(*head));
     EXPECT_EQ(solids_in(*head), 1);
     EXPECT_GT(volume(*head).value_or(0.0), 0.0);
@@ -125,7 +125,7 @@ TEST(MakeHead, ReportsOnlyIntoItsCallersStage) {
     const Gem gem = stone(Cut::RoundBrilliant, 1.5);
     const ProngSpec spec = ProngSpec::standard(gem);
     const auto head = make_head(gem, spec, core::standard_gallery(spec), interrupt);
-    ASSERT_TRUE(head.has_value()) << head.error().message;
+    ASSERT_TRUE(head.has_value()) << head.error().message.text();
     EXPECT_LE(interrupt.fraction(), 0.5);
 }
 
@@ -136,13 +136,13 @@ TEST(MakeProng, ARoundTipEndsInAHalfBallAtTheTip) {
                                          .axis = {.x = 0.0, .y = 0.0, .z = 1.0}};
     constexpr double kRadius = 0.5;
     const auto round = make_prong(placement, Millimetres{2.0 * kRadius}, core::ProngTip::Round);
-    ASSERT_TRUE(round.has_value()) << round.error().message;
+    ASSERT_TRUE(round.has_value()) << round.error().message.text();
     // A cylinder 2.5 long and a half ball.
     const double cylinder = std::numbers::pi * kRadius * kRadius * 2.5;
     const double half_ball = 2.0 * std::numbers::pi * kRadius * kRadius * kRadius / 3.0;
     EXPECT_NEAR(volume(*round).value(), cylinder + half_ball, 1e-6);
     const auto flat = make_prong(placement, Millimetres{2.0 * kRadius}, core::ProngTip::Flat);
-    ASSERT_TRUE(flat.has_value()) << flat.error().message;
+    ASSERT_TRUE(flat.has_value()) << flat.error().message.text();
     EXPECT_NEAR(volume(*flat).value(), std::numbers::pi * kRadius * kRadius * 3.0, 1e-6);
 }
 
@@ -164,7 +164,7 @@ TEST(MakeBead, IsABallCentredOnThePoint) {
     constexpr double kRadius = 0.2;
     const core::Point3 at{.x = 1.0, .y = -2.0, .z = 3.0};
     const auto bead = make_bead(at, {.x = 0.0, .y = 1.0, .z = 1.0}, Millimetres{2.0 * kRadius});
-    ASSERT_TRUE(bead.has_value()) << bead.error().message;
+    ASSERT_TRUE(bead.has_value()) << bead.error().message.text();
     EXPECT_EQ(solids_in(*bead), 1);
     EXPECT_NEAR(volume(*bead).value(), 4.0 * std::numbers::pi * kRadius * kRadius * kRadius / 3.0,
                 1e-9);
@@ -198,7 +198,7 @@ TEST(MakeBead, BeadsOnACylinderUniteIntoOneSolid) {
     const auto cylinder =
         make_cylinder({.x = 0.0, .y = 0.0, .z = 0.0}, {.x = 0.0, .y = 0.0, .z = 1.0},
                       Millimetres{kCylinderRadius}, Millimetres{4.0});
-    ASSERT_TRUE(cylinder.has_value()) << cylinder.error().message;
+    ASSERT_TRUE(cylinder.has_value()) << cylinder.error().message.text();
     std::vector<Shape> parts{*cylinder};
     // Between the middle stone and each two of the six about it, and
     // beyond each pair of the six, about (10, 0, 2).
@@ -212,12 +212,12 @@ TEST(MakeBead, BeadsOnACylinderUniteIntoOneSolid) {
                 make_bead({.x = out, .y = across, .z = up},
                           {.x = out / kCylinderRadius, .y = across / kCylinderRadius, .z = 0.0},
                           Millimetres{kDiameter});
-            ASSERT_TRUE(bead.has_value()) << bead.error().message;
+            ASSERT_TRUE(bead.has_value()) << bead.error().message.text();
             parts.push_back(*bead);
         }
     }
     const auto united = boolean_union(parts);
-    ASSERT_TRUE(united.has_value()) << united.error().message;
+    ASSERT_TRUE(united.has_value()) << united.error().message.text();
     EXPECT_EQ(solids_in(*united), 1);
 }
 
@@ -231,7 +231,7 @@ TEST(MakeRail, ARoundOutlineMakesATorus) {
         circle.points.push_back({.x = kMajor * std::cos(turn), .y = kMajor * std::sin(turn)});
     }
     const auto rail = make_rail(circle, Frame::world(), Millimetres{2.0 * kMinor});
-    ASSERT_TRUE(rail.has_value()) << rail.error().message;
+    ASSERT_TRUE(rail.has_value()) << rail.error().message.text();
     const double torus = 2.0 * std::numbers::pi * std::numbers::pi * kMajor * kMinor * kMinor;
     EXPECT_NEAR(volume(*rail).value(), torus, 1e-6 * torus);
 }
@@ -251,7 +251,7 @@ TEST(MakeHaloFrame, EightStonesAboutA15CentreGiveOneSolidClearOfEveryStone) {
     ASSERT_TRUE(layout.has_value());
     ASSERT_EQ(layout->stones.size(), 8U);
     const auto frame = make_halo_frame(centre, halo, spec, Interrupt::never());
-    ASSERT_TRUE(frame.has_value()) << frame.error().message;
+    ASSERT_TRUE(frame.has_value()) << frame.error().message.text();
     EXPECT_TRUE(is_solids(*frame));
     EXPECT_EQ(solids_in(*frame), 1);
     EXPECT_GT(volume(*frame).value_or(0.0), 0.0);
@@ -287,8 +287,8 @@ TEST(MakeHaloFrame, SaysWhenStonesComeFurtherApartThanAProngSpans) {
         centre, halo, ProngSpec::standard(stone(Cut::RoundBrilliant, 1.0)), Interrupt::never());
     ASSERT_FALSE(frame.has_value());
     EXPECT_EQ(frame.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(frame.error().message.find("further apart"), std::string::npos)
-        << frame.error().message;
+    EXPECT_NE(frame.error().message.text().find("further apart"), std::string::npos)
+        << frame.error().message.text();
 }
 
 TEST(MakeHaloFrame, StopsWhenInterrupted) {

@@ -107,6 +107,1324 @@
         <source>&apos;%1&apos; needs one of %2</source>
         <translation>“%1” necesita uno de estos: %2</translation>
     </message>
+    <message>
+        <source>input %1 must be a solid</source>
+        <translation>la entrada %1 debe ser un sólido</translation>
+    </message>
+    <message>
+        <source>%1 was cancelled</source>
+        <translation>se canceló %1</translation>
+    </message>
+    <message>
+        <source>%1 failed: %2</source>
+        <translation>falló %1: %2</translation>
+    </message>
+    <message>
+        <source>a union needs two solids or more, not %1</source>
+        <translation>una unión necesita dos sólidos o más, no %1</translation>
+    </message>
+    <message>
+        <source>the union</source>
+        <translation>la unión</translation>
+    </message>
+    <message>
+        <source>the union is empty</source>
+        <translation>la unión está vacía</translation>
+    </message>
+    <message>
+        <source>a difference needs one tool or more</source>
+        <translation>una diferencia necesita una herramienta o más</translation>
+    </message>
+    <message>
+        <source>the difference</source>
+        <translation>la diferencia</translation>
+    </message>
+    <message>
+        <source>the tools take all of the target: nothing is left</source>
+        <translation>las herramientas quitan todo el sólido: no queda nada</translation>
+    </message>
+    <message>
+        <source>the intersection</source>
+        <translation>la intersección</translation>
+    </message>
+    <message>
+        <source>the solids do not overlap</source>
+        <translation>los sólidos no se superponen</translation>
+    </message>
+    <message>
+        <source>every side of a box</source>
+        <translation>cada lado de una caja</translation>
+    </message>
+    <message>
+        <source>an edge of the region could not be followed</source>
+        <translation>no se pudo seguir una arista de la región</translation>
+    </message>
+    <message>
+        <source>a closed curve needs at least %1 points, not %2</source>
+        <translation>una curva cerrada necesita al menos %1 puntos, no %2</translation>
+    </message>
+    <message>
+        <source>an open curve needs at least %1 points, not %2</source>
+        <translation>una curva abierta necesita al menos %1 puntos, no %2</translation>
+    </message>
+    <message>
+        <source>point %1</source>
+        <translation>el punto %1</translation>
+    </message>
+    <message>
+        <source>points %1 and %2</source>
+        <translation>los puntos %1 y %2</translation>
+    </message>
+    <message>
+        <source>the last point and the first</source>
+        <translation>el último punto y el primero</translation>
+    </message>
+    <message>
+        <source>the region must be a curve</source>
+        <translation>la región debe ser una curva</translation>
+    </message>
+    <message>
+        <source>the region must be a closed curve</source>
+        <translation>la región debe ser una curva cerrada</translation>
+    </message>
+    <message>
+        <source>the start</source>
+        <translation>el inicio</translation>
+    </message>
+    <message>
+        <source>the end</source>
+        <translation>el final</translation>
+    </message>
+    <message>
+        <source>the ends</source>
+        <translation>los extremos</translation>
+    </message>
+    <message>
+        <source>the centre</source>
+        <translation>el centro</translation>
+    </message>
+    <message>
+        <source>the radius</source>
+        <translation>el radio</translation>
+    </message>
+    <message>
+        <source>the normal</source>
+        <translation>la normal</translation>
+    </message>
+    <message>
+        <source>the middle</source>
+        <translation>el punto medio</translation>
+    </message>
+    <message>
+        <source>the start and the middle</source>
+        <translation>el inicio y el punto medio</translation>
+    </message>
+    <message>
+        <source>the middle and the end</source>
+        <translation>el punto medio y el final</translation>
+    </message>
+    <message>
+        <source>the start and the end</source>
+        <translation>el inicio y el final</translation>
+    </message>
+    <message>
+        <source>an arc&apos;s three points lie on one line: no circle passes through them</source>
+        <translation>los tres puntos del arco están sobre una misma recta: ninguna circunferencia pasa por ellos</translation>
+    </message>
+    <message>
+        <source>an arc&apos;s circle may have a radius of %1 mm at most, not %2</source>
+        <translation>la circunferencia de un arco puede tener un radio de %1 mm como máximo, no %2</translation>
+    </message>
+    <message>
+        <source>the arc could not be made</source>
+        <translation>no se pudo crear el arco</translation>
+    </message>
+    <message>
+        <source>no curve could be fitted through the points</source>
+        <translation>no se pudo ajustar ninguna curva que pase por los puntos</translation>
+    </message>
+    <message>
+        <source>the corner</source>
+        <translation>la esquina</translation>
+    </message>
+    <message>
+        <source>the opposite corner</source>
+        <translation>la esquina opuesta</translation>
+    </message>
+    <message>
+        <source>the width</source>
+        <translation>el ancho</translation>
+    </message>
+    <message>
+        <source>the height</source>
+        <translation>la altura</translation>
+    </message>
+    <message>
+        <source>a rectangle&apos;s corners must be at one height, not z %1 and %2</source>
+        <translation>las esquinas de un rectángulo deben estar a una misma altura, no en z %1 y %2</translation>
+    </message>
+    <message>
+        <source>the step</source>
+        <translation>el paso</translation>
+    </message>
+    <message>
+        <source>the shape must be a curve</source>
+        <translation>la forma debe ser una curva</translation>
+    </message>
+    <message>
+        <source>the curve&apos;s length could not be measured</source>
+        <translation>no se pudo medir la longitud de la curva</translation>
+    </message>
+    <message>
+        <source>a step of %1 mm along a curve %2 mm long needs more than %3 points</source>
+        <translation>un paso de %1 mm a lo largo de una curva de %2 mm necesita más de %3 puntos</translation>
+    </message>
+    <message>
+        <source>the curve could not be divided evenly</source>
+        <translation>no se pudo dividir la curva en partes iguales</translation>
+    </message>
+    <message>
+        <source>the region encloses no area</source>
+        <translation>la región no encierra ningún área</translation>
+    </message>
+    <message>
+        <source>the region must lie in a plane</source>
+        <translation>la región debe estar en un plano</translation>
+    </message>
+    <message>
+        <source>the region&apos;s plane has no frame</source>
+        <translation>el plano de la región no tiene ejes</translation>
+    </message>
+    <message>
+        <source>face</source>
+        <translation>la cara</translation>
+    </message>
+    <message>
+        <source>the cutter</source>
+        <translation>el cortador</translation>
+    </message>
+    <message>
+        <source>the cutter could not be made</source>
+        <translation>no se pudo crear el cortador</translation>
+    </message>
+    <message>
+        <source>a gem must be %1 to %2 mm across, and this one would be %3 mm</source>
+        <translation>una gema debe medir de %1 a %2 mm, y esta mediría %3 mm</translation>
+    </message>
+    <message>
+        <source>the gem&apos;s place would not be finite</source>
+        <translation>el lugar de la gema no sería finito</translation>
+    </message>
+    <message>
+        <source>%1 must be positive and finite, not %2</source>
+        <translation>%1 debe tener un valor positivo y finito, no %2</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>there is no such file</source>
+        <translation>el archivo no existe</translation>
+    </message>
+    <message>
+        <source>the file cannot be read</source>
+        <translation>no se puede leer el archivo</translation>
+    </message>
+    <message>
+        <source>the file is empty</source>
+        <translation>el archivo está vacío</translation>
+    </message>
+    <message>
+        <source>pick one edge or more</source>
+        <translation>elija una arista o más</translation>
+    </message>
+    <message>
+        <source>the shape has no edge %1: it has %2 edges</source>
+        <translation>la forma no tiene la arista %1: tiene %2 aristas</translation>
+    </message>
+    <message>
+        <source>edge %1 is a seam or a point, not a drawn edge</source>
+        <translation>la arista %1 es una costura o un punto, no una arista dibujada</translation>
+    </message>
+    <message>
+        <source>the shape must be a solid</source>
+        <translation>la forma debe ser un sólido</translation>
+    </message>
+    <message>
+        <source>the fillet failed at edge %1</source>
+        <translation>falló el redondeo en la arista %1</translation>
+    </message>
+    <message>
+        <source>the fillet failed</source>
+        <translation>falló el redondeo</translation>
+    </message>
+    <message>
+        <source>the fillet</source>
+        <translation>el redondeo</translation>
+    </message>
+    <message>
+        <source>the distance</source>
+        <translation>la distancia</translation>
+    </message>
+    <message>
+        <source>the chamfer failed</source>
+        <translation>falló el chaflán</translation>
+    </message>
+    <message>
+        <source>the chamfer</source>
+        <translation>el chaflán</translation>
+    </message>
+    <message>
+        <source>the cabochon could not be made</source>
+        <translation>no se pudo crear el cabujón</translation>
+    </message>
+    <message>
+        <source>the gem</source>
+        <translation>la gema</translation>
+    </message>
+    <message>
+        <source>facet</source>
+        <translation>la faceta</translation>
+    </message>
+    <message>
+        <source>unknown exception</source>
+        <translation>excepción desconocida</translation>
+    </message>
+    <message>
+        <source>a gallery %1 mm below the girdle of %2 mm wire does not fit prongs %3 mm of wire reaching %4 mm below it</source>
+        <translation>una galería a %1 mm por debajo del filetín, de alambre de %2 mm, no va con garras de alambre de %3 mm que llegan a %4 mm por debajo de él</translation>
+    </message>
+    <message>
+        <source>the head</source>
+        <translation>la cabeza</translation>
+    </message>
+    <message>
+        <source>the gallery&apos;s plane is not one a rail can lie in</source>
+        <translation>el plano de la galería no admite un carril</translation>
+    </message>
+    <message>
+        <source>stones %1 mm across come further apart than prongs of %2 mm wire can hold</source>
+        <translation>las piedras de %1 mm quedan más separadas de lo que pueden sujetar garras de alambre de %2 mm</translation>
+    </message>
+    <message>
+        <source>a halo&apos;s place is not finite</source>
+        <translation>el lugar de un halo no es finito</translation>
+    </message>
+    <message>
+        <source>no ring of 3 stones %1 mm across fits about the centre</source>
+        <translation>alrededor del centro no cabe un círculo de 3 piedras de %1 mm</translation>
+    </message>
+    <message>
+        <source>the halo frame</source>
+        <translation>la montura del halo</translation>
+    </message>
+    <message>
+        <source>is not a valid shape</source>
+        <translation>no es una forma válida</translation>
+    </message>
+    <message>
+        <source>reaches further than %1 mm from 0</source>
+        <translation>llega a más de %1 mm de 0</translation>
+    </message>
+    <message>
+        <source>the file has more than %1 triangles, the most an STL import takes</source>
+        <translation>el archivo tiene más de %1 triángulos, el máximo que admite una importación de STL</translation>
+    </message>
+    <message>
+        <source>a corner is not finite, or is further than %1 mm from 0</source>
+        <translation>un vértice no es finito o está a más de %1 mm de 0</translation>
+    </message>
+    <message>
+        <source>the file is cut short</source>
+        <translation>el archivo está incompleto</translation>
+    </message>
+    <message>
+        <source>the file is not STL</source>
+        <translation>el archivo no es STL</translation>
+    </message>
+    <message>
+        <source>a vertex does not have three numbers</source>
+        <translation>un vértice no tiene tres números</translation>
+    </message>
+    <message>
+        <source>a facet does not have three vertices</source>
+        <translation>una faceta no tiene tres vértices</translation>
+    </message>
+    <message>
+        <source>part %1 (%2) %3</source>
+        <translation>la parte %1 (%2) %3</translation>
+    </message>
+    <message>
+        <source>the file is larger than %1 MiB, the most a STEP import reads</source>
+        <translation>el archivo ocupa más de %1 MiB, el máximo que lee una importación de STEP</translation>
+    </message>
+    <message>
+        <source>the file is not STEP</source>
+        <translation>el archivo no es STEP</translation>
+    </message>
+    <message>
+        <source>the file is not STEP, or is damaged</source>
+        <translation>el archivo no es STEP o está dañado</translation>
+    </message>
+    <message>
+        <source>the file refers to other files, which are not read</source>
+        <translation>el archivo remite a otros archivos, que no se leen</translation>
+    </message>
+    <message>
+        <source>the shapes in the file could not be read</source>
+        <translation>no se pudieron leer las formas del archivo</translation>
+    </message>
+    <message>
+        <source>the file holds no shape</source>
+        <translation>el archivo no contiene ninguna forma</translation>
+    </message>
+    <message>
+        <source>nothing to write</source>
+        <translation>no hay nada que escribir</translation>
+    </message>
+    <message>
+        <source>the shapes could not be put in STEP form</source>
+        <translation>no se pudieron pasar las formas a STEP</translation>
+    </message>
+    <message>
+        <source>the file cannot be written</source>
+        <translation>no se puede escribir el archivo</translation>
+    </message>
+    <message>
+        <source>nothing to write: no shape has a face</source>
+        <translation>no hay nada que escribir: ninguna forma tiene caras</translation>
+    </message>
+    <message>
+        <source>meshing failed</source>
+        <translation>falló la creación de la malla</translation>
+    </message>
+    <message>
+        <source>the file holds no triangle</source>
+        <translation>el archivo no contiene ningún triángulo</translation>
+    </message>
+    <message>
+        <source>is not closed, or does not wind one way</source>
+        <translation>no cierra, o no gira en un solo sentido</translation>
+    </message>
+    <message>
+        <source>has a corner that is not finite</source>
+        <translation>tiene un vértice que no es finito</translation>
+    </message>
+    <message>
+        <source>names a corner it does not have</source>
+        <translation>nombra un vértice que no tiene</translation>
+    </message>
+    <message>
+        <source>could not be checked (Manifold error %1)</source>
+        <translation>no se pudo comprobar (error %1 de Manifold)</translation>
+    </message>
+    <message>
+        <source>the union of the shells was cancelled</source>
+        <translation>se canceló la unión de los cuerpos</translation>
+    </message>
+    <message>
+        <source>the mesh library failed (%1)</source>
+        <translation>falló la biblioteca de mallas (%1)</translation>
+    </message>
+    <message>
+        <source>the mesh library gave positions that cannot be read</source>
+        <translation>la biblioteca de mallas dio posiciones que no se pueden leer</translation>
+    </message>
+    <message>
+        <source>the mesh library gave a triangle with no such corner</source>
+        <translation>la biblioteca de mallas dio un triángulo con un vértice que no existe</translation>
+    </message>
+    <message>
+        <source>a pair names a body that is not there</source>
+        <translation>un par nombra un cuerpo que no existe</translation>
+    </message>
+    <message>
+        <source>the import of %1 was cancelled</source>
+        <translation>se canceló la importación de %1</translation>
+    </message>
+    <message>
+        <source>no triangle has an area</source>
+        <translation>ningún triángulo tiene área</translation>
+    </message>
+    <message>
+        <source>the triangles could not be sewn</source>
+        <translation>no se pudieron coser los triángulos</translation>
+    </message>
+    <message>
+        <source>the mesh has no triangle</source>
+        <translation>la malla no tiene triángulos</translation>
+    </message>
+    <message>
+        <source>a triangle names a corner the mesh does not have</source>
+        <translation>un triángulo nombra un vértice que la malla no tiene</translation>
+    </message>
+    <message>
+        <source>shell %1 of %2 (%3 triangles) %4</source>
+        <translation>el cuerpo %1 de %2 (%3 triángulos) %4</translation>
+    </message>
+    <message>
+        <source>the mesh does not close (%1 edges are on a hole&apos;s rim), and has more than %2 triangles, the most that are sewn</source>
+        <translation>la malla no cierra (%1 aristas están en el borde de un agujero) y tiene más de %2 triángulos, el máximo que se cose</translation>
+    </message>
+    <message>
+        <source>the mesh</source>
+        <translation>la malla</translation>
+    </message>
+    <message>
+        <source>an edge is shared by more than two triangles</source>
+        <translation>más de dos triángulos comparten una arista</translation>
+    </message>
+    <message>
+        <source>is longer than %1 bytes</source>
+        <translation>ocupa más de %1 bytes</translation>
+    </message>
+    <message>
+        <source>is not valid UTF-8</source>
+        <translation>no es UTF-8 válido</translation>
+    </message>
+    <message>
+        <source>holds a control character</source>
+        <translation>contiene un carácter de control</translation>
+    </message>
+    <message>
+        <source>the document has more than %1 layers, the most a document file holds</source>
+        <translation>el documento tiene más de %1 capas, el máximo que admite un archivo</translation>
+    </message>
+    <message>
+        <source>the document has more than %1 objects, the most a document file holds</source>
+        <translation>el documento tiene más de %1 objetos, el máximo que admite un archivo</translation>
+    </message>
+    <message>
+        <source>the name of layer %1 %2</source>
+        <translation>el nombre de la capa %1 %2</translation>
+    </message>
+    <message>
+        <source>the name of object %1 %2</source>
+        <translation>el nombre del objeto %1 %2</translation>
+    </message>
+    <message>
+        <source>object %1 is on no layer</source>
+        <translation>el objeto %1 no está en ninguna capa</translation>
+    </message>
+    <message>
+        <source>the file is larger than %1 MiB, the most a document file may be</source>
+        <translation>el archivo ocupa más de %1 MiB, el máximo de un documento</translation>
+    </message>
+    <message>
+        <source>the file cannot be read: %1</source>
+        <translation>no se puede leer el archivo: %1</translation>
+    </message>
+    <message>
+        <source>the file is not a Lilivy document</source>
+        <translation>el archivo no es un documento de Lilivy</translation>
+    </message>
+    <message>
+        <source>the file is of format version %1, newer than this version reads (%2): it was written by a newer Lilivy</source>
+        <translation>el archivo usa la versión %1 del formato, más nueva que la que lee esta versión (%2): lo escribió un Lilivy más nuevo</translation>
+    </message>
+    <message>
+        <source>the deflection must be at least %1 mm, not %2</source>
+        <translation>la deflexión debe ser de al menos %1 mm, no %2</translation>
+    </message>
+    <message>
+        <source>the manifest would be longer than %1 bytes, the most a document file holds</source>
+        <translation>el índice del archivo ocuparía más de %1 bytes, el máximo que admite un documento</translation>
+    </message>
+    <message>
+        <source>the file would be larger than %1 MiB, the most a document file may be</source>
+        <translation>el archivo ocuparía más de %1 MiB, el máximo de un documento</translation>
+    </message>
+    <message>
+        <source>the file cannot be replaced</source>
+        <translation>no se puede reemplazar el archivo</translation>
+    </message>
+    <message>
+        <source>it is not a file</source>
+        <translation>no es un archivo</translation>
+    </message>
+    <message>
+        <source>%1 %2 of %3 has no area</source>
+        <translation>%3: %1 %2 no tiene área</translation>
+    </message>
+    <message>
+        <source>%1 %2 of %3 could not be made</source>
+        <translation>%3: no se pudo crear %1 %2</translation>
+    </message>
+    <message>
+        <source>%1 has no triangle</source>
+        <translation>%1 no tiene triángulos</translation>
+    </message>
+    <message>
+        <source>triangle</source>
+        <translation>el triángulo</translation>
+    </message>
+    <message>
+        <source>the axis</source>
+        <translation>el eje</translation>
+    </message>
+    <message>
+        <source>the base</source>
+        <translation>la base</translation>
+    </message>
+    <message>
+        <source>the base radius</source>
+        <translation>el radio de la base</translation>
+    </message>
+    <message>
+        <source>the top radius</source>
+        <translation>el radio superior</translation>
+    </message>
+    <message>
+        <source>a cone needs a radius above 0 at one end at least</source>
+        <translation>un cono necesita un radio mayor que 0 al menos en un extremo</translation>
+    </message>
+    <message>
+        <source>a cone&apos;s radii must differ, not both be %1 mm: that is a cylinder</source>
+        <translation>los radios de un cono deben ser distintos, no ambos de %1 mm: eso es un cilindro</translation>
+    </message>
+    <message>
+        <source>the major radius</source>
+        <translation>el radio mayor</translation>
+    </message>
+    <message>
+        <source>the minor radius</source>
+        <translation>el radio menor</translation>
+    </message>
+    <message>
+        <source>a torus&apos;s minor radius (%1 mm) must be smaller than its major radius (%2 mm) by %3 mm at least</source>
+        <translation>el radio menor de un toro (%1 mm) debe ser al menos %3 mm más pequeño que el mayor (%2 mm)</translation>
+    </message>
+    <message>
+        <source>the shrinkage must be from 0 to %1 %, not %2 %</source>
+        <translation>la contracción debe ser de 0 a %1 %, no %2 %</translation>
+    </message>
+    <message>
+        <source>the export was cancelled</source>
+        <translation>se canceló la exportación</translation>
+    </message>
+    <message>
+        <source>input %1 is not a solid: only closed solids can be printed</source>
+        <translation>la entrada %1 no es un sólido: solo se pueden imprimir sólidos cerrados</translation>
+    </message>
+    <message>
+        <source>the solids of input %1 could not be checked for overlap</source>
+        <translation>no se pudo comprobar si los sólidos de la entrada %1 se superponen</translation>
+    </message>
+    <message>
+        <source>inputs %1 and %2 could not be checked for overlap</source>
+        <translation>no se pudo comprobar si las entradas %1 y %2 se superponen</translation>
+    </message>
+    <message>
+        <source>input %1 holds solids that overlap: union them, or leave one out</source>
+        <translation>la entrada %1 contiene sólidos que se superponen: únalos o excluya uno</translation>
+    </message>
+    <message>
+        <source>inputs %1 and %2 overlap: union them, or leave one out</source>
+        <translation>las entradas %1 y %2 se superponen: únalas o excluya una</translation>
+    </message>
+    <message>
+        <source>the file would hold more than %1 triangles: print at a coarser deflection</source>
+        <translation>el archivo tendría más de %1 triángulos: imprima con una deflexión mayor</translation>
+    </message>
+    <message>
+        <source>input %1 meshes into no triangle</source>
+        <translation>la malla de la entrada %1 no tiene triángulos</translation>
+    </message>
+    <message>
+        <source>input %1 does not mesh closed: %2 open edges and %3 edges of more than two triangles</source>
+        <translation>la malla de la entrada %1 no cierra: %2 aristas abiertas y %3 aristas de más de dos triángulos</translation>
+    </message>
+    <message>
+        <source>input %1</source>
+        <translation>la entrada %1</translation>
+    </message>
+    <message>
+        <source>inputs %1 and %2</source>
+        <translation>las entradas %1 y %2</translation>
+    </message>
+    <message>
+        <source>%1 cannot be united: the mesh of one %2</source>
+        <translation>no es posible unir %1: la malla de una %2</translation>
+    </message>
+    <message>
+        <source>%1 cannot be united: %2</source>
+        <translation>no es posible unir %1: %2</translation>
+    </message>
+    <message>
+        <source>the union of %1 is not closed: %2 open edges and %3 edges of more than two triangles</source>
+        <translation>la unión de %1 no cierra: %2 aristas abiertas y %3 aristas de más de dos triángulos</translation>
+    </message>
+    <message>
+        <source>nothing to print</source>
+        <translation>no hay nada que imprimir</translation>
+    </message>
+    <message>
+        <source>the meshing was cancelled</source>
+        <translation>se canceló la creación de la malla</translation>
+    </message>
+    <message>
+        <source>the angular deflection must be at least %1 degrees, not %2</source>
+        <translation>la deflexión angular debe ser de al menos %1 grados, no %2</translation>
+    </message>
+    <message>
+        <source>the shape would take more than %1 triangles: render at a coarser deflection or angle</source>
+        <translation>la forma necesitaría más de %1 triángulos: renderice con una deflexión o un ángulo mayores</translation>
+    </message>
+    <message>
+        <source>its blocks nest deeper than %1, the most a Rhino import takes</source>
+        <translation>sus bloques se anidan más de %1 niveles, el máximo que admite una importación de Rhino</translation>
+    </message>
+    <message>
+        <source>block &quot;%1&quot; holds an instance of itself</source>
+        <translation>el bloque “%1” contiene una instancia de sí mismo</translation>
+    </message>
+    <message>
+        <source>B-rep</source>
+        <translation>B-rep</translation>
+    </message>
+    <message>
+        <source>extrusion</source>
+        <translation>extrusión</translation>
+    </message>
+    <message>
+        <source>surface</source>
+        <translation>superficie</translation>
+    </message>
+    <message>
+        <source>SubD</source>
+        <translation>SubD</translation>
+    </message>
+    <message>
+        <source>mesh</source>
+        <translation>malla</translation>
+    </message>
+    <message>
+        <source>curve</source>
+        <translation>curva</translation>
+    </message>
+    <message>
+        <source>object</source>
+        <translation>objeto</translation>
+    </message>
+    <message>
+        <source>clipping plane</source>
+        <translation>plano de recorte</translation>
+    </message>
+    <message>
+        <source>clipping planes</source>
+        <translation>planos de recorte</translation>
+    </message>
+    <message>
+        <source>point</source>
+        <translation>punto</translation>
+    </message>
+    <message>
+        <source>points</source>
+        <translation>puntos</translation>
+    </message>
+    <message>
+        <source>point cloud</source>
+        <translation>nube de puntos</translation>
+    </message>
+    <message>
+        <source>point clouds</source>
+        <translation>nubes de puntos</translation>
+    </message>
+    <message>
+        <source>annotation</source>
+        <translation>anotación</translation>
+    </message>
+    <message>
+        <source>annotations</source>
+        <translation>anotaciones</translation>
+    </message>
+    <message>
+        <source>text dot</source>
+        <translation>punto de texto</translation>
+    </message>
+    <message>
+        <source>text dots</source>
+        <translation>puntos de texto</translation>
+    </message>
+    <message>
+        <source>hatch</source>
+        <translation>sombreado</translation>
+    </message>
+    <message>
+        <source>hatches</source>
+        <translation>sombreados</translation>
+    </message>
+    <message>
+        <source>light</source>
+        <translation>luz</translation>
+    </message>
+    <message>
+        <source>lights</source>
+        <translation>luces</translation>
+    </message>
+    <message>
+        <source>other object</source>
+        <translation>objeto de otro tipo</translation>
+    </message>
+    <message>
+        <source>other objects</source>
+        <translation>objetos de otro tipo</translation>
+    </message>
+    <message>
+        <source>%1: the mesh has more than %2 triangles, the most a mesh import takes</source>
+        <translation>%1: la malla tiene más de %2 triángulos, el máximo que admite una importación de mallas</translation>
+    </message>
+    <message>
+        <source>%1: a face of the mesh names no vertex</source>
+        <translation>%1: una cara de la malla no nombra ningún vértice</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>%1 %2, which are never imported</source>
+        <translation>%1 %2 (no se admite su importación)</translation>
+    </message>
+    <message>
+        <source>block &quot;%1&quot; (%2 instances), which is linked to another file, which is not read</source>
+        <translation>bloque “%1” (%2 instancias), vinculado a otro archivo, que no se lee</translation>
+    </message>
+    <message>
+        <source>%1 instances of a block the file does not hold</source>
+        <translation>%1 instancias de un bloque que el archivo no contiene</translation>
+    </message>
+    <message>
+        <source>%1 instances placed by a map that is not an invertible affine one</source>
+        <translation>%1 instancias colocadas por una transformación que no es afín e invertible</translation>
+    </message>
+    <message>
+        <source>its block instances place more than %1 MiB of geometry, the most a Rhino import takes</source>
+        <translation>las instancias de sus bloques colocan más de %1 MiB de geometría, el máximo que admite una importación de Rhino</translation>
+    </message>
+    <message>
+        <source>its block instances place more than %1 objects, the most a Rhino import takes</source>
+        <translation>las instancias de sus bloques colocan más de %1 objetos, el máximo que admite una importación de Rhino</translation>
+    </message>
+    <message>
+        <source>it holds more than %1 objects, the most a document holds</source>
+        <translation>contiene más de %1 objetos, el máximo que admite un documento</translation>
+    </message>
+    <message>
+        <source>object %1</source>
+        <translation>objeto %1</translation>
+    </message>
+    <message>
+        <source>the file holds no object that can be imported</source>
+        <translation>el archivo no contiene ningún objeto que se pueda importar</translation>
+    </message>
+    <message>
+        <source>%1; %2</source>
+        <translation>%1; %2</translation>
+    </message>
+    <message>
+        <source>the file holds no object that can be imported; left out: %1</source>
+        <translation>el archivo no contiene ningún objeto que se pueda importar; se omitió: %1</translation>
+    </message>
+    <message>
+        <source>the file&apos;s unit cannot be read</source>
+        <translation>no se puede leer la unidad del archivo</translation>
+    </message>
+    <message>
+        <source>its objects are on more than %1 layers, the most a document holds</source>
+        <translation>sus objetos están en más de %1 capas, el máximo que admite un documento</translation>
+    </message>
+    <message>
+        <source>the file is not a Rhino model, or is damaged</source>
+        <translation>el archivo no es un modelo de Rhino o está dañado</translation>
+    </message>
+    <message>
+        <source>the file is larger than %1 MiB, the most a Rhino import reads</source>
+        <translation>el archivo ocupa más de %1 MiB, el máximo que lee una importación de Rhino</translation>
+    </message>
+    <message>
+        <source>the file cannot be opened</source>
+        <translation>no se puede abrir el archivo</translation>
+    </message>
+    <message>
+        <source>the export of %1 was cancelled</source>
+        <translation>se canceló la exportación de %1</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; is on a layer Rhino cannot hold</source>
+        <translation>“%1” está en una capa que Rhino no admite</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; cannot be converted: %2</source>
+        <translation>no se puede convertir “%1”: %2</translation>
+    </message>
+    <message>
+        <source>a .3dm archive of version %1 is not written: %2 (Rhino 7) or %3 (Rhino 8) is</source>
+        <translation>no se escriben archivos .3dm de la versión %1, sino de la %2 (Rhino 7) o la %3 (Rhino 8)</translation>
+    </message>
+    <message>
+        <source>the model could not be put in .3dm form</source>
+        <translation>no se pudo pasar el modelo a .3dm</translation>
+    </message>
+    <message>
+        <source>the model could not be put in .3dm form: %1</source>
+        <translation>no se pudo pasar el modelo a .3dm: %1</translation>
+    </message>
+    <message>
+        <source>the profile&apos;s place on the rail could not be found</source>
+        <translation>no se encontró el lugar del perfil en el carril</translation>
+    </message>
+    <message>
+        <source>the profile must end where it starts</source>
+        <translation>el perfil debe terminar donde empieza</translation>
+    </message>
+    <message>
+        <source>the ends of %1</source>
+        <translation>%1: los extremos</translation>
+    </message>
+    <message>
+        <source>the start and middle of %1</source>
+        <translation>%1: el inicio y el punto medio</translation>
+    </message>
+    <message>
+        <source>the middle and end of %1</source>
+        <translation>%1: el punto medio y el final</translation>
+    </message>
+    <message>
+        <source>the three points of %1 lie on one line</source>
+        <translation>%1: los tres puntos están sobre una misma recta</translation>
+    </message>
+    <message>
+        <source>the profile has no segments</source>
+        <translation>el perfil no tiene segmentos</translation>
+    </message>
+    <message>
+        <source>the profile&apos;s start</source>
+        <translation>el inicio del perfil</translation>
+    </message>
+    <message>
+        <source>segment %1 of the profile</source>
+        <translation>el segmento %1 del perfil</translation>
+    </message>
+    <message>
+        <source>the profile&apos;s edges could not be made</source>
+        <translation>no se pudieron crear las aristas del perfil</translation>
+    </message>
+    <message>
+        <source>the bottom and top profiles must be built alike, segment for segment: a line for a line and an arc for an arc</source>
+        <translation>los perfiles inferior y superior deben construirse igual, segmento por segmento: una recta por una recta y un arco por un arco</translation>
+    </message>
+    <message>
+        <source>the prong&apos;s foot</source>
+        <translation>el pie de la garra</translation>
+    </message>
+    <message>
+        <source>the prong&apos;s tip</source>
+        <translation>la punta de la garra</translation>
+    </message>
+    <message>
+        <source>the wire&apos;s radius</source>
+        <translation>el radio del alambre</translation>
+    </message>
+    <message>
+        <source>a prong&apos;s tip must be more than the wire&apos;s radius, %1 mm, above its foot, not %2 mm</source>
+        <translation>la punta de una garra debe quedar por encima del pie más que el radio del alambre, %1 mm, no %2 mm</translation>
+    </message>
+    <message>
+        <source>the prong&apos;s axis</source>
+        <translation>el eje de la garra</translation>
+    </message>
+    <message>
+        <source>the prong</source>
+        <translation>la garra</translation>
+    </message>
+    <message>
+        <source>the bead&apos;s centre</source>
+        <translation>el centro del grano</translation>
+    </message>
+    <message>
+        <source>the bead&apos;s radius</source>
+        <translation>el radio del grano</translation>
+    </message>
+    <message>
+        <source>the bead&apos;s normal</source>
+        <translation>la normal del grano</translation>
+    </message>
+    <message>
+        <source>the bead</source>
+        <translation>el grano</translation>
+    </message>
+    <message>
+        <source>a rail needs an outline of %1 points or more, not %2</source>
+        <translation>un carril necesita un contorno de %1 puntos o más, no %2</translation>
+    </message>
+    <message>
+        <source>a rail&apos;s point</source>
+        <translation>un punto del carril</translation>
+    </message>
+    <message>
+        <source>the rail could not be made round its outline</source>
+        <translation>no se pudo crear el carril alrededor de su contorno</translation>
+    </message>
+    <message>
+        <source>the rail</source>
+        <translation>el carril</translation>
+    </message>
+    <message>
+        <source>the point</source>
+        <translation>el punto</translation>
+    </message>
+    <message>
+        <source>the direction toward the eye</source>
+        <translation>la dirección hacia el ojo</translation>
+    </message>
+    <message>
+        <source>the shape has no faces to place on</source>
+        <translation>la forma no tiene caras donde colocar nada</translation>
+    </message>
+    <message>
+        <source>no point of the faces was found</source>
+        <translation>no se encontró ningún punto de las caras</translation>
+    </message>
+    <message>
+        <source>the surface has no normal at the point</source>
+        <translation>la superficie no tiene normal en el punto</translation>
+    </message>
+    <message>
+        <source>%1 must be a curve</source>
+        <translation>%1 debe ser una curva</translation>
+    </message>
+    <message>
+        <source>%1 must be closed to make a solid</source>
+        <translation>%1 debe ser una curva cerrada para formar un sólido</translation>
+    </message>
+    <message>
+        <source>%1 must be closed %2</source>
+        <translation>%1 debe ser una curva cerrada %2</translation>
+    </message>
+    <message>
+        <source>%1 must lie in a plane %2</source>
+        <translation>%1 debe estar en un plano %2</translation>
+    </message>
+    <message>
+        <source>the profile</source>
+        <translation>el perfil</translation>
+    </message>
+    <message>
+        <source>to make a solid</source>
+        <translation>para formar un sólido</translation>
+    </message>
+    <message>
+        <source>%1 encloses no volume: the profile moves within its own plane</source>
+        <translation>%1 no encierra ningún volumen: el perfil se mueve dentro de su propio plano</translation>
+    </message>
+    <message>
+        <source>the profiles could not be swept along the rail</source>
+        <translation>no se pudieron barrer los perfiles a lo largo del carril</translation>
+    </message>
+    <message>
+        <source>the sweep could not be closed into a solid</source>
+        <translation>no se pudo cerrar el barrido para formar un sólido</translation>
+    </message>
+    <message>
+        <source>the sweep</source>
+        <translation>el barrido</translation>
+    </message>
+    <message>
+        <source>the shape</source>
+        <translation>la forma</translation>
+    </message>
+    <message>
+        <source>the direction</source>
+        <translation>la dirección</translation>
+    </message>
+    <message>
+        <source>the profile could not be extruded</source>
+        <translation>no se pudo extruir el perfil</translation>
+    </message>
+    <message>
+        <source>the extrusion</source>
+        <translation>la extrusión</translation>
+    </message>
+    <message>
+        <source>the angle must be above 0 and at most 360 degrees, not %1</source>
+        <translation>el ángulo debe ser mayor que 0 y de 360 grados como máximo, no %1</translation>
+    </message>
+    <message>
+        <source>the axis point</source>
+        <translation>el punto del eje</translation>
+    </message>
+    <message>
+        <source>the profile could not be revolved</source>
+        <translation>no se pudo revolucionar el perfil</translation>
+    </message>
+    <message>
+        <source>the revolution</source>
+        <translation>la revolución</translation>
+    </message>
+    <message>
+        <source>a sweep needs one profile or more</source>
+        <translation>un barrido necesita un perfil o más</translation>
+    </message>
+    <message>
+        <source>profile %1</source>
+        <translation>el perfil %1</translation>
+    </message>
+    <message>
+        <source>the first rail</source>
+        <translation>el primer carril</translation>
+    </message>
+    <message>
+        <source>the second rail</source>
+        <translation>el segundo carril</translation>
+    </message>
+    <message>
+        <source>for a two-rail sweep</source>
+        <translation>para un barrido de dos carriles</translation>
+    </message>
+    <message>
+        <source>a loft needs two sections or more, not %1</source>
+        <translation>una transición necesita dos secciones o más, no %1</translation>
+    </message>
+    <message>
+        <source>section %1</source>
+        <translation>la sección %1</translation>
+    </message>
+    <message>
+        <source>section %1 must be closed like section 1</source>
+        <translation>la sección %1 debe ser cerrada como la sección 1</translation>
+    </message>
+    <message>
+        <source>section %1 must be open like section 1</source>
+        <translation>la sección %1 debe ser abierta como la sección 1</translation>
+    </message>
+    <message>
+        <source>no surface could be lofted through the sections</source>
+        <translation>no se pudo crear ninguna superficie que pase por las secciones</translation>
+    </message>
+    <message>
+        <source>the loft</source>
+        <translation>la transición</translation>
+    </message>
+    <message>
+        <source>a face has no triangles</source>
+        <translation>una cara no tiene triángulos</translation>
+    </message>
+    <message>
+        <source>the mesh is too large</source>
+        <translation>la malla es demasiado grande</translation>
+    </message>
+    <message>
+        <source>the shape could not be transformed</source>
+        <translation>no se pudo transformar la forma</translation>
+    </message>
+    <message>
+        <source>the transformed shape would reach %1 mm from 0, beyond %2 mm</source>
+        <translation>la forma transformada llegaría a %1 mm de 0, más allá de %2 mm</translation>
+    </message>
+    <message>
+        <source>the transformed shape</source>
+        <translation>la forma transformada</translation>
+    </message>
+    <message>
+        <source>%1 came out as an invalid shape</source>
+        <translation>%1 dio como resultado una forma no válida</translation>
+    </message>
+    <message>
+        <source>%1 must have finite coordinates within %2 mm of 0, not (%3, %4, %5)</source>
+        <translation>%1 debe tener coordenadas finitas, a %2 mm de 0 como máximo, no (%3, %4, %5)</translation>
+    </message>
+    <message>
+        <source>%1 must be from %2 mm to %3 mm, not %4</source>
+        <translation>%1 debe ser de %2 mm a %3 mm, no %4</translation>
+    </message>
+    <message>
+        <source>the deflection</source>
+        <translation>la deflexión</translation>
+    </message>
+    <message>
+        <source>the angular deflection must be more than 0 and at most %1 degrees, not %2</source>
+        <translation>la deflexión angular debe ser mayor que 0 y de %1 grados como máximo, no %2</translation>
+    </message>
+    <message>
+        <source>%1 are the same point, (%2, %3, %4)</source>
+        <translation>%1 son el mismo punto, (%2, %3, %4)</translation>
+    </message>
+    <message>
+        <source>%1 must be a finite direction, not (%2, %3, %4)</source>
+        <translation>%1 debe dar una dirección finita, no (%2, %3, %4)</translation>
+    </message>
+    <message>
+        <source>the cutters were cancelled</source>
+        <translation>se cancelaron los cortadores</translation>
+    </message>
+    <message>
+        <source>No cutter for &apos;%1&apos;: %2</source>
+        <translation>No hay cortador para “%1”: %2</translation>
+    </message>
+    <message>
+        <source>No head for &apos;%1&apos;: %2</source>
+        <translation>No hay cabeza para “%1”: %2</translation>
+    </message>
+    <message>
+        <source>No halo frame: %1</source>
+        <translation>No hay montura para el halo: %1</translation>
+    </message>
+    <message>
+        <source>the halo was cancelled</source>
+        <translation>se canceló el halo</translation>
+    </message>
+    <message>
+        <source>the gems along a curve were cancelled</source>
+        <translation>se cancelaron las gemas a lo largo de una curva</translation>
+    </message>
+    <message>
+        <source>No %1 fits along &apos;%2&apos; with a %3 mm gap</source>
+        <translation>Ninguna gema “%1” cabe a lo largo de “%2” con una separación de %3 mm</translation>
+    </message>
+    <message>
+        <source>The stones along &apos;%1&apos; cannot keep a %2 mm gap on &apos;%3&apos;</source>
+        <translation>Las piedras a lo largo de “%1” no pueden mantener una separación de %2 mm en “%3”</translation>
+    </message>
+    <message>
+        <source>No point of &apos;%1&apos; for stone %2 along &apos;%3&apos;: %4</source>
+        <translation>“%1” no tiene un punto para la piedra %2 a lo largo de “%3”: %4</translation>
+    </message>
+    <message>
+        <source>Stone %1 along &apos;%2&apos; cannot sit on &apos;%3&apos; there</source>
+        <translation>La piedra %1 a lo largo de “%2” no puede apoyarse ahí en “%3”</translation>
+    </message>
+    <message>
+        <source>cutting the seats was cancelled</source>
+        <translation>se canceló el tallado de los asientos</translation>
+    </message>
+    <message>
+        <source>No gem touches &apos;%1&apos;: no seat was cut</source>
+        <translation>Ninguna gema toca “%1”: no se talló ningún asiento</translation>
+    </message>
+    <message>
+        <source>the pavé was cancelled</source>
+        <translation>se canceló el pavé</translation>
+    </message>
+    <message>
+        <source>No %1 fits in &apos;%2&apos; with a %3 mm gap and margin</source>
+        <translation>Ninguna gema “%1” cabe en “%2” con una separación y un margen de %3 mm</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; lies over no part of &apos;%2&apos;</source>
+        <translation>“%1” no queda sobre ninguna parte de “%2”</translation>
+    </message>
+    <message>
+        <source>The stones in &apos;%1&apos; cannot keep a %2 mm gap on &apos;%3&apos;</source>
+        <translation>Las piedras en “%1” no pueden mantener una separación de %2 mm en “%3”</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; outlines no region: %2</source>
+        <translation>“%1” no delimita ninguna región: %2</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; has no faces</source>
+        <translation>“%1” no tiene caras</translation>
+    </message>
+    <message>
+        <source>A stone cannot sit on &apos;%1&apos; there</source>
+        <translation>Una piedra no puede apoyarse ahí en “%1”</translation>
+    </message>
+    <message>
+        <source>A bead would stand apart from &apos;%1&apos;: nothing was set</source>
+        <translation>Un grano quedaría separado de “%1”: no se colocó nada</translation>
+    </message>
+    <message>
+        <source>the import was cancelled</source>
+        <translation>se canceló la importación</translation>
+    </message>
+    <message>
+        <source>no folder can be made for it: %1</source>
+        <translation>no se puede crear una carpeta para ello: %1</translation>
+    </message>
+    <message>
+        <source>the render was cancelled</source>
+        <translation>se canceló el render</translation>
+    </message>
+    <message>
+        <source>the import of %1</source>
+        <translation>la importación (%1)</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <extracomment>%1 is an object of a file, %2 what is wrong with it (&quot;has no face&quot;).</extracomment>
+        <translation>%1: no se puede convertir: %2</translation>
+    </message>
+    <message>
+        <source>is not valid in Rhino&apos;s terms</source>
+        <translation>no es válido según Rhino</translation>
+    </message>
+    <message>
+        <source>is not valid in Rhino&apos;s terms: %1</source>
+        <translation>no es válido según Rhino: %1</translation>
+    </message>
+    <message>
+        <source>cannot be added to a Rhino model</source>
+        <translation>no se puede agregar a un modelo de Rhino</translation>
+    </message>
+    <message>
+        <source>holds faces and curves outside them, which no one Rhino object does</source>
+        <translation>contiene caras y además curvas fuera de ellas, y ningún objeto de Rhino contiene ambas cosas</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; %2</source>
+        <extracomment>%1 is the name of an object, %2 what is wrong with it (&quot;holds…&quot;).</extracomment>
+        <translation>no se puede convertir “%1”: %2</translation>
+    </message>
+    <message>
+        <source>has an edge with no curve in space between two vertices</source>
+        <translation>tiene una arista sin curva en el espacio entre dos vértices</translation>
+    </message>
+    <message>
+        <source>has an edge whose curve cannot be made a NURBS curve</source>
+        <translation>tiene una arista cuya curva no se puede pasar a NURBS</translation>
+    </message>
+    <message>
+        <source>cannot be made NURBS</source>
+        <translation>no se puede pasar a NURBS</translation>
+    </message>
+    <message>
+        <source>has a curve that branches, which no one Rhino curve follows</source>
+        <translation>tiene una curva que se ramifica, y ninguna curva de Rhino lo hace</translation>
+    </message>
+    <message>
+        <source>holds no face and no curve</source>
+        <translation>no contiene ninguna cara ni ninguna curva</translation>
+    </message>
+    <message>
+        <source>has an edge whose curve on a face cannot be made a NURBS curve</source>
+        <translation>tiene una arista cuya curva sobre una cara no se puede pasar a NURBS</translation>
+    </message>
+    <message>
+        <source>has a face boundary of no edge</source>
+        <translation>tiene un borde de cara sin aristas</translation>
+    </message>
+    <message>
+        <source>has a face boundary that does not close</source>
+        <translation>tiene un borde de cara que no cierra</translation>
+    </message>
+    <message>
+        <source>has a face boundary whose edges cannot be made to meet</source>
+        <translation>tiene un borde de cara cuyas aristas no se pueden unir</translation>
+    </message>
+    <message>
+        <source>has a degenerated edge that is not along a side of its face</source>
+        <translation>tiene una arista degenerada que no va a lo largo de un lado de su cara</translation>
+    </message>
+    <message>
+        <source>has a face whose surface cannot be made a NURBS surface</source>
+        <translation>tiene una cara cuya superficie no se puede pasar a NURBS</translation>
+    </message>
+    <message>
+        <source>has a face with no boundary</source>
+        <translation>tiene una cara sin borde</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>
@@ -1230,10 +2548,6 @@
         <translation>Cortadores</translation>
     </message>
     <message>
-        <source>No cutter for &apos;%1&apos;: %2</source>
-        <translation>No hay cortador para “%1”: %2</translation>
-    </message>
-    <message>
         <source>Cutter — %1</source>
         <translation>Cortador — %1</translation>
     </message>
@@ -1252,10 +2566,6 @@
     <message>
         <source>Heads</source>
         <translation>Cabezas</translation>
-    </message>
-    <message>
-        <source>No head for &apos;%1&apos;: %2</source>
-        <translation>No hay cabeza para “%1”: %2</translation>
     </message>
     <message>
         <source>Head — %1</source>
@@ -1294,10 +2604,6 @@
         <translation>Halo — %1</translation>
     </message>
     <message>
-        <source>No halo frame: %1</source>
-        <translation>No hay montura para el halo: %1</translation>
-    </message>
-    <message>
         <source>The gap between the girdles is 0 mm or more</source>
         <translation>La separación entre los filetines es de 0 mm o más</translation>
     </message>
@@ -1332,22 +2638,6 @@
     <message>
         <source>Added %1 gems along &apos;%2&apos;, neighbouring girdles %3 mm apart at the nearest</source>
         <translation>Se agregaron %1 gemas a lo largo de “%2”; los filetines vecinos quedan a %3 mm como mínimo</translation>
-    </message>
-    <message>
-        <source>No %1 fits along &apos;%2&apos; with a %3 mm gap</source>
-        <translation>Ninguna gema “%1” cabe a lo largo de “%2” con una separación de %3 mm</translation>
-    </message>
-    <message>
-        <source>The stones along &apos;%1&apos; cannot keep a %2 mm gap on &apos;%3&apos;</source>
-        <translation>Las piedras a lo largo de “%1” no pueden mantener una separación de %2 mm en “%3”</translation>
-    </message>
-    <message>
-        <source>No point of &apos;%1&apos; for stone %2 along &apos;%3&apos;: %4</source>
-        <translation>“%1” no tiene un punto para la piedra %2 a lo largo de “%3”: %4</translation>
-    </message>
-    <message>
-        <source>Stone %1 along &apos;%2&apos; cannot sit on &apos;%3&apos; there</source>
-        <translation>La piedra %1 a lo largo de “%2” no puede apoyarse ahí en “%3”</translation>
     </message>
     <message>
         <source>Moved 1 object</source>
@@ -1414,10 +2704,6 @@
         <translation>Tallar asientos</translation>
     </message>
     <message>
-        <source>No gem touches &apos;%1&apos;: no seat was cut</source>
-        <translation>Ninguna gema toca “%1”: no se talló ningún asiento</translation>
-    </message>
-    <message>
         <source>%1: 1 object is selected</source>
         <translation>%1: hay 1 objeto seleccionado</translation>
     </message>
@@ -1446,18 +2732,6 @@
         <translation>Escriba un comando; Tab lo completa</translation>
     </message>
     <message>
-        <source>No %1 fits in &apos;%2&apos; with a %3 mm gap and margin</source>
-        <translation>Ninguna gema “%1” cabe en “%2” con una separación y un margen de %3 mm</translation>
-    </message>
-    <message>
-        <source>&apos;%1&apos; lies over no part of &apos;%2&apos;</source>
-        <translation>“%1” no queda sobre ninguna parte de “%2”</translation>
-    </message>
-    <message>
-        <source>The stones in &apos;%1&apos; cannot keep a %2 mm gap on &apos;%3&apos;</source>
-        <translation>Las piedras en “%1” no pueden mantener una separación de %2 mm en “%3”</translation>
-    </message>
-    <message>
         <source>Set 1 stone in &apos;%1&apos;</source>
         <translation>Se colocó 1 piedra en “%1”</translation>
     </message>
@@ -1480,22 +2754,6 @@
     <message>
         <source>%1, %2, neighbouring girdles %3 mm apart at the nearest</source>
         <translation>%1, %2; los filetines vecinos quedan a %3 mm como mínimo</translation>
-    </message>
-    <message>
-        <source>&apos;%1&apos; outlines no region: %2</source>
-        <translation>“%1” no delimita ninguna región: %2</translation>
-    </message>
-    <message>
-        <source>&apos;%1&apos; has no faces</source>
-        <translation>“%1” no tiene caras</translation>
-    </message>
-    <message>
-        <source>A stone cannot sit on &apos;%1&apos; there</source>
-        <translation>Una piedra no puede apoyarse ahí en “%1”</translation>
-    </message>
-    <message>
-        <source>A bead would stand apart from &apos;%1&apos;: nothing was set</source>
-        <translation>Un grano quedaría separado de “%1”: no se colocó nada</translation>
     </message>
     <message>
         <source>The gap between the girdles is 0 to %1 mm</source>
@@ -2788,10 +4046,6 @@
     <message>
         <source>That object no longer exists.</source>
         <translation>Ese objeto ya no existe.</translation>
-    </message>
-    <message>
-        <source>no folder can be made for it: %1</source>
-        <translation>no se puede crear una carpeta para ello: %1</translation>
     </message>
     <message>
         <source>Blender is saving a scene: wait for it, or stop it</source>

@@ -29,7 +29,6 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
-#include <format>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -41,6 +40,7 @@
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -85,8 +85,9 @@ std::expected<std::vector<core::Point3>, GeometryError> outline_points(const Top
         const BRepAdaptor_Curve adaptor{edges.Current()};
         const GCPnts_TangentialDeflection along{adaptor, kOutlineAngle, kOutlineDeflection.value()};
         if (along.NbPoints() < 2) {
-            return detail::fail(GeometryErrorKind::KernelFailure,
-                                "an edge of the region could not be followed");
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                core::marked("Message", "an edge of the region could not be followed"));
         }
         std::vector<core::Point3> edge;
         edge.reserve(static_cast<std::size_t>(along.NbPoints()));
@@ -142,25 +143,35 @@ Shape wire_of(const TopoDS_Edge& edge) {
 std::expected<void, GeometryError> check_run(std::span<const core::Point3> points, bool closed) {
     const std::size_t least = closed ? 3 : 2;
     if (points.size() < least) {
-        return detail::fail(GeometryErrorKind::InvalidArgument,
-                            std::format("{} curve needs at least {} points, not {}",
-                                        closed ? "a closed" : "an open", least, points.size()));
+        if (closed) {
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "a closed curve needs at least %1 points, not %2"), least,
+                points.size());
+        }
+        return detail::fail(
+            GeometryErrorKind::InvalidArgument,
+            core::marked("Message", "an open curve needs at least %1 points, not %2"), least,
+            points.size());
     }
     for (std::size_t index = 0; index < points.size(); ++index) {
-        if (auto checked = detail::check_point(std::format("point {}", index + 1), points[index]);
+        if (auto checked = detail::check_point(
+                core::Message{core::marked("Message", "point %1"), index + 1}, points[index]);
             !checked) {
             return checked;
         }
         if (index > 0) {
-            if (auto apart = detail::check_apart(std::format("points {} and {}", index, index + 1),
-                                                 points[index - 1], points[index]);
+            if (auto apart = detail::check_apart(
+                    core::Message{core::marked("Message", "points %1 and %2"), index, index + 1},
+                    points[index - 1], points[index]);
                 !apart) {
                 return apart;
             }
         }
     }
     if (closed) {
-        return detail::check_apart("the last point and the first", points.back(), points.front());
+        return detail::check_apart(core::phrase("Message", "the last point and the first"),
+                                   points.back(), points.front());
     }
     return {};
 }
@@ -189,14 +200,14 @@ double circumradius(const core::Point3& a, const core::Point3& b, const core::Po
 /// the kernel's reference-counted objects astray (a false
 /// clang-analyzer-cplusplus.NewDelete report, as in surface.cpp).
 std::expected<std::vector<core::Point3>, GeometryError> region_points(const TopoDS_Shape& shape) {
-    std::expected<std::vector<core::Point3>, GeometryError> points =
-        detail::fail(GeometryErrorKind::InvalidArgument, "the region must be a curve");
+    std::expected<std::vector<core::Point3>, GeometryError> points = detail::fail(
+        GeometryErrorKind::InvalidArgument, core::marked("Message", "the region must be a curve"));
     const std::optional<TopoDS_Wire> wire = as_wire(shape);
     if (wire && BRep_Tool::IsClosed(*wire)) {
         points = outline_points(*wire);
     } else if (wire) {
-        points =
-            detail::fail(GeometryErrorKind::InvalidArgument, "the region must be a closed curve");
+        points = detail::fail(GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "the region must be a closed curve"));
     }
     return points;
 }
@@ -206,9 +217,10 @@ std::expected<std::vector<core::Point3>, GeometryError> region_points(const Topo
 std::expected<Shape, GeometryError> make_line(const core::Point3& from,
                                               const core::Point3& to) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        if (auto checked = detail::first_failure({detail::check_point("the start", from),
-                                                  detail::check_point("the end", to),
-                                                  detail::check_apart("the ends", from, to)});
+        if (auto checked = detail::first_failure(
+                {detail::check_point(core::phrase("Message", "the start"), from),
+                 detail::check_point(core::phrase("Message", "the end"), to),
+                 detail::check_apart(core::phrase("Message", "the ends"), from, to)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
@@ -237,15 +249,17 @@ std::expected<Shape, GeometryError> make_circle(const core::Point3& centre,
                                                 const core::Vector3& normal,
                                                 core::Millimetres radius) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        if (auto checked = detail::first_failure({detail::check_point("the centre", centre),
-                                                  detail::check_length("the radius", radius)});
+        if (auto checked = detail::first_failure(
+                {detail::check_point(core::phrase("Message", "the centre"), centre),
+                 detail::check_length(core::phrase("Message", "the radius"), radius)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
-        return detail::to_direction("the normal", normal).transform([&](const gp_Dir& direction) {
-            const gp_Circ circle{gp_Ax2{detail::to_gp(centre), direction}, radius.value()};
-            return wire_of(BRepBuilderAPI_MakeEdge{circle}.Edge());
-        });
+        return detail::to_direction(core::phrase("Message", "the normal"), normal)
+            .transform([&](const gp_Dir& direction) {
+                const gp_Circ circle{gp_Ax2{detail::to_gp(centre), direction}, radius.value()};
+                return wire_of(BRepBuilderAPI_MakeEdge{circle}.Edge());
+            });
     });
 }
 
@@ -253,18 +267,24 @@ std::expected<Shape, GeometryError> make_arc(const core::Point3& start, const co
                                              const core::Point3& end) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         if (auto checked = detail::first_failure(
-                {detail::check_point("the start", start),
-                 detail::check_point("the middle", through), detail::check_point("the end", end),
-                 detail::check_apart("the start and the middle", start, through),
-                 detail::check_apart("the middle and the end", through, end),
-                 detail::check_apart("the start and the end", start, end)});
+                {detail::check_point(core::phrase("Message", "the start"), start),
+                 detail::check_point(core::phrase("Message", "the middle"), through),
+                 detail::check_point(core::phrase("Message", "the end"), end),
+                 detail::check_apart(core::phrase("Message", "the start and the middle"), start,
+                                     through),
+                 detail::check_apart(core::phrase("Message", "the middle and the end"), through,
+                                     end),
+                 detail::check_apart(core::phrase("Message", "the start and the end"), start,
+                                     end)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         if (distance_to_line(through, start, end) < kModelingTolerance.value()) {
-            return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "an arc's three points lie on one line: no circle passes "
-                                "through them");
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                core::marked("Message",
+                             "an arc's three points lie on one line: no circle passes "
+                             "through them"));
         }
         // Three points all but on one line lie on a vast circle, which the
         // arc may go most of the way round: its radius is a size, held to
@@ -273,13 +293,15 @@ std::expected<Shape, GeometryError> make_arc(const core::Point3& start, const co
             radius > kModelingExtent.value()) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("an arc's circle may have a radius of {} mm at most, not {}",
-                            kModelingExtent.value(), radius));
+                core::marked("Message",
+                             "an arc's circle may have a radius of %1 mm at most, not %2"),
+                kModelingExtent.value(), radius);
         }
         const GC_MakeArcOfCircle arc{detail::to_gp(start), detail::to_gp(through),
                                      detail::to_gp(end)};
         if (!arc.IsDone()) {
-            return detail::fail(GeometryErrorKind::KernelFailure, "the arc could not be made");
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                core::marked("Message", "the arc could not be made"));
         }
         return wire_of(BRepBuilderAPI_MakeEdge{arc.Value()}.Edge());
     });
@@ -299,8 +321,9 @@ std::expected<Shape, GeometryError> make_interpolated_curve(std::span<const core
         GeomAPI_Interpolate interpolate{array, closed, kModelingTolerance.value()};
         interpolate.Perform();
         if (!interpolate.IsDone()) {
-            return detail::fail(GeometryErrorKind::KernelFailure,
-                                "no curve could be fitted through the points");
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                core::marked("Message", "no curve could be fitted through the points"));
         }
         return wire_of(BRepBuilderAPI_MakeEdge{interpolate.Curve()}.Edge());
     });
@@ -310,20 +333,21 @@ std::expected<Shape, GeometryError> make_rectangle(const core::Point3& corner,
                                                    const core::Point3& opposite) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         if (auto checked = detail::first_failure(
-                {detail::check_point("the corner", corner),
-                 detail::check_point("the opposite corner", opposite),
-                 detail::check_length("the width",
+                {detail::check_point(core::phrase("Message", "the corner"), corner),
+                 detail::check_point(core::phrase("Message", "the opposite corner"), opposite),
+                 detail::check_length(core::phrase("Message", "the width"),
                                       core::Millimetres{std::abs(opposite.x - corner.x)}),
-                 detail::check_length("the height",
+                 detail::check_length(core::phrase("Message", "the height"),
                                       core::Millimetres{std::abs(opposite.y - corner.y)})});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         if (std::abs(opposite.z - corner.z) >= kModelingTolerance.value()) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("a rectangle's corners must be at one height, not z "
-                                            "{} and {}",
-                                            corner.z, opposite.z));
+                                core::marked("Message",
+                                             "a rectangle's corners must be at one height, not z "
+                                             "%1 and %2"),
+                                corner.z, opposite.z);
         }
         BRepBuilderAPI_MakePolygon polygon{
             gp_Pnt{corner.x, corner.y, corner.z}, gp_Pnt{opposite.x, corner.y, corner.z},
@@ -342,32 +366,36 @@ bool is_curve(const Shape& shape) noexcept {
 std::expected<SampledCurve, GeometryError> sample_curve(const Shape& curve,
                                                         core::Millimetres step) noexcept {
     return detail::guarded([&]() -> std::expected<SampledCurve, GeometryError> {
-        if (auto checked = detail::check_length("the step", step); !checked) {
+        if (auto checked = detail::check_length(core::phrase("Message", "the step"), step);
+            !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         const std::optional<TopoDS_Wire> wire = as_wire(detail::ShapeAccess::occt(curve));
         if (!wire) {
-            return detail::fail(GeometryErrorKind::InvalidArgument, "the shape must be a curve");
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::marked("Message", "the shape must be a curve"));
         }
         const BRepAdaptor_CompCurve adaptor{*wire};
         const double length = GCPnts_AbscissaPoint::Length(adaptor);
         if (!std::isfinite(length) || length <= 0.0) {
-            return detail::fail(GeometryErrorKind::KernelFailure,
-                                "the curve's length could not be measured");
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                core::marked("Message", "the curve's length could not be measured"));
         }
         const double spans = std::ceil(length / step.value());
         if (!(spans < static_cast<double>(kSampleCap))) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("a step of {} mm along a curve {} mm long needs more than {} points",
-                            step.value(), length, kSampleCap));
+                core::marked("Message",
+                             "a step of %1 mm along a curve %2 mm long needs more than %3 points"),
+                step.value(), length, kSampleCap);
         }
         // Both ends: one point more than the spans between them.
         const auto count = static_cast<int>(spans) + 1;
         const GCPnts_UniformAbscissa uniform{adaptor, count};
         if (!uniform.IsDone() || uniform.NbPoints() != count) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                "the curve could not be divided evenly");
+                                core::marked("Message", "the curve could not be divided evenly"));
         }
         SampledCurve sampled{.points = {}, .closed = BRep_Tool::IsClosed(*wire)};
         // A closed curve ends where it starts: that point once.
@@ -395,7 +423,8 @@ std::expected<PlaneOutline, GeometryError> plane_outline(const Shape& curve) noe
         const core::Vector3 normal = newell_normal(*points);
         const double twice_area = std::hypot(normal.x, normal.y, normal.z);
         if (points->size() < kLeastOutline || !(twice_area > tolerance * tolerance)) {
-            return detail::fail(GeometryErrorKind::InvalidArgument, "the region encloses no area");
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::marked("Message", "the region encloses no area"));
         }
         const core::Vector3 unit{
             .x = normal.x / twice_area, .y = normal.y / twice_area, .z = normal.z / twice_area};
@@ -407,7 +436,7 @@ std::expected<PlaneOutline, GeometryError> plane_outline(const Shape& curve) noe
         });
         if (!flat) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "the region must lie in a plane");
+                                core::marked("Message", "the region must lie in a plane"));
         }
         constexpr core::Vector3 kAlongX{.x = 1.0, .y = 0.0, .z = 0.0};
         constexpr core::Vector3 kAlongY{.x = 0.0, .y = 1.0, .z = 0.0};
@@ -415,7 +444,7 @@ std::expected<PlaneOutline, GeometryError> plane_outline(const Shape& curve) noe
             core::Frame::make(middle, unit, std::abs(unit.x) > kNearlyAlongX ? kAlongY : kAlongX);
         if (!plane) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "the region's plane has no frame");
+                                core::marked("Message", "the region's plane has no frame"));
         }
         PlaneOutline flat_outline{.plane = *plane, .outline = {}};
         flat_outline.outline.points.reserve(points->size());

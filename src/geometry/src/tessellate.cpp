@@ -25,6 +25,7 @@
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -56,12 +57,14 @@ std::expected<void, GeometryError> append_face(const TopoDS_Face& face, core::Me
     TopLoc_Location location;
     const auto& triangulation = BRep_Tool::Triangulation(face, location);
     if (triangulation.IsNull()) {
-        return fail(GeometryErrorKind::KernelFailure, "a face has no triangles");
+        return fail(GeometryErrorKind::KernelFailure,
+                    core::marked("Message", "a face has no triangles"));
     }
 
     const std::size_t base = mesh.positions.size();
     if (static_cast<std::size_t>(triangulation->NbNodes()) > kMaxPositions - base) {
-        return fail(GeometryErrorKind::KernelFailure, "the mesh is too large");
+        return fail(GeometryErrorKind::KernelFailure,
+                    core::marked("Message", "the mesh is too large"));
     }
 
     // The triangulation is stored in the face's own frame; its location
@@ -130,7 +133,7 @@ std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
     }
     const BRepMesh_IncrementalMesh mesher{shape, deflection.value(), false, angular};
     if (!mesher.IsDone()) {
-        return fail(GeometryErrorKind::KernelFailure, "meshing failed");
+        return fail(GeometryErrorKind::KernelFailure, core::marked("Message", "meshing failed"));
     }
 
     core::Mesh mesh;

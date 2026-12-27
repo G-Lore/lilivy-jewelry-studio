@@ -46,7 +46,7 @@ Gem stone(Cut cut, double size, const Frame& frame = Frame::world()) {
 }
 
 double volume_of(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << (shape ? "" : shape.error().message);
+    EXPECT_TRUE(shape.has_value()) << (shape ? "" : shape.error().message.text());
     if (!shape) {
         return 0.0;
     }
@@ -86,7 +86,7 @@ TEST(Cutter, EveryCutMakesASolid) {
     for (const core::CutFacts& each : core::kCuts) {
         const Gem gem = stone(each.cut, 6.0);
         const auto cutter = make_cutter(gem, CutterSpec::standard());
-        ASSERT_TRUE(cutter.has_value()) << each.key << ": " << cutter.error().message;
+        ASSERT_TRUE(cutter.has_value()) << each.key << ": " << cutter.error().message.text();
         EXPECT_TRUE(is_solids(*cutter)) << each.key;
         const double enclosed = volume_of(cutter);
         EXPECT_GT(enclosed, core::volume(gem)) << each.key;

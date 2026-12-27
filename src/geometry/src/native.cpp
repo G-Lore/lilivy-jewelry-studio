@@ -43,6 +43,7 @@
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/display.hpp"
@@ -581,7 +582,7 @@ bool ManifestReader::take_name(const Scalar& value, std::string& into) {
         return wrong();
     }
     if (const auto why = name_refusal(*text)) {
-        return refuse(std::format("the manifest's {} {}", place(), *why));
+        return refuse(std::format("the manifest's {} {}", place(), why->text()));
     }
     into = *text;
     return true;
@@ -1058,7 +1059,7 @@ std::expected<Edit, std::string> gem_edit(const ManifestObject& object, const Ma
     }
     auto drawn = display(shape, deflection);
     if (!drawn) {
-        return std::unexpected(std::format(" cannot be drawn: {}", drawn.error().message));
+        return std::unexpected(std::format(" cannot be drawn: {}", drawn.error().message.text()));
     }
     return detail::EditAccess::add(edits::AddObject{.name = object.name,
                                                     .layer = layer,
@@ -1079,8 +1080,7 @@ std::expected<Edit, std::string> object_edit(const ManifestObject& object, core:
     }
     auto edit = Edit::add_object(object.name, layer, shape, deflection, role_of(object));
     if (!edit) {
-        return std::unexpected(
-            std::format(" cannot be drawn: {}", std::move(edit).error().message));
+        return std::unexpected(std::format(" cannot be drawn: {}", edit.error().message.text()));
     }
     return *std::move(edit);
 }
@@ -1171,11 +1171,13 @@ std::expected<Shape, std::string> read_shape(std::string blob) {
         TopoDS_Shape shape;
         BinTools::Read(shape, stream);
         if (shape.IsNull()) {
-            return detail::fail(GeometryErrorKind::InvalidArgument, "holds no shape");
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::Message::verbatim("holds no shape"));
         }
         // All of the blob is the shape: nothing is left unread.
         if (stream.peek() != std::istringstream::traits_type::eof()) {
-            return detail::fail(GeometryErrorKind::InvalidArgument, "goes on after its shape ends");
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::Message::verbatim("goes on after its shape ends"));
         }
         if (auto why = detail::import_refusal(shape)) {
             return detail::fail(GeometryErrorKind::InvalidArgument, *std::move(why));
@@ -1183,7 +1185,7 @@ std::expected<Shape, std::string> read_shape(std::string blob) {
         return detail::ShapeAccess::wrap(shape);
     });
     if (!read) {
-        return std::unexpected(std::move(read).error().message);
+        return std::unexpected(read.error().message.text());
     }
     return *std::move(read);
 }
@@ -1226,25 +1228,31 @@ nlohmann::ordered_json gem_manifest(const core::Gem& gem) {
 
 /// The manifest of `document`, or why it cannot be written: what the
 /// reader would refuse.
-std::expected<std::string, std::string> write_manifest(const Document& document) {
+std::expected<std::string, core::Message> write_manifest(const Document& document) {
+    const auto refuse = []<typename... Values>(core::TextFor<sizeof...(Values)> text,
+                                               const Values&... values) {
+        return std::unexpected(core::Message{text, values...});
+    };
     const auto layers = document.layers().layers();
     const auto objects = document.model().objects();
     if (layers.size() > kNativeLayerCap) {
-        return std::unexpected(
-            std::format("the document has more than {} layers, the most a document file holds",
-                        kNativeLayerCap));
+        return refuse(
+            core::marked("Message",
+                         "the document has more than %1 layers, the most a document file holds"),
+            kNativeLayerCap);
     }
     if (objects.size() > kNativeObjectCap) {
-        return std::unexpected(
-            std::format("the document has more than {} objects, the most a document file holds",
-                        kNativeObjectCap));
+        return refuse(
+            core::marked("Message",
+                         "the document has more than %1 objects, the most a document file holds"),
+            kNativeObjectCap);
     }
 
     nlohmann::ordered_json written_layers = nlohmann::ordered_json::array();
     for (std::size_t index = 0; index < layers.size(); ++index) {
         const core::Layer& layer = layers[index];
         if (const auto why = name_refusal(layer.name)) {
-            return std::unexpected(std::format("the name of layer {} {}", index + 1, *why));
+            return refuse(core::marked("Message", "the name of layer %1 %2"), index + 1, *why);
         }
         nlohmann::ordered_json written = nlohmann::ordered_json::object();
         written["name"] = layer.name;
@@ -1258,11 +1266,11 @@ std::expected<std::string, std::string> write_manifest(const Document& document)
     for (std::size_t index = 0; index < objects.size(); ++index) {
         const Object& object = objects[index];
         if (const auto why = name_refusal(object.name)) {
-            return std::unexpected(std::format("the name of object {} {}", index + 1, *why));
+            return refuse(core::marked("Message", "the name of object %1 %2"), index + 1, *why);
         }
         const auto layer = document.layers().position(object.layer);
         if (!layer) {
-            return std::unexpected(std::format("object {} is on no layer", index + 1));
+            return refuse(core::marked("Message", "object %1 is on no layer"), index + 1);
         }
         nlohmann::ordered_json written = nlohmann::ordered_json::object();
         written["name"] = object.name;
@@ -1317,54 +1325,64 @@ bool write_file(std::ofstream& out, const std::string& manifest,
 using detail::file_error;
 using detail::utf8;
 
-/// Why a file larger than `kNativeFileCap` is refused: unread when `is` is
-/// "is", unwritten when it is "would be".
-std::string too_large(std::string_view is = "is") {
-    constexpr std::uintmax_t kMebibyte = std::uintmax_t{1024} * 1024;
-    return std::format("the file {} larger than {} MiB, the most a document file may be", is,
-                       kNativeFileCap / kMebibyte);
+constexpr std::uintmax_t kMebibyte = std::uintmax_t{1024} * 1024;
+
+/// Why a file larger than `kNativeFileCap` is not read.
+core::Message too_large() {
+    return core::Message{
+        core::marked("Message", "the file is larger than %1 MiB, the most a document file may be"),
+        kNativeFileCap / kMebibyte};
 }
 
 // --- The reader -----------------------------------------------------------------
 
+/// Why a file that breaks the format is refused. `detail`, what is wrong in
+/// it, stays in English in every language: it is of use to whoever mends the
+/// file or this reader, not to who only wants it open.
+core::Message damaged(std::string_view detail) {
+    return core::Message{core::marked("Message", "the file cannot be read: %1"), detail};
+}
+
 /// The header and the manifest of the file `in` holds, `left` bytes of it
 /// still to read; or why they are refused.
-std::expected<Manifest, std::string> read_manifest(std::istream& in, std::uintmax_t& left) {
+std::expected<Manifest, core::Message> read_manifest(std::istream& in, std::uintmax_t& left) {
     const auto magic = take(in, left, kMagic.size());
     if (!magic || !std::ranges::equal(*magic, kMagic)) {
-        return std::unexpected("the file is not a Lilivy document");
+        return std::unexpected(
+            core::Message{core::marked("Message", "the file is not a Lilivy document")});
     }
     const auto version = take_number(in, left, kVersionBytes);
     const auto length = take_number(in, left, kLengthBytes);
     if (!version || !length) {
-        return std::unexpected("the file's header is cut short");
+        return std::unexpected(damaged("the file's header is cut short"));
     }
     if (*version > kNativeVersion) {
-        return std::unexpected(
-            std::format("the file is of format version {}, newer than this "
-                        "version reads ({}): it was written by a newer Lilivy",
-                        *version, kNativeVersion));
+        return std::unexpected(core::Message{
+            core::marked("Message",
+                         "the file is of format version %1, newer than this version reads (%2): it "
+                         "was written by a newer Lilivy"),
+            *version, kNativeVersion});
     }
     if (*version == 0) {
-        return std::unexpected("the file states format version 0, which does not exist");
+        return std::unexpected(damaged("the file states format version 0, which does not exist"));
     }
     if (*length > kNativeManifestCap) {
         return std::unexpected(
-            std::format("the manifest is longer than {} bytes", kNativeManifestCap));
+            damaged(std::format("the manifest is longer than {} bytes", kNativeManifestCap)));
     }
     if (*length > left) {
-        return std::unexpected("the manifest's length runs past the end of the file");
+        return std::unexpected(damaged("the manifest's length runs past the end of the file"));
     }
     const auto text = take(in, left, *length);
     if (!text) {
-        return std::unexpected("the manifest is cut short");
+        return std::unexpected(damaged("the manifest is cut short"));
     }
-    return parse_manifest(*text, static_cast<std::uint32_t>(*version));
+    return parse_manifest(*text, static_cast<std::uint32_t>(*version)).transform_error(damaged);
 }
 
 /// The shape table of the file `in` holds, `left` bytes of it still to
 /// read, every shape read and checked, as `manifest`'s indices name them;
-/// or why it is refused. The table must end the file.
+/// or what is damaged in it. The table must end the file.
 std::expected<std::vector<Shape>, std::string> read_shapes(std::istream& in, std::uintmax_t& left,
                                                            const Manifest& manifest) {
     const auto count = take_number(in, left, kLengthBytes);
@@ -1414,13 +1432,14 @@ std::expected<Document, GeometryError> read_document(std::istream& in, std::uint
                                                      const std::string& name,
                                                      core::Millimetres deflection) noexcept {
     return guarded([&]() -> std::expected<Document, GeometryError> {
-        const auto refuse = [&name](std::string_view what) {
-            return fail(GeometryErrorKind::InvalidArgument, std::format("{}: {}", name, what));
+        const auto refuse = [&name](const core::Message& what) {
+            return fail(GeometryErrorKind::InvalidArgument, core::marked("Message", "%1: %2"), name,
+                        what);
         };
         if (!std::isfinite(deflection.value()) || deflection.value() < kDeflectionFloor.value()) {
             return fail(GeometryErrorKind::InvalidArgument,
-                        std::format("the deflection must be at least {} mm, not {}",
-                                    kDeflectionFloor.value(), deflection.value()));
+                        core::marked("Message", "the deflection must be at least %1 mm, not %2"),
+                        kDeflectionFloor.value(), deflection.value());
         }
         if (size > kNativeFileCap) {
             return refuse(too_large());
@@ -1432,11 +1451,11 @@ std::expected<Document, GeometryError> read_document(std::istream& in, std::uint
         }
         const auto shapes = read_shapes(in, left, *manifest);
         if (!shapes) {
-            return refuse(shapes.error());
+            return refuse(damaged(shapes.error()));
         }
         auto document = build(*manifest, *shapes, deflection);
         if (!document) {
-            return refuse(document.error());
+            return refuse(damaged(document.error()));
         }
         return *std::move(document);
     });
@@ -1455,9 +1474,10 @@ std::expected<void, GeometryError> save_document(const std::filesystem::path& pa
         // a file is never written that cannot be read back.
         if (manifest->size() > kNativeManifestCap) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              std::format("the manifest would be longer than {} bytes, the most "
-                                          "a document file holds",
-                                          kNativeManifestCap));
+                              core::marked("Message",
+                                           "the manifest would be longer than %1 bytes, the most "
+                                           "a document file holds"),
+                              kNativeManifestCap);
         }
         std::uintmax_t file_size =
             kMagic.size() + kVersionBytes + kLengthBytes + manifest->size() + kLengthBytes;
@@ -1470,7 +1490,12 @@ std::expected<void, GeometryError> save_document(const std::filesystem::path& pa
             blobs.push_back(std::move(blob).str());
             file_size += kLengthBytes + blobs.back().size();
             if (file_size > kNativeFileCap) {
-                return file_error(path, GeometryErrorKind::InvalidArgument, too_large("would be"));
+                return file_error(
+                    path, GeometryErrorKind::InvalidArgument,
+                    core::marked("Message",
+                                 "the file would be larger than %1 MiB, the most a document file "
+                                 "may be"),
+                    kNativeFileCap / kMebibyte);
             }
         }
 
@@ -1483,20 +1508,20 @@ std::expected<void, GeometryError> save_document(const std::filesystem::path& pa
             // Nothing was made, so nothing is removed: what holds the name
             // is not ours.
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file cannot be written");
+                              core::marked("Message", "the file cannot be written"));
         }
         std::error_code ignored;
         if (!write_file(out, *manifest, blobs)) {
             std::filesystem::remove(written, ignored);
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file cannot be written");
+                              core::marked("Message", "the file cannot be written"));
         }
         std::error_code error;
         std::filesystem::rename(written, path, error);
         if (error) {
             std::filesystem::remove(written, ignored);
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file cannot be replaced");
+                              core::marked("Message", "the file cannot be replaced"));
         }
         return {};
     });
@@ -1508,24 +1533,29 @@ std::expected<Document, GeometryError> load_document(const std::filesystem::path
         std::error_code error;
         const auto status = std::filesystem::status(path, error);
         if (status.type() == std::filesystem::file_type::not_found) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "there is no such file");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "there is no such file"));
         }
         if (error) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be read");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "the file cannot be read"));
         }
         if (status.type() != std::filesystem::file_type::regular) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "it is not a file");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "it is not a file"));
         }
         const std::uintmax_t size = std::filesystem::file_size(path, error);
         if (error) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be read");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "the file cannot be read"));
         }
         if (size > kNativeFileCap) {
             return file_error(path, GeometryErrorKind::InvalidArgument, too_large());
         }
         std::ifstream file{path, std::ios::binary};
         if (!file) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "the file cannot be read");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "the file cannot be read"));
         }
         return detail::read_document(file, size, utf8(path.filename()), deflection);
     });

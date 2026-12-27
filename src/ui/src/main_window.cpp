@@ -53,6 +53,7 @@
 
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/layer.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -71,6 +72,7 @@
 #include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/gumball.hpp"
 #include "lilivy/ui/interchange.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/osnap.hpp"
@@ -689,7 +691,7 @@ bool MainWindow::open_from(const QString& path) {
     }
     auto loaded = geometry::load_document(to_path(path), kDisplayDeflection);
     if (!loaded) {
-        report(QString::fromStdString(loaded.error().message));
+        report(translated(loaded.error().message));
         return false;
     }
     // Before the replacement, whose `changed` sets the title; put back if
@@ -735,7 +737,7 @@ bool MainWindow::save_to(const QString& path) {
     // The message names the file, and says why: an I/O failure, or a
     // document the format cannot hold (a name or a count past its caps).
     if (auto saved = geometry::save_document(to_path(path), document_->document()); !saved) {
-        report(QString::fromStdString(saved.error().message));
+        report(translated(saved.error().message));
         return false;
     }
     document_->mark_clean();
@@ -773,9 +775,9 @@ bool MainWindow::import_from(const QString& path) {
             // A cancel is the runner's to say; a refusal, the status bar's,
             // as before the import was a job.
             if (!imported && interrupt.stopped()) {
-                return std::unexpected{
-                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
-                                            .message = "the import was cancelled"}};
+                return std::unexpected{geometry::GeometryError{
+                    .kind = geometry::GeometryErrorKind::Cancelled,
+                    .message = core::phrase("Message", "the import was cancelled")}};
             }
             return Landing{[window, file, imported = std::move(imported)]() mutable {
                 if (!window) {
@@ -854,7 +856,7 @@ bool MainWindow::export_in_job(const QString& path, std::span<const geometry::Ob
         geometry::ExportObject& object = (*objects)[index];
         auto shape = geometry::isolated(object.shape);
         if (!shape) {
-            report(QString::fromStdString(shape.error().message));
+            report(translated(shape.error().message));
             return false;
         }
         inputs.push_back({.id = ids[index], .shape = *shape, .mesh = {}});
@@ -947,7 +949,7 @@ bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& opt
         }
         auto shape = geometry::isolated(object->get().shape);
         if (!shape) {
-            refusal = QString::fromStdString(shape.error().message);
+            refusal = translated(shape.error().message);
             break;
         }
         inputs.push_back({.id = id, .shape = *std::move(shape), .mesh = {}});

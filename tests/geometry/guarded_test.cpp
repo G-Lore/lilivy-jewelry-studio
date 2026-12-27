@@ -21,8 +21,8 @@ using Result = std::expected<int, GeometryError>;
 void expect_kernel_failure(const Result& result, const std::string& expected_text) {
     ASSERT_FALSE(result.has_value()) << "the operation returned " << *result;
     EXPECT_EQ(result.error().kind, GeometryErrorKind::KernelFailure);
-    EXPECT_NE(result.error().message.find(expected_text), std::string::npos)
-        << result.error().message;
+    EXPECT_NE(result.error().message.text().find(expected_text), std::string::npos)
+        << result.error().message.text();
 }
 
 // The message names the kernel's exception type, which says which of its
@@ -47,7 +47,7 @@ TEST(Guarded, AnyOtherThrownValueBecomesAnError) {
 
 TEST(Guarded, ResultPassesThrough) {
     const Result result = detail::guarded([]() -> Result { return 42; });
-    ASSERT_TRUE(result.has_value()) << result.error().message;
+    ASSERT_TRUE(result.has_value()) << result.error().message.text();
     EXPECT_EQ(*result, 42);
 }
 

@@ -26,10 +26,10 @@
 
 #include <cstddef>
 #include <memory>
-#include <string>
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/message.hpp"
 #include "make_handle.hpp"
 #include "rhino_include.hpp"
 #include "rhino_out_parts.hpp"
@@ -69,7 +69,7 @@ std::unique_ptr<ON_NurbsCurve> edge_curve(const opencascade::handle<Geom_Curve>&
 
 /// A B-rep edge for each edge of `parts` that is not degenerated. False,
 /// with `failure` set, if one cannot be made.
-bool add_edges(Parts& parts, std::string& failure) {
+bool add_edges(Parts& parts, core::Message& failure) {
     ON_Brep& brep = *parts.brep;
     parts.edge_at.assign(static_cast<std::size_t>(parts.edges.Extent()) + 1, -1);
     for (int index = 1; index <= parts.edges.Extent(); ++index) {
@@ -86,13 +86,15 @@ bool add_edges(Parts& parts, std::string& failure) {
         const opencascade::handle<Geom_Curve>& curve =
             BRep_Tool::Curve(forward, location, from, to);
         if (first.IsNull() || last.IsNull() || curve.IsNull()) {
-            failure = "has an edge with no curve in space between two vertices";
+            failure =
+                core::phrase("Message", "has an edge with no curve in space between two vertices");
             return false;
         }
         std::unique_ptr<ON_NurbsCurve> made = edge_curve(
             curve, from, to, location, BRep_Tool::Pnt(first), BRep_Tool::Pnt(last), false);
         if (made == nullptr) {
-            failure = "has an edge whose curve cannot be made a NURBS curve";
+            failure =
+                core::phrase("Message", "has an edge whose curve cannot be made a NURBS curve");
             return false;
         }
         const int start = vertex_index(parts, first);
@@ -109,11 +111,11 @@ bool add_edges(Parts& parts, std::string& failure) {
 
 }  // namespace
 
-std::unique_ptr<ON_Brep> brep_of(const TopoDS_Shape& shape, std::string& failure) {
+std::unique_ptr<ON_Brep> brep_of(const TopoDS_Shape& shape, core::Message& failure) {
     // On a copy: the shape given, the caller's, is never changed.
     BRepBuilderAPI_NurbsConvert converted{shape, true};
     if (!converted.IsDone()) {
-        failure = "cannot be made NURBS";
+        failure = core::phrase("Message", "cannot be made NURBS");
         return {};
     }
     const TopoDS_Shape& nurbs = converted.Shape();
@@ -178,10 +180,11 @@ std::unique_ptr<ON_Curve> joined(std::vector<std::unique_ptr<ON_NurbsCurve>> pie
 
 }  // namespace
 
-std::vector<std::unique_ptr<ON_Curve>> curves_of(const TopoDS_Shape& shape, std::string& failure) {
+std::vector<std::unique_ptr<ON_Curve>> curves_of(const TopoDS_Shape& shape,
+                                                 core::Message& failure) {
     std::vector<std::unique_ptr<ON_Curve>> curves;
     const auto unmade = [&failure, &curves] {
-        failure = "has an edge whose curve cannot be made a NURBS curve";
+        failure = core::phrase("Message", "has an edge whose curve cannot be made a NURBS curve");
         curves.clear();
         return std::move(curves);
     };
@@ -203,7 +206,8 @@ std::vector<std::unique_ptr<ON_Curve>> curves_of(const TopoDS_Shape& shape, std:
             pieces.push_back(std::move(piece));
         }
         if (std::cmp_not_equal(pieces.size(), edges)) {
-            failure = "has a curve that branches, which no one Rhino curve follows";
+            failure = core::phrase("Message",
+                                   "has a curve that branches, which no one Rhino curve follows");
             curves.clear();
             return curves;
         }
@@ -223,7 +227,7 @@ std::vector<std::unique_ptr<ON_Curve>> curves_of(const TopoDS_Shape& shape, std:
         curves.push_back(std::move(piece));
     }
     if (curves.empty()) {
-        failure = "holds no face and no curve";
+        failure = core::phrase("Message", "holds no face and no curve");
     }
     return curves;
 }

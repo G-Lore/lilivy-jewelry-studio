@@ -22,6 +22,7 @@
 #include "guarded.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/ring_profile.hpp"
 #include "lilivy/core/ring_size.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -52,8 +53,9 @@ std::expected<core::Frame, GeometryError> frame_at(const core::RingSize& size, d
     auto frame = core::Frame::make(core::Point3{.x = radius * out.x, .y = 0.0, .z = radius * out.z},
                                    normal, kFinger);
     if (!frame) {
-        return detail::fail(GeometryErrorKind::KernelFailure,
-                            "the profile's place on the rail could not be found");
+        return detail::fail(
+            GeometryErrorKind::KernelFailure,
+            core::marked("Message", "the profile's place on the rail could not be found"));
     }
     return *frame;
 }
@@ -121,9 +123,11 @@ std::expected<Shape, GeometryError> make_shank(const core::RingSize& size,
             });
         }
         if (!alike(bottom, top)) {
-            return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "the bottom and top profiles must be built alike, segment for "
-                                "segment: a line for a line and an arc for an arc");
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                core::marked("Message",
+                             "the bottom and top profiles must be built alike, segment for "
+                             "segment: a line for a line and an arc for an arc"));
         }
         // Bottom, side, top, side, as the rail runs; it closes on the bottom.
         const core::ProfileOutline side = mean(bottom, top);
