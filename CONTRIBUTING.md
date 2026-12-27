@@ -655,7 +655,8 @@ and of their options.
 
 **A new language** is one value of `ui::Language` with its key and title,
 its two files, listed in `src/ui/CMakeLists.txt`, and its column in the
-glossary.
+glossary. The `language` suite then checks its menus' letters, and
+`language_fit` that its texts fit the window.
 
 ## Local hooks — install them
 

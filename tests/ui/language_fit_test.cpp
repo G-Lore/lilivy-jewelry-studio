@@ -165,7 +165,7 @@ class LanguageFitTest final : public QObject {
 private:
     static void every_language() {
         QTest::addColumn<QString>("key");
-        for (const Language language : {Language::English, Language::Spanish}) {
+        for (const Language language : kLanguages) {
             const QString key = language_key(language);
             QTest::newRow(qPrintable(key)) << key;
         }
