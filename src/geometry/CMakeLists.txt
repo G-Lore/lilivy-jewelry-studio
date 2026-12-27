@@ -28,6 +28,7 @@ add_library(lilivy_geometry STATIC
     src/polyhedron_solid.cpp
     src/primitives.cpp
     src/print.cpp
+    src/profile.cpp
     src/profile_wire.cpp
     src/progress.cpp
     src/render_mesh.cpp
