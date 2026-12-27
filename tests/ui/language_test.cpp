@@ -152,6 +152,17 @@ QString mnemonic(const QString& text) {
     return marked.match(text).captured(1).toLower();
 }
 
+/// Whether two of `texts` take the same letter with Alt.
+bool share_a_letter(const QStringList& texts) {
+    QStringList letters;
+    for (const QString& text : texts) {
+        if (const QString letter = mnemonic(text); !letter.isEmpty()) {
+            letters << letter;
+        }
+    }
+    return letters.removeDuplicates() > 0;
+}
+
 /// The whole of the Command panel's log.
 QString log_text(const CommandPanel& panel) {
     const auto* log = panel.findChild<QPlainTextEdit*>(u"command_log"_s);
@@ -912,13 +923,11 @@ private Q_SLOTS:
         DocumentController document;
         const MainWindow window(document);
         const auto taken_twice = [](const QList<QAction*>& actions) {
-            QStringList letters;
+            QStringList texts;
             for (const QAction* action : actions) {
-                if (const QString letter = mnemonic(action->text()); !letter.isEmpty()) {
-                    letters << letter;
-                }
+                texts << action->text();
             }
-            return letters.removeDuplicates() > 0;
+            return share_a_letter(texts);
         };
         const QStringList menus{u"file"_s, u"edit"_s, u"view"_s};
         for (const QString& name : menus) {
@@ -929,6 +938,66 @@ private Q_SLOTS:
         const auto* const bar = window.findChild<QMenuBar*>(u"menus"_s);
         QVERIFY(bar != nullptr);
         QVERIFY(!taken_twice(bar->actions()));
+    }
+
+    // Nor two of what one of Qt's own menus or dialogs shows at a time. A
+    // number's menu is a line of text's with two entries more, and Select All
+    // its own.
+    void no_two_of_qts_texts_take_the_same_letter_data() {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QStringList>("shown");
+        const std::vector<std::pair<QString, QStringList>> places{
+            {u"number"_s,
+             {u"QLineEdit: &Undo"_s, u"QLineEdit: &Redo"_s, u"QLineEdit: Cu&t"_s,
+              u"QLineEdit: &Copy"_s, u"QLineEdit: &Paste"_s, u"QAbstractSpinBox: &Select All"_s,
+              u"QAbstractSpinBox: &Step up"_s, u"QAbstractSpinBox: Step &down"_s}},
+            {u"text"_s,
+             {u"QWidgetTextControl: &Undo"_s, u"QWidgetTextControl: &Redo"_s,
+              u"QWidgetTextControl: Cu&t"_s, u"QWidgetTextControl: &Copy"_s,
+              u"QWidgetTextControl: &Paste"_s, u"QWidgetTextControl: Copy &Link Location"_s}},
+            {u"open a file"_s,
+             {u"QFileDialog: &Look in:"_s, u"QFileDialog: File &name:"_s,
+              u"QFileDialog: Files of &type:"_s, u"QFileDialog: &Open"_s}},
+            {u"save a file"_s,
+             {u"QFileDialog: &Look in:"_s, u"QFileDialog: File &name:"_s,
+              u"QFileDialog: Files of &type:"_s, u"QFileDialog: &Save"_s}},
+            {u"choose a folder"_s,
+             {u"QFileDialog: &Look in:"_s, u"QFileDialog: Files of &type:"_s,
+              u"QFileDialog: &Choose"_s}},
+            {u"file"_s,
+             {u"QFileDialog: &Rename"_s, u"QFileDialog: &Delete"_s,
+              u"QFileDialog: Show &hidden files"_s, u"QFileDialog: &New Folder"_s}},
+            {u"question"_s,
+             {u"QPlatformTheme: &Yes"_s, u"QPlatformTheme: Yes to &All"_s, u"QPlatformTheme: &No"_s,
+              u"QPlatformTheme: N&o to All"_s}},
+            {u"colour"_s,
+             {u"QColorDialog: &Basic colors"_s, u"QColorDialog: &Pick Screen Color"_s,
+              u"QColorDialog: &Custom colors"_s, u"QColorDialog: &Add to Custom Colors"_s,
+              u"QColorDialog: Hu&e:"_s, u"QColorDialog: &Sat:"_s, u"QColorDialog: &Val:"_s,
+              u"QColorDialog: &Red:"_s, u"QColorDialog: &Green:"_s, u"QColorDialog: Bl&ue:"_s,
+              u"QColorDialog: A&lpha channel:"_s, u"QColorDialog: &HTML:"_s}}};
+        for (const Language language : kLanguages) {
+            if (language == Language::English) {
+                continue;  // Qt's own words, and its own letters.
+            }
+            for (const auto& [place, shown] : places) {
+                const QString key = language_key(language);
+                QTest::newRow(qPrintable(key + u' ' + place)) << key << shown;
+            }
+        }
+    }
+    void no_two_of_qts_texts_take_the_same_letter() {
+        QFETCH(QString, key);
+        QFETCH(QStringList, shown);
+        QStringList translations;
+        for (const Written& message : written_in(u":/lilivy/translations/qt_%1.ts"_s.arg(key))) {
+            if (shown.contains(message.context + u": "_s + message.source)) {
+                QVERIFY2(!mnemonic(message.translation).isEmpty(), qPrintable(message.source));
+                translations << message.translation;
+            }
+        }
+        QCOMPARE(translations.size(), shown.size());
+        QVERIFY2(!share_a_letter(translations), qPrintable(translations.join(u", "_s)));
     }
 };
 
