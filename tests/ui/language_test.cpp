@@ -15,6 +15,7 @@
 #include <QList>
 #include <QLocale>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QObject>
 #include <QPlainTextEdit>
@@ -258,6 +259,15 @@ bool add(TsTranslator& translator, const QByteArray& text) {
 
 class LanguageTest final : public QObject {
     Q_OBJECT
+
+private:
+    static void every_language() {
+        QTest::addColumn<QString>("key");
+        for (const Language language : {Language::English, Language::Spanish}) {
+            const QString key = language_key(language);
+            QTest::newRow(qPrintable(key)) << key;
+        }
+    }
 
 private Q_SLOTS:
     // The other tests expect English, and no setting.
@@ -868,8 +878,10 @@ private Q_SLOTS:
         QCOMPARE(spanish.document().layers().layers().size(), 1U);
     }
 
+    void no_two_entries_of_a_menu_take_the_same_letter_data() { every_language(); }
     void no_two_entries_of_a_menu_take_the_same_letter() {
-        install_language(application(), Language::Spanish);
+        QFETCH(QString, key);
+        install_language(application(), *std::ranges::find(kLanguages, key, language_key));
         DocumentController document;
         const MainWindow window(document);
         const auto taken_twice = [](const QList<QAction*>& actions) {
@@ -887,6 +899,9 @@ private Q_SLOTS:
             QVERIFY2(menu != nullptr, qPrintable(name));
             QVERIFY2(!taken_twice(menu->actions()), qPrintable(name));
         }
+        const auto* const bar = window.findChild<QMenuBar*>(u"menus"_s);
+        QVERIFY(bar != nullptr);
+        QVERIFY(!taken_twice(bar->actions()));
     }
 };
 
