@@ -16,6 +16,7 @@ std::unique_ptr<QObject> make_geometry_jobs_tests();
 std::unique_ptr<QObject> make_gumball_tests();
 std::unique_ptr<QObject> make_icons_tests();
 std::unique_ptr<QObject> make_language_tests();
+std::unique_ptr<QObject> make_language_fit_tests();
 std::unique_ptr<QObject> make_layers_panel_tests();
 std::unique_ptr<QObject> make_make_child_tests();
 std::unique_ptr<QObject> make_properties_panel_tests();

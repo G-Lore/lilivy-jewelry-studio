@@ -246,6 +246,7 @@ lilivy_set_warnings(lilivy_fake_blender)
 set(lilivy_ui_suites
     settings:3
     main_window:3
+    language_fit:3
     settings_end_to_end
     command_panel:3
     gumball

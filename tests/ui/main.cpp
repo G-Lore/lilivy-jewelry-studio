@@ -83,6 +83,7 @@ constexpr std::array kSuites{
     Suite{"theme", &lilivy::ui::test::make_theme_tests},
     Suite{"icons", &lilivy::ui::test::make_icons_tests},
     Suite{"language", &lilivy::ui::test::make_language_tests},
+    Suite{"language_fit", &lilivy::ui::test::make_language_fit_tests},
     Suite{"render_run", &lilivy::ui::test::make_render_run_tests},
     Suite{"render_order", &lilivy::ui::test::make_render_order_tests},
     Suite{"render_panel", &lilivy::ui::test::make_render_panel_tests},

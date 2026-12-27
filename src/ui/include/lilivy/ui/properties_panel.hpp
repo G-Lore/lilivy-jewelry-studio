@@ -20,6 +20,7 @@ class QComboBox;
 class QEvent;
 class QFormLayout;
 class QLabel;
+class QResizeEvent;
 
 namespace lilivy::ui {
 
@@ -42,6 +43,10 @@ enum class ObjectKind : std::uint8_t {
 /// their shared layer or "Varies", and the size, volume and counts of them all together. A volume
 /// the kernel refuses shows a dash, with the reason as its tooltip. Numbers have a
 /// decimal point in every language (`install_language`).
+///
+/// A long name, count of kinds or proportions breaks into lines, and the panel asks for the
+/// height that takes at its width: it is no wider for them. A name of more than a few lines
+/// has its middle left out, and is whole in its tooltip.
 ///
 /// When any object shown is metal (`core::Metal`), a Metal row names its alloy, or says
 /// "Varies" when the objects are of several alloys or some are plain; and a Weight row gives
@@ -85,6 +90,7 @@ public:
 protected:
     /// Keeps the wheel from changing the layer combo.
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     /// What the kernel says of one geometry.
@@ -114,6 +120,8 @@ private:
 
     /// Shows the selection, or the document when nothing is selected.
     void refresh();
+    /// Makes the least height what the rows shown take at the width there is.
+    void ask_for_height();
     void show_nothing();
     void show_objects();
     /// Shows the metal and weight rows, or hides them when no object shown
