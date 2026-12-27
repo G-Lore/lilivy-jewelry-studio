@@ -2,6 +2,113 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="es" sourcelanguage="en">
 <context>
+    <name>Message</name>
+    <message>
+        <source>%1 or %2</source>
+        <translation>%1 o %2</translation>
+    </message>
+    <message>
+        <source>%1 is not a usable length: &apos;%2&apos;</source>
+        <translation>%1 no es una longitud válida: “%2”</translation>
+    </message>
+    <message>
+        <source>Unknown unit &apos;%1&apos; in &apos;%2&apos;: lengths are in mm</source>
+        <translation>Unidad desconocida “%1” en “%2”: las longitudes van en mm</translation>
+    </message>
+    <message>
+        <source>&lt;%1&gt; must be a length, not &apos;%2&apos;</source>
+        <translation>&lt;%1&gt; debe ser una longitud, no “%2”</translation>
+    </message>
+    <message>
+        <source>&lt;%1&gt; must be a point x,y or x,y,z, not &apos;%2&apos;</source>
+        <translation>&lt;%1&gt; debe ser un punto x,y o x,y,z, no “%2”</translation>
+    </message>
+    <message>
+        <source>A coordinate is missing in &apos;%1&apos;</source>
+        <translation>Falta una coordenada en “%1”</translation>
+    </message>
+    <message>
+        <source>A point has at most three coordinates: &apos;%1&apos;</source>
+        <translation>Un punto tiene como máximo tres coordenadas: “%1”</translation>
+    </message>
+    <message>
+        <source>A coordinate of &lt;%1&gt;</source>
+        <translation>Una coordenada de &lt;%1&gt;</translation>
+    </message>
+    <message>
+        <source>&lt;%1&gt; must be a whole number, 1 or more, not &apos;%2&apos;</source>
+        <translation>&lt;%1&gt; debe ser un número entero, 1 o más, no “%2”</translation>
+    </message>
+    <message>
+        <source>&lt;%1&gt; must be a number with no unit, not &apos;%2&apos;</source>
+        <translation>&lt;%1&gt; debe ser un número sin unidad, no “%2”</translation>
+    </message>
+    <message>
+        <source>Unknown unit &apos;%1&apos; in &apos;%2&apos;: angles are in %3</source>
+        <translation>Unidad desconocida “%1” en “%2”: los ángulos van en %3</translation>
+    </message>
+    <message>
+        <source>&lt;%1&gt; must be an angle in degrees, not &apos;%2&apos;</source>
+        <translation>&lt;%1&gt; debe ser un ángulo en grados, no “%2”</translation>
+    </message>
+    <message>
+        <source>&lt;%1&gt; must be a number, not &apos;%2&apos;</source>
+        <translation>&lt;%1&gt; debe ser un número, no “%2”</translation>
+    </message>
+    <message>
+        <source>Expected a command, not &apos;%1&apos;</source>
+        <translation>Se esperaba un comando, no “%1”</translation>
+    </message>
+    <message>
+        <source>Expected %1 after &apos;%2&apos;</source>
+        <translation>Se esperaba %1 después de “%2”</translation>
+    </message>
+    <message>
+        <source>Unknown command &apos;%1&apos;</source>
+        <translation>Comando desconocido: “%1”</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; has no &apos;%2&apos;: expected %3</source>
+        <translation>“%1” no tiene “%2”: se esperaba %3</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; is ambiguous: %2</source>
+        <translation>“%1” es ambiguo: %2</translation>
+    </message>
+    <message>
+        <source>Missing &lt;%1&gt;; usage: %2</source>
+        <translation>Falta &lt;%1&gt;; uso: %2</translation>
+    </message>
+    <message>
+        <source>Too many arguments; usage: %1</source>
+        <translation>Demasiados argumentos; uso: %1</translation>
+    </message>
+    <message>
+        <source>This quote is never closed</source>
+        <translation>Estas comillas nunca se cierran</translation>
+    </message>
+    <message>
+        <source>Expected a space after the closing quote</source>
+        <translation>Se esperaba un espacio después de las comillas de cierre</translation>
+    </message>
+    <message>
+        <source>Missing &lt;%1&gt;</source>
+        <translation>Falta &lt;%1&gt;</translation>
+    </message>
+    <message>
+        <source>Type one &lt;%1&gt; only</source>
+        <translation>Escriba un solo &lt;%1&gt;</translation>
+    </message>
+    <message>
+        <source>Type a command</source>
+        <translation>Escriba un comando</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; needs one of %2</source>
+        <translation>“%1” necesita uno de estos: %2</translation>
+    </message>
+</context>
+<context>
     <name>lilivy::ui::Alloys</name>
     <message>
         <source>24k gold</source>

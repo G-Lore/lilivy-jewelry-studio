@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 
 namespace lilivy::core {
@@ -74,16 +75,17 @@ bool starts_like_number(std::string_view text) noexcept {
     return !text.empty() && is_digit(text.front());
 }
 
-/// `words` as "a, b or c".
-std::string listed(std::span<const std::string> words) {
-    std::string result;
-    for (std::size_t index = 0; index < words.size(); ++index) {
-        if (index > 0) {
-            result += index + 1 == words.size() ? " or " : ", ";
-        }
-        result += words[index];
+/// `words`, one or more, as "a, b or c".
+Message listed(std::span<const std::string> words) {
+    const std::string& last = words.back();
+    if (words.size() == 1) {
+        return Message::verbatim(last);
     }
-    return result;
+    const std::span<const std::string> rest = words.first(words.size() - 1);
+    const std::string before = std::accumulate(
+        std::next(rest.begin()), rest.end(), rest.front(),
+        [](std::string text, const std::string& word) { return std::move(text) + ", " + word; });
+    return Message{marked("Message", "%1 or %2"), before, last};
 }
 
 /// How `spec` is typed: `box <x> <y> <z>`.
@@ -98,8 +100,11 @@ std::string usage(const CommandSpec& spec) {
                            });
 }
 
-std::unexpected<CommandError> error_at(std::size_t column, std::string message) {
-    return std::unexpected(CommandError{.column = column, .message = std::move(message)});
+/// The error at `column` that `text` says, with `values` in its places.
+template <typename... Values>
+std::unexpected<CommandError> error_at(std::size_t column, TextFor<sizeof...(Values)> text,
+                                       const Values&... values) {
+    return std::unexpected(CommandError{.column = column, .message = Message{text, values...}});
 }
 
 /// The column of the byte at `offset` in the text of `token`, a bare token
@@ -111,18 +116,18 @@ std::size_t column_in(const Token& token, std::size_t offset) {
 /// `text`, a number with an optional `mm`, as a length. `what` names it in
 /// messages and `column` is where `text` starts.
 std::expected<Millimetres, CommandError> length_of(std::string_view text, std::size_t column,
-                                                   const std::string& what) {
+                                                   const Message& what) {
     // from_chars also reads `inf` and `nan`, which are not lengths.
     double value = 0.0;
     const char* const end = std::to_address(text.end());
     const auto [rest, error] = std::from_chars(std::to_address(text.begin()), end, value);
     if (!starts_like_number(text) || error != std::errc{}) {
-        return error_at(column, what + " is not a usable length: '" + std::string(text) + "'");
+        return error_at(column, marked("Message", "%1 is not a usable length: '%2'"), what, text);
     }
     const std::string_view unit(rest, end);
     if (!unit.empty() && lowered(unit) != "mm") {
-        return error_at(column, "Unknown unit '" + std::string(unit) + "' in '" +
-                                    std::string(text) + "': lengths are in mm");
+        return error_at(column, marked("Message", "Unknown unit '%1' in '%2': lengths are in mm"),
+                        unit, text);
     }
     return Millimetres{value};
 }
@@ -131,18 +136,22 @@ std::expected<Millimetres, CommandError> length_of(std::string_view text, std::s
 std::expected<Millimetres, CommandError> to_length(const Token& token,
                                                    const ArgumentSpec& argument) {
     if (token.kind != TokenKind::Number) {
-        return error_at(token.column,
-                        "<" + argument.name + "> must be a length, not '" + token.text + "'");
+        return error_at(token.column, marked("Message", "<%1> must be a length, not '%2'"),
+                        argument.name, token.text);
     }
-    return length_of(token.text, token.column, "<" + argument.name + ">");
+    return length_of(token.text, token.column, Message::verbatim("<" + argument.name + ">"));
 }
 
 /// `token` as a point: `x,y,z`, or `x,y` with z 0. Each coordinate is
 /// reported at its own column.
 std::expected<Point3, CommandError> to_point(const Token& token, const ArgumentSpec& argument) {
-    const std::string usage_hint = "<" + argument.name + "> must be a point x,y or x,y,z";
+    const auto not_a_point = [&token, &argument] {
+        return error_at(token.column,
+                        marked("Message", "<%1> must be a point x,y or x,y,z, not '%2'"),
+                        argument.name, token.text);
+    };
     if (token.kind != TokenKind::Number) {
-        return error_at(token.column, usage_hint + ", not '" + token.text + "'");
+        return not_a_point();
     }
     constexpr std::size_t kMaxCoordinates = 3;
     std::array<double, kMaxCoordinates> coordinates{};
@@ -155,12 +164,16 @@ std::expected<Point3, CommandError> to_point(const Token& token, const ArgumentS
         // An empty part first: `1,2,3,` has a stray comma, not a fourth
         // coordinate.
         if (text.empty()) {
-            return error_at(column, "A coordinate is missing in '" + token.text + "'");
+            return error_at(column, marked("Message", "A coordinate is missing in '%1'"),
+                            token.text);
         }
         if (count == kMaxCoordinates) {
-            return error_at(column, "A point has at most three coordinates: '" + token.text + "'");
+            return error_at(column,
+                            marked("Message", "A point has at most three coordinates: '%1'"),
+                            token.text);
         }
-        const auto length = length_of(text, column, "A coordinate of <" + argument.name + ">");
+        const auto length = length_of(
+            text, column, Message{marked("Message", "A coordinate of <%1>"), argument.name});
         if (!length) {
             return std::unexpected(length.error());
         }
@@ -168,7 +181,7 @@ std::expected<Point3, CommandError> to_point(const Token& token, const ArgumentS
         ++count;
     }
     if (count < 2) {
-        return error_at(token.column, usage_hint + ", not '" + token.text + "'");
+        return not_a_point();
     }
     return Point3{.x = coordinates[0], .y = coordinates[1], .z = coordinates[2]};
 }
@@ -180,40 +193,46 @@ std::expected<std::uint32_t, CommandError> to_count(const Token& token,
     const char* const end = std::to_address(token.text.end());
     const auto [rest, error] = std::from_chars(token.text.data(), end, value);
     if (token.kind != TokenKind::Number || error != std::errc{} || rest != end || value == 0) {
-        return error_at(
-            token.column,
-            "<" + argument.name + "> must be a whole number, 1 or more, not '" + token.text + "'");
+        return error_at(token.column,
+                        marked("Message", "<%1> must be a whole number, 1 or more, not '%2'"),
+                        argument.name, token.text);
     }
     return value;
 }
 
 /// `token` as a number with an optional suffix `unit` (in any case), or
-/// none at all with an empty `unit`; `kind` names what it must be in
-/// messages ("an angle").
+/// none at all with an empty `unit`; `refusal` says what it must be, of the
+/// argument's name and the token's text.
 std::expected<double, CommandError> to_number(const Token& token, const ArgumentSpec& argument,
-                                              std::string_view unit, std::string_view kind) {
-    const std::string must = "<" + argument.name + "> must be " + std::string(kind);
+                                              std::string_view unit, TextFor<2> refusal) {
+    const auto refused = [&token, &argument, refusal] {
+        return error_at(token.column, refusal, argument.name, token.text);
+    };
     if (token.kind != TokenKind::Number) {
-        return error_at(token.column, must + ", not '" + token.text + "'");
+        return refused();
     }
     // from_chars also reads `inf` and `nan`, which are not numbers here.
     double value = 0.0;
     const char* const end = std::to_address(token.text.end());
     const auto [rest, error] = std::from_chars(token.text.data(), end, value);
     if (error != std::errc{} || !std::isfinite(value)) {
-        return error_at(token.column, must + ", not '" + token.text + "'");
+        return refused();
     }
     const std::string_view suffix(rest, end);
     // What follows the number is a unit only if it is a word: `1,0,0` is a
     // point, not 1 in a unit called `,0,0`.
     if (!suffix.empty() && std::isalpha(static_cast<unsigned char>(suffix.front())) == 0) {
-        return error_at(token.column, must + ", not '" + token.text + "'");
+        return refused();
     }
-    if (!suffix.empty() && (unit.empty() || lowered(suffix) != unit)) {
+    if (!suffix.empty() && unit.empty()) {
         return error_at(token.column,
-                        unit.empty() ? must + " with no unit, not '" + token.text + "'"
-                                     : "Unknown unit '" + std::string(suffix) + "' in '" +
-                                           token.text + "': angles are in " + std::string(unit));
+                        marked("Message", "<%1> must be a number with no unit, not '%2'"),
+                        argument.name, token.text);
+    }
+    if (!suffix.empty() && lowered(suffix) != unit) {
+        return error_at(token.column,
+                        marked("Message", "Unknown unit '%1' in '%2': angles are in %3"), suffix,
+                        token.text, unit);
     }
     return value;
 }
@@ -234,10 +253,13 @@ std::expected<Argument, CommandError> to_argument(const Token& token,
         case ArgumentKind::Count:
             return to_count(token, argument).transform(at);
         case ArgumentKind::Angle:
-            return to_number(token, argument, "deg", "an angle in degrees")
+            return to_number(token, argument, "deg",
+                             marked("Message", "<%1> must be an angle in degrees, not '%2'"))
                 .transform([&at](double value) { return at(Degrees{value}); });
         case ArgumentKind::Number:
-            return to_number(token, argument, "", "a number").transform(at);
+            return to_number(token, argument, "",
+                             marked("Message", "<%1> must be a number, not '%2'"))
+                .transform(at);
     }
     std::unreachable();
 }
@@ -249,10 +271,12 @@ std::expected<std::string, CommandError> choose(const Token& token,
                                                 std::span<const std::string> options,
                                                 const std::string& matched) {
     if (token.kind != TokenKind::Word) {
-        return error_at(token.column,
-                        matched.empty()
-                            ? "Expected a command, not '" + token.text + "'"
-                            : "Expected " + listed(options) + " after '" + matched + "'");
+        if (matched.empty()) {
+            return error_at(token.column, marked("Message", "Expected a command, not '%1'"),
+                            token.text);
+        }
+        return error_at(token.column, marked("Message", "Expected %1 after '%2'"), listed(options),
+                        matched);
     }
     std::string typed = lowered(token.text);
     if (std::ranges::contains(options, typed)) {
@@ -261,13 +285,16 @@ std::expected<std::string, CommandError> choose(const Token& token,
     std::vector<std::string> matches;
     std::ranges::copy_if(options, std::back_inserter(matches),
                          [&typed](const std::string& option) { return option.starts_with(typed); });
+    if (matches.empty() && matched.empty()) {
+        return error_at(token.column, marked("Message", "Unknown command '%1'"), token.text);
+    }
     if (matches.empty()) {
-        return error_at(token.column, matched.empty() ? "Unknown command '" + token.text + "'"
-                                                      : "'" + matched + "' has no '" + token.text +
-                                                            "': expected " + listed(options));
+        return error_at(token.column, marked("Message", "'%1' has no '%2': expected %3"), matched,
+                        token.text, listed(options));
     }
     if (matches.size() > 1) {
-        return error_at(token.column, "'" + token.text + "' is ambiguous: " + listed(matches));
+        return error_at(token.column, marked("Message", "'%1' is ambiguous: %2"), token.text,
+                        listed(matches));
     }
     return matches.front();
 }
@@ -284,12 +311,13 @@ std::expected<ParsedCommand, CommandError> arguments_of(const CommandSpec& spec,
     const auto required = static_cast<std::size_t>(std::ranges::count_if(
         specs, [](const ArgumentSpec& argument) { return !argument.optional; }));
     if (given.size() < required && !allow_missing) {
-        return error_at(end_column,
-                        "Missing <" + specs[given.size()].name + ">; usage: " + usage(spec));
+        return error_at(end_column, marked("Message", "Missing <%1>; usage: %2"),
+                        specs[given.size()].name, usage(spec));
     }
     const bool repeats = !specs.empty() && specs.back().repeats;
     if (given.size() > specs.size() && !repeats) {
-        return error_at(given[specs.size()].column, "Too many arguments; usage: " + usage(spec));
+        return error_at(given[specs.size()].column,
+                        marked("Message", "Too many arguments; usage: %1"), usage(spec));
     }
     ParsedCommand parsed{.handler = spec.handler, .name = spec.name, .arguments = {}};
     parsed.arguments.reserve(given.size());
@@ -333,12 +361,13 @@ std::expected<std::vector<Token>, CommandError> tokenize(std::string_view line) 
         if (line.substr(at).starts_with('"')) {
             const std::size_t close = line.find('"', at + 1);
             if (close == std::string_view::npos) {
-                return error_at(column, "This quote is never closed");
+                return error_at(column, marked("Message", "This quote is never closed"));
             }
             end = close + 1;
             if (end < line.size() &&
                 kSpaces.find(line.substr(end).front()) == std::string_view::npos) {
-                return error_at(column_of(line, end), "Expected a space after the closing quote");
+                return error_at(column_of(line, end),
+                                marked("Message", "Expected a space after the closing quote"));
             }
             tokens.push_back(Token{.kind = TokenKind::Quoted,
                                    .text = std::string(line.substr(at + 1, close - at - 1)),
@@ -394,10 +423,11 @@ std::expected<Argument, CommandError> parse_argument(std::string_view line,
         return std::unexpected(tokens.error());
     }
     if (tokens->empty()) {
-        return error_at(end_column(line), "Missing <" + argument.name + ">");
+        return error_at(end_column(line), marked("Message", "Missing <%1>"), argument.name);
     }
     if (tokens->size() > 1) {
-        return error_at(tokens->at(1).column, "Type one <" + argument.name + "> only");
+        return error_at(tokens->at(1).column, marked("Message", "Type one <%1> only"),
+                        argument.name);
     }
     return to_argument(tokens->front(), argument);
 }
@@ -427,7 +457,7 @@ std::expected<ParsedCommand, CommandError> CommandRegistry::parse_with(std::stri
         return std::unexpected(tokens.error());
     }
     if (tokens->empty()) {
-        return error_at(1, "Type a command");
+        return error_at(1, marked("Message", "Type a command"));
     }
 
     // Narrow the commands down one word at a time. Every candidate's name is
@@ -446,7 +476,8 @@ std::expected<ParsedCommand, CommandError> CommandRegistry::parse_with(std::stri
             }
         }
         if (word >= tokens->size()) {
-            return error_at(end_column(line), "'" + matched + "' needs one of " + listed(options));
+            return error_at(end_column(line), marked("Message", "'%1' needs one of %2"), matched,
+                            listed(options));
         }
         const auto chosen = choose(tokens->at(word), options, matched);
         if (!chosen) {
