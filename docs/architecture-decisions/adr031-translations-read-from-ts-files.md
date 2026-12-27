@@ -89,10 +89,33 @@ saved before would not have it, nor would a file from another program.
 - A text built from pieces cannot be translated. Sentences are written whole,
   with `%1` where a value goes.
 - `core`, `geometry` and `render` have no Qt, so the errors they word are in
-  English for now.
+  English for now. *Amended 2026-12-27:* they are translated too, below.
 - A layer that a person names "Gems" is taken for the gems' layer, as it
   already was, and now so is one named "Gemas", whatever the language.
 - A translation of one of those four names, once released, is not changed:
   designs made with it would no longer be found.
 - An upgrade of Qt or KDDockWidgets may reword a text of theirs, which then
   shows in English until `qt_<key>.ts` follows.
+
+## Amendment, 2026-12-27: the errors of the layers with no Qt
+
+An error of `core`, `geometry` or `render` carries a `core::Message`: its
+English text with places for values, and the values, each a text, a number or
+another message. `ui::translated` looks the text up, then puts the values in
+it, so a sentence may place them in another order, and "the radius" is
+translated inside the sentence that names it. `core::marked` and
+`core::phrase` mark a text for `lupdate`, as `tr` does, and refuse one with
+the wrong number of places when it is compiled.
+
+The ways rejected were a code for each error with its words in `ui`, which
+would part each of some 300 texts from the line that knows why it is said, and
+a translator handed down to the layers, which would make each error's text in
+the language of the moment, leaving no English to test or to report.
+
+What is wrong inside a file that is read stays in English, as a value of a
+translated sentence: it serves whoever mends the file. The words of the
+kernel, of openNURBS, of Blender and of the system stay as they give them.
+
+A name used as a value, "the radius", brings its article and its gender into
+a sentence that does not know them. A translation is worded so that nothing
+agrees with it or joins it ("%3: %1 %2 no tiene área").

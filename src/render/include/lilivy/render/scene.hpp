@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <optional>
 #include <stop_token>
-#include <string>
 #include <variant>
 #include <vector>
 
@@ -14,6 +13,7 @@
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 
 namespace lilivy::render {
 
@@ -31,8 +31,10 @@ enum class SceneErrorKind : std::uint8_t {
 
 /// Why a scene could not be made or written.
 struct SceneError {
-    SceneErrorKind kind;
-    std::string message;  ///< For a person to read; not stable, not for matching.
+    SceneErrorKind kind = SceneErrorKind::InvalidArgument;
+    /// For a person to read, in their language (`core::Message`); not stable,
+    /// not for matching.
+    core::Message message;
 };
 
 /// How every metal of a scene is finished.

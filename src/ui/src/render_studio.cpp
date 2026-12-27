@@ -204,7 +204,7 @@ std::expected<render::RenderScene, geometry::GeometryError> meshed(
     if (!scene) {
         return std::unexpected(
             geometry::GeometryError{.kind = geometry::GeometryErrorKind::InvalidArgument,
-                                    .message = core::Message::verbatim(scene.error().message)});
+                                    .message = std::move(scene).error().message});
     }
     return *std::move(scene);
 }
@@ -228,7 +228,7 @@ std::expected<void, geometry::GeometryError> written(const QTemporaryDir& folder
         !files) {
         return std::unexpected(
             geometry::GeometryError{.kind = geometry::GeometryErrorKind::KernelFailure,
-                                    .message = core::Message::verbatim(files.error().message)});
+                                    .message = std::move(files).error().message});
     }
     return {};
 }

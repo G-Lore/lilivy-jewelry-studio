@@ -61,6 +61,7 @@
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/standard_layers.hpp"
+#include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 #include "wait_for_job.hpp"
@@ -582,6 +583,16 @@ private Q_SLOTS:
         QVERIFY(wait_for_job(document));
         QCOMPARE(failed.count(), 1);
         QCOMPARE(failed.first().first().toString(), u"los sólidos no se superponen"_s);
+    }
+
+    // What `render` refuses, the size typed for a picture.
+    void a_render_refusal_is_in_the_language() {
+        install_language(application(), Language::Spanish);
+        StudioSettings settings = default_studio_settings();
+        const auto taken = take_word(settings, u"2x2"_s);
+        QVERIFY(!taken.has_value());
+        QCOMPARE(taken.error(),
+                 u"los lados de una imagen deben medir de 4 a 8192 píxeles, no 2 x 2"_s);
     }
 
     // The reason is in the language; what is wrong inside a damaged file

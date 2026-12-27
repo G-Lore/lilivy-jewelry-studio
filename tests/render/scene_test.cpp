@@ -44,7 +44,7 @@ TEST(ImageSizeMake, RefusesASideOutOfRange) {
 TEST(RenderSceneMake, KeepsWhatItIsGivenAndTheBoxAroundIt) {
     const auto scene = RenderScene::make(
         {metal(), gem()}, {shot(StandardView::Front), shot(StandardView::Top)}, kLook);
-    ASSERT_TRUE(scene.has_value()) << scene.error().message;
+    ASSERT_TRUE(scene.has_value()) << scene.error().message.text();
     EXPECT_EQ(scene->objects().size(), 2U);
     EXPECT_EQ(scene->shots().size(), 2U);
     EXPECT_EQ(scene->look().quality, Quality::Good);
@@ -62,7 +62,7 @@ std::string refusal(std::vector<RenderObject> objects, std::vector<Shot> shots) 
         return {};
     }
     EXPECT_EQ(scene.error().kind, SceneErrorKind::InvalidArgument);
-    return scene.error().message;
+    return scene.error().message.text();
 }
 
 TEST(RenderSceneMake, RefusesASceneWithNothingInIt) {

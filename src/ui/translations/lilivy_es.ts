@@ -1378,6 +1378,70 @@
         <translation>no se puede convertir “%1”: %2</translation>
     </message>
     <message>
+        <source>has no triangles</source>
+        <translation>no tiene triángulos</translation>
+    </message>
+    <message>
+        <source>has a triangle with a corner that is not there</source>
+        <translation>tiene un triángulo con un vértice que no existe</translation>
+    </message>
+    <message>
+        <source>has a point that is too far away, or nowhere</source>
+        <translation>tiene un punto demasiado lejos o que no está en ningún lugar</translation>
+    </message>
+    <message>
+        <source>has normals for some points and not for others</source>
+        <translation>tiene normales en unos puntos y no en otros</translation>
+    </message>
+    <message>
+        <source>has a normal that is not a direction</source>
+        <translation>tiene una normal que no es una dirección</translation>
+    </message>
+    <message>
+        <source>a picture&apos;s sides must be from %1 to %2 pixels, not %3 x %4</source>
+        <translation>los lados de una imagen deben medir de %1 a %2 píxeles, no %3 x %4</translation>
+    </message>
+    <message>
+        <source>object %1 %2</source>
+        <translation>el objeto %1 %2</translation>
+    </message>
+    <message>
+        <source>there is nothing to render</source>
+        <translation>no hay nada que renderizar</translation>
+    </message>
+    <message>
+        <source>the design is too small to render</source>
+        <translation>el diseño es demasiado pequeño para renderizarlo</translation>
+    </message>
+    <message>
+        <source>there is no view to render</source>
+        <translation>no hay ninguna vista que renderizar</translation>
+    </message>
+    <message>
+        <source>the camera of shot %1 is too far away, or nowhere</source>
+        <translation>la cámara de la toma %1 está demasiado lejos o no está en ningún lugar</translation>
+    </message>
+    <message>
+        <source>%1 cannot be written</source>
+        <translation>no se puede escribir %1</translation>
+    </message>
+    <message>
+        <source>the scene&apos;s folder cannot be made</source>
+        <translation>no se puede crear la carpeta de la escena</translation>
+    </message>
+    <message>
+        <source>the scene&apos;s folder cannot be read</source>
+        <translation>no se puede leer la carpeta de la escena</translation>
+    </message>
+    <message>
+        <source>the scene&apos;s folder is not empty</source>
+        <translation>la carpeta de la escena no está vacía</translation>
+    </message>
+    <message>
+        <source>the scene was cancelled</source>
+        <translation>se canceló la escena</translation>
+    </message>
+    <message>
         <source>has an edge with no curve in space between two vertices</source>
         <translation>tiene una arista sin curva en el espacio entre dos vértices</translation>
     </message>

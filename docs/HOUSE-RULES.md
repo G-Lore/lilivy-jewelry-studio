@@ -190,12 +190,13 @@ run · `convention` = discipline, not machine-checked.
   `geometry`, which converts the kernel's exceptions to `std::expected` at
   its boundary. `convention` (`core` links nothing else) ·
   [ARCHITECTURE.md](ARCHITECTURE.md)
-- **Every text of the interface is whole, goes through `tr`, and has its
-  translation in every language** in the change that adds it; what is typed
+- **Every text of the interface is whole, goes through `tr` (or
+  `core::Message`, in a layer with no Qt), and has its translation in every
+  language** in the change that adds it; what is typed
   in the command line stays in English. `CI`
   (`scripts/check-translations.sh`: missing, unfinished or orphaned texts,
   and places for values that differ) for the files, `convention` for a text
-  that never went through `tr` ·
+  that went through neither ·
   [CONTRIBUTING.md](../CONTRIBUTING.md) §Adding or translating a text,
   [ADR031](architecture-decisions/adr031-translations-read-from-ts-files.md)
 - **Physical quantities are strong types** (`Millimetres`, never a bare

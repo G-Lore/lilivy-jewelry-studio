@@ -61,6 +61,9 @@ Rules marked **[tool]** are enforced automatically in CI and block merges.
    calls the library and converted to `std::expected`.
 3. Functions that cannot fail are `noexcept`.
 4. `assert` is only for internal logic errors, never for input validation.
+5. An error that a person may read carries a `core::Message`, not a string,
+   so that `ui` can show it in the user's language (ADR031). Text that is
+   not ours or that stays in English goes in through `Message::verbatim`.
 
 ## 4. Control flow and language features
 

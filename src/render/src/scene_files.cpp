@@ -23,6 +23,7 @@
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/vec.hpp"
 #include "lilivy/render/optics.hpp"
 #include "lilivy/render/scene.hpp"
@@ -195,7 +196,7 @@ std::string object_file(std::size_t index) { return std::format("obj{}.bin", ind
 
 constexpr std::string_view kSceneFile = "scene.json";
 
-std::unexpected<SceneError> fail(SceneErrorKind kind, std::string message) {
+std::unexpected<SceneError> fail(SceneErrorKind kind, core::Message message) {
     return std::unexpected{SceneError{.kind = kind, .message = std::move(message)}};
 }
 
@@ -206,9 +207,9 @@ std::invoke_result_t<Operation> caught(const Operation& operation) noexcept {
     try {
         return operation();
     } catch (const std::exception& error) {
-        return fail(SceneErrorKind::WriteFailed, error.what());
+        return fail(SceneErrorKind::WriteFailed, core::Message::verbatim(error.what()));
     } catch (...) {
-        return fail(SceneErrorKind::WriteFailed, "unknown exception");
+        return fail(SceneErrorKind::WriteFailed, core::phrase("Message", "unknown exception"));
     }
 }
 
@@ -220,7 +221,8 @@ std::expected<void, SceneError> write_file(const std::filesystem::path& folder,
     // the close.
     out.close();
     if (!out) {
-        return fail(SceneErrorKind::WriteFailed, std::format("{} cannot be written", name));
+        return fail(SceneErrorKind::WriteFailed,
+                    core::Message{core::marked("Message", "%1 cannot be written"), name});
     }
     return {};
 }
@@ -232,14 +234,17 @@ std::expected<bool, SceneError> prepare(const std::filesystem::path& folder) {
         return true;
     }
     if (error || !std::filesystem::is_directory(folder, error)) {
-        return fail(SceneErrorKind::InvalidArgument, "the scene's folder cannot be made");
+        return fail(SceneErrorKind::InvalidArgument,
+                    core::phrase("Message", "the scene's folder cannot be made"));
     }
     const bool empty = std::filesystem::is_empty(folder, error);
     if (error) {
-        return fail(SceneErrorKind::InvalidArgument, "the scene's folder cannot be read");
+        return fail(SceneErrorKind::InvalidArgument,
+                    core::phrase("Message", "the scene's folder cannot be read"));
     }
     if (!empty) {
-        return fail(SceneErrorKind::InvalidArgument, "the scene's folder is not empty");
+        return fail(SceneErrorKind::InvalidArgument,
+                    core::phrase("Message", "the scene's folder is not empty"));
     }
     return false;
 }
@@ -252,7 +257,8 @@ std::expected<void, SceneError> write_files(const std::filesystem::path& folder,
             probe(index);
         }
         if (stop.stop_requested()) {
-            return fail(SceneErrorKind::Cancelled, "the scene was cancelled");
+            return fail(SceneErrorKind::Cancelled,
+                        core::phrase("Message", "the scene was cancelled"));
         }
         auto written =
             write_file(folder, object_file(index),
