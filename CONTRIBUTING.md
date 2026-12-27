@@ -636,6 +636,10 @@ or rewords one brings its translations with it:
    objects". A free function translates through a class with
    `Q_DECLARE_TR_FUNCTIONS`, and a table marks its texts with
    `QT_TRANSLATE_NOOP`.
+   In `core`, `geometry` and `render`, which have no Qt, an error is a
+   `core::Message` of a text marked with `core::marked("Message", "…")`; a
+   name that goes into others as a value is a `core::phrase`. `ui` shows it
+   with `translated`.
 2. `scripts/check-translations.sh --update` adds it to every
    `lilivy_<key>.ts`, marked `type="unfinished"`.
 3. Translate it there, by hand or in Qt Linguist, with the words of

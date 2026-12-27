@@ -41,7 +41,9 @@ from a `.lilivy` file.
   (`gumball.hpp`: where each handle is drawn, which one the cursor is on,
   and what a drag of it does), a
   document's layers (`LayerTable`), the undo stack (`UndoStack`) and the
-  command-line parser (`CommandRegistry`), and —
+  command-line parser (`CommandRegistry`), the text of an error that `ui`
+  can translate (`Message`, ADR031: the three lower layers word theirs with
+  it), and —
   the casting alloys (`alloy.hpp`: each alloy's fineness and density,
   its source cited, and `casting_weight`), what an object is in the jewel
   (`role.hpp`: `ObjectRole`, plain, metal or a gem, and `BodyRole`, the roles a
@@ -388,6 +390,8 @@ from a `.lilivy` file.
   always asks, and says `restart_asked`, on which `main` starts the program
   anew with the design's file. Numbers have a decimal point and no grouping in
   every language, and what is typed in the command line is never translated.
+  An error from a layer below carries a `core::Message`, which `translated`
+  puts in the language.
   The layers made without asking (`StandardLayer`, `standard_layers.hpp`)
   take their name from the language and are found again under it in any.
 - **The window's frame:** the main window draws its own (ADR030).

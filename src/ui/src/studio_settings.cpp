@@ -23,6 +23,7 @@
 #include "lilivy/core/camera.hpp"
 #include "lilivy/render/scene.hpp"
 #include "lilivy/ui/alloy_title.hpp"
+#include "lilivy/ui/language.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -282,7 +283,7 @@ std::expected<StudioChoice, QString> take_word(StudioSettings& settings, const Q
     if (const std::optional<Side> side = sides_of(lower)) {
         const auto size = render::ImageSize::make(side->width, side->height);
         if (!size) {
-            return std::unexpected(QString::fromStdString(size.error().message));
+            return std::unexpected(translated(size.error().message));
         }
         settings.size = *size;
         return StudioChoice::Size;

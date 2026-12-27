@@ -377,7 +377,7 @@ TEST_F(WriteScene, WritesTheSceneAndAFileForEachObject) {
     const RenderScene scene = scene_of({metal(), gem()}, {shot(StandardView::Top)});
     const fs::path folder = root() / "scene";
     const auto written = render::write_scene(folder, scene, {});
-    ASSERT_TRUE(written.has_value()) << written.error().message;
+    ASSERT_TRUE(written.has_value()) << written.error().message.text();
     EXPECT_EQ(names(folder), (Names{"obj0.bin", "obj1.bin", "scene.json"}));
     EXPECT_EQ(content(folder / "obj0.bin"),
               mesh_bytes(scene.objects().at(0).mesh, centre_of(scene.bounds())));
@@ -447,7 +447,7 @@ TEST_F(WriteScene, ReportsAFileItCannotWriteAndLeavesNothing) {
     });
     ASSERT_FALSE(written.has_value());
     EXPECT_EQ(written.error().kind, SceneErrorKind::WriteFailed);
-    EXPECT_EQ(written.error().message, "obj1.bin cannot be written");
+    EXPECT_EQ(written.error().message.text(), "obj1.bin cannot be written");
     EXPECT_EQ(names(root()), Names{});
 }
 

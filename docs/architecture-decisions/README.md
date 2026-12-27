@@ -36,7 +36,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR028](adr028-blender-as-a-separate-program.md) | Renders are made by Blender 5.3 or newer, run as a separate program with one fixed script; nothing of it is linked | Accepted |
 | [ADR029](adr029-five-themes-switched-live.md) | Five themes, one token table each, switched live; the icons and the docks' borders are drawn by us | Accepted |
 | [ADR030](adr030-our-own-window-frame.md) | On Windows the main window draws its own frame; the system keeps the borders and the behaviour (amended: on Linux too, frameless; the frames Windows draws take the theme) | Accepted |
-| [ADR031](adr031-translations-read-from-ts-files.md) | Translations are Qt Linguist's `.ts` files, read by our own translator; numbers and typed commands stay the same in every language | Accepted |
+| [ADR031](adr031-translations-read-from-ts-files.md) | Translations are Qt Linguist's `.ts` files, read by our own translator; numbers and typed commands stay the same in every language (amended: the errors of `core`, `geometry` and `render` too, as `core::Message`) | Accepted |
 
 ## When to write one
 

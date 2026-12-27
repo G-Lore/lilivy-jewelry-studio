@@ -378,7 +378,7 @@ private:
         if (size) {
             qFatal("A picture of %u by %u is not refused", width, height);
         }
-        return size.error().message;
+        return size.error().message.text();
     }
 };
 

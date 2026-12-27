@@ -305,8 +305,11 @@ Headings within a section, in this order, omitting any that are empty:
   the Command panel stay in English in every language, so an instruction
   written for one works in all. New objects and layers are named in the
   language in use, and a design begun in one language goes on in another: a
-  gem lands on the "Gems" layer that is there. The reasons some imports, exports and
-  modeling commands give for a failure are still in English.
+  gem lands on the "Gems" layer that is there. The reasons a command, an
+  import or an export gives for a failure are in Spanish too; only the
+  details of what is wrong inside a file being opened or imported, and what
+  another program or library reports (the modeling kernel, Rhino's library,
+  Blender), stay as they are given, mostly in English.
 - **A design named on the command line is opened:** `lilivy ring.lilivy`.
 - **One bar at the top of the window, on Windows.** The menus, the design's
   name and the window's buttons share one bar in the theme's colours, in

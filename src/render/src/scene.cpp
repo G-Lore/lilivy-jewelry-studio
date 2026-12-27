@@ -6,15 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <format>
 #include <optional>
-#include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/vec.hpp"
 #include "studio.hpp"
 
@@ -22,9 +20,11 @@ namespace lilivy::render {
 
 namespace {
 
-std::unexpected<SceneError> refuse(std::string message) {
-    return std::unexpected{
-        SceneError{.kind = SceneErrorKind::InvalidArgument, .message = std::move(message)}};
+/// The refusal that says `text`, a marked one, with `values` in its places.
+template <typename... Values>
+std::unexpected<SceneError> refuse(core::TextFor<sizeof...(Values)> text, const Values&... values) {
+    return std::unexpected{SceneError{.kind = SceneErrorKind::InvalidArgument,
+                                      .message = core::Message{text, values...}}};
 }
 
 /// Whether every coordinate of `point` is a number within the scene's reach.
@@ -42,9 +42,9 @@ bool within_reach(core::Vec3 point) noexcept {
 }
 
 /// What is wrong with `mesh`, or nothing.
-std::optional<std::string_view> fault_of(const core::Mesh& mesh) noexcept {
+std::optional<core::TextFor<0>> fault_of(const core::Mesh& mesh) noexcept {
     if (mesh.triangles.empty()) {
-        return "has no triangles";
+        return core::phrase("Message", "has no triangles");
     }
     const std::size_t count = mesh.positions.size();
     const bool corners = std::ranges::all_of(mesh.triangles, [count](const auto& triangle) {
@@ -52,19 +52,19 @@ std::optional<std::string_view> fault_of(const core::Mesh& mesh) noexcept {
                                    [count](std::uint32_t corner) { return corner < count; });
     });
     if (!corners) {
-        return "has a triangle with a corner that is not there";
+        return core::phrase("Message", "has a triangle with a corner that is not there");
     }
     if (!std::ranges::all_of(mesh.positions,
                              [](const core::Point3& point) { return within_reach(point); })) {
-        return "has a point that is too far away, or nowhere";
+        return core::phrase("Message", "has a point that is too far away, or nowhere");
     }
     if (!mesh.normals.empty() && mesh.normals.size() != count) {
-        return "has normals for some points and not for others";
+        return core::phrase("Message", "has normals for some points and not for others");
     }
     if (!std::ranges::all_of(mesh.normals, [](const core::Vec3f& normal) {
             return std::isfinite(normal.x) && std::isfinite(normal.y) && std::isfinite(normal.z);
         })) {
-        return "has a normal that is not a direction";
+        return core::phrase("Message", "has a normal that is not a direction");
     }
     return std::nullopt;
 }
@@ -86,8 +86,9 @@ constexpr double kMinRadius = 1e-3;
 
 std::expected<ImageSize, SceneError> ImageSize::make(std::uint32_t width, std::uint32_t height) {
     if (std::min(width, height) < kMinSide || std::max(width, height) > kMaxSide) {
-        return refuse(std::format("a picture's sides must be from {} to {} pixels, not {} x {}",
-                                  kMinSide, kMaxSide, width, height));
+        return refuse(
+            core::marked("Message", "a picture's sides must be from %1 to %2 pixels, not %3 x %4"),
+            kMinSide, kMaxSide, width, height);
     }
     return ImageSize{width, height};
 }
@@ -102,20 +103,20 @@ std::expected<RenderScene, SceneError> RenderScene::make(std::vector<RenderObjec
     for (std::size_t index = 0; index < objects.size(); ++index) {
         const core::Mesh& mesh = objects.at(index).mesh;
         if (const auto fault = fault_of(mesh)) {
-            return refuse(std::format("object {} {}", index + 1, *fault));
+            return refuse(core::marked("Message", "object %1 %2"), index + 1, *fault);
         }
         if (const auto box = core::bounds(mesh)) {
             around_all = around_all ? around(*around_all, *box) : *box;
         }
     }
     if (!around_all) {
-        return refuse("there is nothing to render");
+        return refuse(core::marked("Message", "there is nothing to render"));
     }
     if (detail::radius_of(*around_all) < kMinRadius) {
-        return refuse("the design is too small to render");
+        return refuse(core::marked("Message", "the design is too small to render"));
     }
     if (shots.empty()) {
-        return refuse("there is no view to render");
+        return refuse(core::marked("Message", "there is no view to render"));
     }
     const auto lost = std::ranges::find_if(shots, [](const Shot& shot) {
         const core::Vec3 eye = shot.camera.eye();
@@ -123,8 +124,8 @@ std::expected<RenderScene, SceneError> RenderScene::make(std::vector<RenderObjec
         return !within_reach(eye) || !within_reach(target);
     });
     if (lost != shots.end()) {
-        return refuse(std::format("the camera of shot {} is too far away, or nowhere",
-                                  std::ranges::distance(shots.begin(), lost) + 1));
+        return refuse(core::marked("Message", "the camera of shot %1 is too far away, or nowhere"),
+                      std::ranges::distance(shots.begin(), lost) + 1);
     }
     return RenderScene{std::move(objects), std::move(shots), look, *around_all};
 }
