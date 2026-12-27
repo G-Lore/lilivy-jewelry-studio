@@ -247,6 +247,7 @@ set(lilivy_ui_suites
     settings:3
     main_window:3
     language_fit:3
+    language
     settings_end_to_end
     command_panel:3
     gumball
@@ -264,7 +265,6 @@ set(lilivy_ui_suites
     recent_commands_panel
     window_frame
     render_order
-    language
     icons
     make_child)
 list(TRANSFORM lilivy_ui_suites REPLACE "^([a-z_]+)(:[0-9]+)?$" "ui/\\1_test.cpp"

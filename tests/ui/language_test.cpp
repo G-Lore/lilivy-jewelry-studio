@@ -263,7 +263,7 @@ class LanguageTest final : public QObject {
 private:
     static void every_language() {
         QTest::addColumn<QString>("key");
-        for (const Language language : {Language::English, Language::Spanish}) {
+        for (const Language language : kLanguages) {
             const QString key = language_key(language);
             QTest::newRow(qPrintable(key)) << key;
         }
@@ -494,6 +494,7 @@ private Q_SLOTS:
             }
         }
         QCOMPARE(kept_language({u"de"_s, u"en-GB"_s, u"es"_s}), Language::English);
+        QCOMPARE(kept_language({u"de"_s, u"fr-CA"_s, u"es"_s}), Language::French);
     }
 
     void every_translation_is_whole_data() {
@@ -523,9 +524,30 @@ private Q_SLOTS:
         }
     }
 
+    void a_window_is_all_in_the_language_data() {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<QString>("added");
+        QTest::addColumn<QString>("name");
+        QTest::newRow("Spanish") << u"es"_s << u"&Archivo"_s
+                                 << u"Se agregó una caja de 4 × 5 × 6 mm"_s << u"Caja"_s;
+        QTest::newRow("Brazil") << u"pt_BR"_s << u"&Arquivo"_s
+                                << u"Caixa de 4 × 5 × 6 mm adicionada"_s << u"Caixa"_s;
+        QTest::newRow("Portugal") << u"pt_PT"_s << u"&Ficheiro"_s
+                                  << u"Foi adicionada uma caixa de 4 × 5 × 6 mm"_s << u"Caixa"_s;
+        QTest::newRow("French") << u"fr"_s << u"&Fichier"_s << u"Boîte de 4 × 5 × 6 mm ajoutée"_s
+                                << u"Boîte"_s;
+    }
     void a_window_is_all_in_the_language() {
+        QFETCH(QString, key);
+        QFETCH(QString, file);
+        QFETCH(QString, added);
+        QFETCH(QString, name);
         const Misses misses;
-        install_language(application(), Language::Spanish);
+        // As the program starts in the language kept (src/app/main.cpp).
+        QSettings{}.setValue(kLanguageSetting, key);
+        install_language(application(), kept_language({u"de"_s}));
+        QCOMPARE(language_key(current_language()), key);
         DocumentController document;
         MainWindow window(document);
         window.show();
@@ -538,9 +560,9 @@ private Q_SLOTS:
              {u"box 4 5 6"_s, u"select all"_s, u"metal 18k-yellow"_s, u"box 1"_s, u"cylinder"_s}) {
             type_line(*panel, line);
         }
-        QCOMPARE(window.findChild<QMenu*>(u"file"_s)->title(), u"&Archivo"_s);
-        QVERIFY(log_text(*panel).contains(u"Se agregó una caja de 4 × 5 × 6 mm"_s));
-        QCOMPARE(document.document().model().objects().front().name, "Caja");
+        QCOMPARE(window.findChild<QMenu*>(u"file"_s)->title(), file);
+        QVERIFY(log_text(*panel).contains(added));
+        QCOMPARE(QString::fromStdString(document.document().model().objects().front().name), name);
         QCOMPARE(misses.texts().join(u'\n'), QString{});
     }
 
@@ -659,7 +681,8 @@ private Q_SLOTS:
                 checked << action->objectName();
             }
         }
-        QCOMPARE(names, QStringList({u"English"_s, u"Español"_s}));
+        QCOMPARE(names, QStringList({u"English"_s, u"Español"_s, u"Português (Brasil)"_s,
+                                     u"Português (Portugal)"_s, u"Français"_s}));
         QCOMPARE(checked, QStringList{u"language_es"_s});
     }
 
@@ -781,8 +804,8 @@ private Q_SLOTS:
                 }
             }
         }
-        QVERIFY(named.size() >= 2 * kStandardLayers.size());
-        for (const Language language : {Language::English, Language::Spanish}) {
+        QCOMPARE(named.size(), kLanguages.size() * kStandardLayers.size());
+        for (const Language language : kLanguages) {
             install_language(application(), language);
             for (const auto& [layer, name] : named) {
                 QCOMPARE(standard_layer_named(name), layer);
@@ -825,6 +848,10 @@ private Q_SLOTS:
             << u"en"_s << u"es"_s << QStringList{u"Default"_s, u"Gems"_s, u"Cortadores"_s};
         QTest::newRow("Spanish, then English")
             << u"es"_s << u"en"_s << QStringList{u"Predeterminada"_s, u"Gemas"_s, u"Cutters"_s};
+        QTest::newRow("French, then Portugal")
+            << u"fr"_s << u"pt_PT"_s << QStringList{u"Par défaut"_s, u"Gemmes"_s, u"Cortadores"_s};
+        QTest::newRow("Brazil, then French")
+            << u"pt_BR"_s << u"fr"_s << QStringList{u"Padrão"_s, u"Gemas"_s, u"Outils de coupe"_s};
     }
     void a_design_goes_on_in_another_language() {
         QFETCH(QString, first);

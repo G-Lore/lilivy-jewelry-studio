@@ -194,7 +194,13 @@ qt_add_resources(lilivy_ui "translations"
     BASE translations
     FILES
         translations/lilivy_es.ts
-        translations/qt_es.ts)
+        translations/lilivy_fr.ts
+        translations/lilivy_pt_BR.ts
+        translations/lilivy_pt_PT.ts
+        translations/qt_es.ts
+        translations/qt_fr.ts
+        translations/qt_pt_BR.ts
+        translations/qt_pt_PT.ts)
 
 # The application's own icon (docs/brand/README.md), under :/lilivy/brand/.
 qt_add_resources(lilivy_ui "brand"

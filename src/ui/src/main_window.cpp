@@ -291,7 +291,9 @@ MainWindow::MainWindow(DocumentController& document)
     // Esc is shown beside Select None, which it is when nothing else
     // claims it; the key itself is the window's `escape` action below, so
     // that choosing the menu item only ever empties the selection.
-    QAction* select_none = edit->addAction(tr("Select &None") + u"\tEsc"_s);
+    QAction* select_none =
+        edit->addAction(tr("Select &None") + u'\t' +
+                        QKeySequence(Qt::Key_Escape).toString(QKeySequence::NativeText));
     select_none->setObjectName(u"select_none"_s);
     connect(select_all, &QAction::triggered, document_, &DocumentController::select_all);
     connect(select_none, &QAction::triggered, document_, &DocumentController::select_none);

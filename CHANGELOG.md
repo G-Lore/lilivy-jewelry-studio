@@ -298,15 +298,16 @@ Headings within a section, in this order, omitting any that are empty:
 - **Five colour themes.** **View > Theme** changes the whole window at once,
   views and icons included, to Green (Lilivy's own, and the first start's),
   Dark, Light, Gray or Blue, and the choice is remembered.
-- **Lilivy in Spanish.** Menus, buttons, tooltips, messages and the questions
-  in dialogs are in Spanish on a system in that language, and in English on
-  any other. **View > Language** changes it: Lilivy keeps the choice, and
-  offers to restart at once and open the design again. The commands typed in
-  the Command panel stay in English in every language, so an instruction
-  written for one works in all. New objects and layers are named in the
+- **Lilivy in five languages:** English, Spanish, French, and the Portuguese
+  of Brazil and of Portugal. Menus, buttons, tooltips, messages and the
+  questions in dialogs are in the system's language when it is one of them,
+  and in English when it is not. **View > Language** changes it: Lilivy
+  keeps the choice, and offers to restart at once and open the design again.
+  The commands typed in the Command panel stay in English in every language,
+  so an instruction written for one works in all. New objects and layers are named in the
   language in use, and a design begun in one language goes on in another: a
   gem lands on the "Gems" layer that is there. The reasons a command, an
-  import or an export gives for a failure are in Spanish too; only the
+  import or an export gives for a failure are translated too; only the
   details of what is wrong inside a file being opened or imported, and what
   another program or library reports (the modeling kernel, Rhino's library,
   Blender), stay as they are given, mostly in English.
