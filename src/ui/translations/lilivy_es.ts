@@ -2309,7 +2309,7 @@
     </message>
     <message>
         <source>Added the layer %1</source>
-        <translation>Se agregó la capa %1</translation>
+        <translation>Se agregó la capa “%1”</translation>
     </message>
     <message>
         <source>No layer is named &apos;%1&apos;</source>
@@ -2317,11 +2317,11 @@
     </message>
     <message>
         <source>%1 is already the current layer</source>
-        <translation>%1 ya es la capa actual</translation>
+        <translation>“%1” ya es la capa actual</translation>
     </message>
     <message>
         <source>%1 is now the current layer</source>
-        <translation>%1 es ahora la capa actual</translation>
+        <translation>“%1” es ahora la capa actual</translation>
     </message>
     <message>
         <source>Zoomed to the extents</source>
@@ -4185,11 +4185,11 @@
     </message>
     <message>
         <source>%1; not %2 and %3 more</source>
-        <translation>%1; faltan %2 y %3 más</translation>
+        <translation>%1; sin hacer: %2 y %3 más</translation>
     </message>
     <message>
         <source>%1; not %2</source>
-        <translation>%1; faltan %2</translation>
+        <translation>%1; sin hacer: %2</translation>
     </message>
     <message>
         <source>There is no picture to save yet</source>
@@ -4493,7 +4493,7 @@
     </message>
     <message>
         <source>Layer %1 is locked: unlock it to import onto it</source>
-        <translation>La capa %1 está bloqueada: desbloquéela para importar en ella</translation>
+        <translation>La capa “%1” está bloqueada: desbloquéela para importar en ella</translation>
     </message>
     <message>
         <source>1 triangle with no area, or met twice, left out</source>
