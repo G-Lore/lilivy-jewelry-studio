@@ -17,6 +17,7 @@
 #include <QStatusBar>
 #include <QString>
 #include <QStringList>
+#include <QStyle>
 #include <QTabBar>
 #include <QTest>
 #include <QTimer>
@@ -24,6 +25,9 @@
 #include <QToolButton>
 #include <QWidget>
 #include <QtLogging>
+
+#include <kddockwidgets/core/TitleBar.h>
+#include <kddockwidgets/qtwidgets/views/TitleBar.h>
 
 #include <algorithm>
 #include <memory>
@@ -106,6 +110,32 @@ QString cut_in(const QWidget& area) {
         }
     }
     return seen == 0 ? u"no text"_s : cut.join(u'\n');
+}
+
+/// The titles of the docks shown in `window` that do not fit beside the dock's
+/// buttons, one to a line. None at all is one too.
+QString cut_titles(const QWidget& window) {
+    using KDDockWidgets::QtWidgets::TitleBar;
+    QStringList cut;
+    int seen = 0;
+    for (const auto* const bar : window.findChildren<TitleBar*>()) {
+        if (!bar->QWidget::isVisible()) {
+            continue;
+        }
+        ++seen;
+        int room = bar->QWidget::width();
+        for (const auto* const button : bar->findChildren<QAbstractButton*>()) {
+            room = button->isVisible() ? std::min(room, button->x()) : room;
+        }
+        room -= 2 * bar->style()->pixelMetric(QStyle::PM_DockWidgetTitleMargin, nullptr, bar);
+        const QString title = bar->titleBar()->title();
+        const int asked = bar->fontMetrics().horizontalAdvance(title);
+        if (title.isEmpty() || asked > room) {
+            cut << u"\"%1\" has %2 px and asks for %3"_s.arg(title, QString::number(room),
+                                                             QString::number(asked));
+        }
+    }
+    return seen == 0 ? u"no title"_s : cut.join(u'\n');
 }
 
 /// Lets what was changed be laid out, so that a size read next is the new one.
@@ -211,6 +241,16 @@ private Q_SLOTS:
         const auto* const layer = window.findChild<QLabel*>(u"status_layer"_s);
         QVERIFY(layer != nullptr);
         QCOMPARE(layer->text().toStdString(), document.document().layers().layers().front().name);
+    }
+
+    // As the docks are laid out at first, with the Render dock closed.
+    void the_docks_titles_fit_data() { every_language(); }
+    void the_docks_titles_fit() {
+        use_language();
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(open(window));
+        QCOMPARE(cut_titles(window), QString{});
     }
 
     // With nothing selected, then a gem, whose rows are the longest; and
