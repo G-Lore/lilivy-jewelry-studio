@@ -10,12 +10,14 @@
 #include <QLocale>
 #include <QObject>
 #include <QPixmap>
+#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
 #include <QWidget>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -43,6 +45,7 @@
 #include "lilivy/ui/gem_titles.hpp"
 #include "lilivy/ui/language.hpp"
 #include "lilivy/ui/make_child.hpp"
+#include "lilivy/ui/panel_text.hpp"
 #include "lilivy/ui/placement.hpp"
 
 namespace lilivy::ui {
@@ -179,6 +182,14 @@ PropertiesPanel::PropertiesPanel(DocumentController& document)
     setLayout(form_);
     heading_->setObjectName(u"properties_heading"_s);
     heading_->setTextFormat(Qt::PlainText);
+    // Broken into lines where they are long: a dock is never narrower than its
+    // widest line, so on one line they would take their room from the views.
+    for (QLabel* text : {heading_, name_, kind_, proportions_}) {
+        text->setWordWrap(true);
+        text->setMinimumWidth(1);  // Or it is as wide as its longest word.
+    }
+    // Not fit to be copied (`show_name`).
+    name_->setTextInteractionFlags(Qt::NoTextInteraction);
     current_layer_->setTextFormat(Qt::RichText);  // The swatch; the name escaped.
     heading_->setMinimumHeight(kRowHeight);
     layer_->setObjectName(u"properties_layer"_s);
@@ -225,11 +236,23 @@ void PropertiesPanel::refresh() {
     } else {
         show_objects();
     }
+    ask_for_height();
+}
+
+void PropertiesPanel::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    ask_for_height();
+}
+
+void PropertiesPanel::ask_for_height() {
+    // A form's own least height counts one line for each label, however many
+    // it breaks into.
+    setMinimumHeight(std::max(heightForWidth(width()), 0));
 }
 
 void PropertiesPanel::show_nothing() {
     const geometry::Document& document = document_->document();
-    heading_->setText(tr("Nothing selected"));
+    show_text(*heading_, tr("Nothing selected"));
     for (QWidget* field :
          std::array<QWidget*, 13>{name_, kind_, layer_, size_, volume_, metal_, weight_, cut_,
                                   stone_, material_, proportions_, carat_, mesh_}) {
@@ -297,10 +320,14 @@ void PropertiesPanel::show_objects() {
     }
 
     const bool one = objects.size() == 1;
-    heading_->setText(one ? QString::fromStdString(objects.front()->name)
-                          : tr("%1 objects").arg(count(objects.size())));
+    const QString name = QString::fromStdString(objects.front()->name);
+    if (one) {
+        show_name(*heading_, name);
+    } else {
+        show_text(*heading_, tr("%1 objects").arg(count(objects.size())));
+    }
     set_row_visible(*name_, one);
-    name_->setText(QString::fromStdString(objects.front()->name));
+    show_name(*name_, name);
 
     set_row_visible(*kind_, true);
     kind_->setText(one ? kind_name(facts_of(*objects.front()).kind) : kinds_text(kinds));
