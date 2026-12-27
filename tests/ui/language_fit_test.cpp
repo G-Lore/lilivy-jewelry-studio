@@ -39,6 +39,7 @@
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/properties_panel.hpp"
+#include "lilivy/ui/render_panel.hpp"
 #include "lilivy/ui/title_bar.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
@@ -264,6 +265,42 @@ private Q_SLOTS:
         const auto* const heading = window.findChild<QLabel*>(u"properties_heading"_s);
         QVERIFY(heading != nullptr);
         QVERIFY(heading->toolTip().contains(name.toHtmlEscaped()));
+    }
+
+    void the_render_dock_fits_data() { every_language(); }
+    void the_render_dock_fits() {
+        use_language();
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(open(window));
+        window.findChild<QAction*>(u"show_render"_s)->trigger();
+        window.findChild<QToolButton*>(u"batch_header"_s)->setChecked(true);
+        const auto& panel = only<RenderPanel>(window);
+        auto* const kind = window.findChild<QComboBox*>(u"batch_kind"_s);
+        QVERIFY(kind != nullptr);
+        for (int index = 0; index < kind->count(); ++index) {
+            kind->setCurrentIndex(index);
+            QTRY_COMPARE(cut_in(*panel.widget()), QString{});
+            QTRY_VERIFY(panel.widget()->width() <= panel.viewport()->width());
+            QCOMPARE(window.width(), kWindow.width());
+        }
+        // And it cannot be made narrower than that.
+        QVERIFY(panel.minimumSizeHint().width() > panel.widget()->minimumSizeHint().width());
+    }
+
+    // At its narrowest it widens when a part opens that is wider than the rest.
+    void the_render_dock_widens_with_what_it_holds() {
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(open(window));
+        window.findChild<QAction*>(u"show_render"_s)->trigger();
+        const auto& panel = only<RenderPanel>(window);
+        QWidget* const row = window.findChild<QToolButton*>(u"batch_header"_s);
+        const int least = panel.minimumSizeHint().width();
+        row->setMinimumWidth(panel.width() + 100);
+        QTRY_VERIFY(panel.widget()->width() <= panel.viewport()->width());
+        QVERIFY(panel.minimumSizeHint().width() > least);
+        QVERIFY(row->width() <= panel.viewport()->width());
     }
 
     void the_print_dialog_fits_data() { every_language(); }
