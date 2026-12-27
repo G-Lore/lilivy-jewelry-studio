@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSize>
 #include <QSizePolicy>
@@ -29,6 +30,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -272,6 +274,22 @@ RenderPanel::RenderPanel(RenderStudio& studio, QAction& render)
             [this](double fraction) { progress_->setValue(static_cast<int>(fraction * kSteps)); });
     connect(studio_, &RenderStudio::blender_missing, this, &RenderPanel::blender_missing);
     phase_changed();
+}
+
+QSize RenderPanel::minimumSizeHint() const {
+    QSize least = QScrollArea::minimumSizeHint();
+    if (widget() != nullptr) {
+        least.setWidth(std::max(least.width(), widget()->minimumSizeHint().width() +
+                                                   verticalScrollBar()->sizeHint().width()));
+    }
+    return least;
+}
+
+bool RenderPanel::event(QEvent* event) {
+    if (event->type() == QEvent::LayoutRequest) {
+        updateGeometry();
+    }
+    return QScrollArea::event(event);
 }
 
 void RenderPanel::add_choices(QWidget& content, QVBoxLayout& column) {
