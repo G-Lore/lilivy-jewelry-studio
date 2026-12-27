@@ -25,6 +25,7 @@
 
 #include "lilivy/core/camera.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/vec.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -37,6 +38,7 @@
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/geometry_jobs.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/placement.hpp"
 #include "lilivy/ui/render_batch.hpp"
 #include "lilivy/ui/render_order.hpp"
@@ -147,7 +149,7 @@ std::expected<std::vector<JobInput>, QString> copies(const geometry::Document& d
         }
         auto shape = geometry::isolated(object->get().shape);
         if (!shape) {
-            return std::unexpected(QString::fromStdString(shape.error().message));
+            return std::unexpected(translated(shape.error().message));
         }
         inputs.push_back({.id = part.id, .shape = *std::move(shape), .mesh = {}});
     }
@@ -202,7 +204,7 @@ std::expected<render::RenderScene, geometry::GeometryError> meshed(
     if (!scene) {
         return std::unexpected(
             geometry::GeometryError{.kind = geometry::GeometryErrorKind::InvalidArgument,
-                                    .message = std::move(scene).error().message});
+                                    .message = core::Message::verbatim(scene.error().message)});
     }
     return *std::move(scene);
 }
@@ -212,22 +214,21 @@ std::expected<void, geometry::GeometryError> written(const QTemporaryDir& folder
                                                      const render::RenderScene& scene,
                                                      const geometry::Interrupt& interrupt) {
     if (!folder.isValid()) {
-        return std::unexpected(
-            geometry::GeometryError{.kind = geometry::GeometryErrorKind::KernelFailure,
-                                    .message = RenderStudio::tr("no folder can be made for it: %1")
-                                                   .arg(folder.errorString())
-                                                   .toStdString()});
+        return std::unexpected(geometry::GeometryError{
+            .kind = geometry::GeometryErrorKind::KernelFailure,
+            .message = core::Message{core::marked("Message", "no folder can be made for it: %1"),
+                                     folder.errorString().toStdString()}});
     }
     if (interrupt.stopped()) {
-        return std::unexpected(
-            geometry::GeometryError{.kind = kCancelled, .message = "the render was cancelled"});
+        return std::unexpected(geometry::GeometryError{
+            .kind = kCancelled, .message = core::phrase("Message", "the render was cancelled")});
     }
     // A second at most, so it is not stopped halfway.
     if (auto files = render::write_scene(to_path(folder.path()), scene, std::stop_token{});
         !files) {
         return std::unexpected(
             geometry::GeometryError{.kind = geometry::GeometryErrorKind::KernelFailure,
-                                    .message = std::move(files).error().message});
+                                    .message = core::Message::verbatim(files.error().message)});
     }
     return {};
 }
@@ -407,7 +408,7 @@ std::expected<Landing, geometry::GeometryError> RenderStudio::unprepared(
     if (error.kind == kCancelled) {
         return std::unexpected(error);
     }
-    return Landing{[studio, reason = QString::fromStdString(error.message)] {
+    return Landing{[studio, reason = translated(error.message)] {
         if (studio) {
             studio->enter(Phase::Idle);
             Q_EMIT studio->told(tr("Not rendered: %1").arg(reason));

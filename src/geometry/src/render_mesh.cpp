@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <expected>
-#include <format>
 #include <functional>
 #include <numbers>
 #include <optional>
@@ -35,6 +34,7 @@
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -67,7 +67,8 @@ constexpr double kLeastSine = 1e-4;
 
 /// The error of a mesh stopped through its `Interrupt`.
 std::unexpected<GeometryError> cancelled() {
-    return detail::fail(GeometryErrorKind::Cancelled, "the meshing was cancelled");
+    return detail::fail(GeometryErrorKind::Cancelled,
+                        core::marked("Message", "the meshing was cancelled"));
 }
 
 /// Refuses options out of `render_mesh`'s range.
@@ -81,8 +82,8 @@ std::expected<void, GeometryError> check_options(const RenderMeshOptions& option
     if (options.angular_deflection < kRenderAngleFloor) {
         return detail::fail(
             GeometryErrorKind::InvalidArgument,
-            std::format("the angular deflection must be at least {} degrees, not {}",
-                        kRenderAngleFloor.value(), options.angular_deflection.value()));
+            core::marked("Message", "the angular deflection must be at least %1 degrees, not %2"),
+            kRenderAngleFloor.value(), options.angular_deflection.value());
     }
     return {};
 }
@@ -105,7 +106,8 @@ std::expected<void, GeometryError> mesh_faces(const TopoDS_Shape& shape,
         return cancelled();
     }
     if (!mesher.IsDone()) {
-        return detail::fail(GeometryErrorKind::KernelFailure, "meshing failed");
+        return detail::fail(GeometryErrorKind::KernelFailure,
+                            core::marked("Message", "meshing failed"));
     }
     return {};
 }
@@ -318,9 +320,10 @@ std::expected<core::Mesh, GeometryError> render_mesh(const Shape& shape,
             }
             if (mesh.triangles.size() > cap) {
                 return fail(GeometryErrorKind::InvalidArgument,
-                            std::format("the shape would take more than {} triangles: render at a "
-                                        "coarser deflection or angle",
-                                        cap));
+                            core::marked("Message",
+                                         "the shape would take more than %1 triangles: render at a "
+                                         "coarser deflection or angle"),
+                            cap);
             }
             append_surface_normals(face, normals);
         }

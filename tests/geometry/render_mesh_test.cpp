@@ -75,13 +75,13 @@ constexpr Point3 kOrigin{.x = 0.0, .y = 0.0, .z = 0.0};
 
 /// `shape`, which the test expects to have been made.
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0}).value());
 }
 
 core::Mesh mesh_of(const Shape& shape, const RenderMeshOptions& options = {}) {
     auto mesh = render_mesh(shape, options, Interrupt::never());
-    EXPECT_TRUE(mesh.has_value()) << mesh.error().message;
+    EXPECT_TRUE(mesh.has_value()) << mesh.error().message.text();
     return mesh.value_or(core::Mesh{});
 }
 
@@ -479,8 +479,9 @@ TEST(RenderMesh, AnImportedPolyhedronKeepsItsFacets) {
                                               {3, 1, 5},
                                               {0, 3, 5}}};
     const auto imported =
-        shape_from_mesh(octahedron, "octahedron.stl", MeshImportOptions{}, Interrupt::never());
-    ASSERT_TRUE(imported.has_value()) << imported.error().message;
+        shape_from_mesh(octahedron, lilivy::core::Message::verbatim("octahedron.stl"),
+                        MeshImportOptions{}, Interrupt::never());
+    ASSERT_TRUE(imported.has_value()) << imported.error().message.text();
     const core::Mesh mesh = mesh_of(imported->shape);
     EXPECT_EQ(mesh.triangles.size(), 8U);
     expect_sound(mesh);
@@ -570,12 +571,13 @@ TEST(RenderMesh, RefusesOptionsOutOfRange) {
 TEST(RenderMesh, RefusesMoreTrianglesThanTheCap) {
     const Shape box = made(make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0}));
     const auto within = detail::render_mesh(box, {}, Interrupt::never(), 12, {});
-    ASSERT_TRUE(within.has_value()) << within.error().message;
+    ASSERT_TRUE(within.has_value()) << within.error().message.text();
     EXPECT_EQ(within->triangles.size(), 12U);
     const auto over = detail::render_mesh(box, {}, Interrupt::never(), 11, {});
     ASSERT_FALSE(over.has_value());
     EXPECT_EQ(over.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(over.error().message.find("coarser"), std::string::npos) << over.error().message;
+    EXPECT_NE(over.error().message.text().find("coarser"), std::string::npos)
+        << over.error().message.text();
 }
 
 // A stop requested at any of the places it looks for one ends it there: a
@@ -586,7 +588,7 @@ TEST(RenderMesh, StopsWhereverItLooks) {
     const auto whole =
         detail::render_mesh(box, {}, Interrupt::never(), kRenderTriangleCap,
                             [&checks](RenderMeshCheck check) { checks.push_back(check); });
-    ASSERT_TRUE(whole.has_value()) << whole.error().message;
+    ASSERT_TRUE(whole.has_value()) << whole.error().message.text();
     using enum RenderMeshCheck;
     ASSERT_EQ(checks, (std::vector{Copy, Mesh, Face, Face, Face, Face, Face, Face}));
     for (std::size_t at = 0; at < checks.size(); ++at) {
@@ -601,7 +603,8 @@ TEST(RenderMesh, StopsWhereverItLooks) {
                                                      }
                                                  });
         ASSERT_FALSE(stopped.has_value());
-        EXPECT_EQ(stopped.error().kind, GeometryErrorKind::Cancelled) << stopped.error().message;
+        EXPECT_EQ(stopped.error().kind, GeometryErrorKind::Cancelled)
+            << stopped.error().message.text();
         EXPECT_EQ(seen, at + 1);
     }
 }

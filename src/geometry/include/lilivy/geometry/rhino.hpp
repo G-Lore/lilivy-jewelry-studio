@@ -6,9 +6,9 @@
 #include <expected>
 #include <filesystem>
 #include <span>
-#include <string>
 #include <vector>
 
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -58,7 +58,7 @@ struct RhinoImportReport {
     /// annotations, hatches...), with how many; a linked block, with its
     /// instances; and the instances of a block the file does not hold, or
     /// placed by a map that is not an invertible affine one, with how many.
-    std::vector<std::string> left_out;
+    std::vector<core::Message> left_out;
     /// The millimetres in one of the file's units, which every coordinate
     /// was multiplied by.
     double unit_scale = 1.0;

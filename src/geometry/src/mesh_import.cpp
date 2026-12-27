@@ -22,7 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <format>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -31,14 +30,13 @@
 #include <optional>
 #include <set>
 #include <span>
-#include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -58,14 +56,22 @@ using Triangle = std::array<std::uint32_t, 3>;
 using Shell = std::vector<std::uint32_t>;
 
 /// An error about the mesh `source` names: the name, then `what`.
-std::unexpected<GeometryError> mesh_error(std::string_view source, GeometryErrorKind kind,
-                                          std::string_view what) {
-    return detail::fail(kind, std::format("{}: {}", source, what));
+std::unexpected<GeometryError> mesh_error(const core::Message& source, GeometryErrorKind kind,
+                                          const core::Message& what) {
+    return detail::fail(kind, core::marked("Message", "%1: %2"), source, what);
 }
 
-std::unexpected<GeometryError> cancelled(std::string_view source) {
+/// As above, `what` being `text` with `values` in its places.
+template <typename... Values>
+std::unexpected<GeometryError> mesh_error(const core::Message& source, GeometryErrorKind kind,
+                                          core::TextFor<sizeof...(Values)> text,
+                                          const Values&... values) {
+    return mesh_error(source, kind, core::Message{text, values...});
+}
+
+std::unexpected<GeometryError> cancelled(const core::Message& source) {
     return detail::fail(GeometryErrorKind::Cancelled,
-                        std::format("the import of {} was cancelled", source));
+                        core::marked("Message", "the import of %1 was cancelled"), source);
 }
 
 gp_Pnt to_pnt(const core::Point3& point) { return {point.x, point.y, point.z}; }
@@ -378,7 +384,8 @@ std::vector<std::array<std::size_t, 2>> meeting_pairs(std::span<const core::Aabb
 
 /// The B-rep of `mesh`'s triangles, which do not close: one planar face
 /// each, sewn within the tolerance, as STL was read before Manifold.
-std::expected<TopoDS_Shape, GeometryError> sew(std::string_view source, const core::Mesh& mesh) {
+std::expected<TopoDS_Shape, GeometryError> sew(const core::Message& source,
+                                               const core::Mesh& mesh) {
     BRepBuilderAPI_Sewing sewing{kModelingTolerance.value()};
     int faces = 0;
     for (const auto& [a, b, c] : mesh.triangles) {
@@ -396,13 +403,14 @@ std::expected<TopoDS_Shape, GeometryError> sew(std::string_view source, const co
         ++faces;
     }
     if (faces == 0) {
-        return mesh_error(source, GeometryErrorKind::InvalidArgument, "no triangle has an area");
+        return mesh_error(source, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "no triangle has an area"));
     }
     sewing.Perform();
     TopoDS_Shape sewn = sewing.SewedShape();
     if (sewn.IsNull()) {
         return mesh_error(source, GeometryErrorKind::KernelFailure,
-                          "the triangles could not be sewn");
+                          core::marked("Message", "the triangles could not be sewn"));
     }
     return sewn;
 }
@@ -439,9 +447,11 @@ TopoDS_Shape solidify(const TopoDS_Shape& sewn) {
 
 /// Refuses `mesh` if it cannot be imported as it is: no triangle, a corner
 /// out of reach, or an index past its positions.
-std::expected<void, GeometryError> check_input(std::string_view source, const core::Mesh& mesh) {
+std::expected<void, GeometryError> check_input(const core::Message& source,
+                                               const core::Mesh& mesh) {
     if (mesh.triangles.empty()) {
-        return mesh_error(source, GeometryErrorKind::InvalidArgument, "the mesh has no triangle");
+        return mesh_error(source, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "the mesh has no triangle"));
     }
     const auto within = [](double coordinate) {
         return std::isfinite(coordinate) && std::abs(coordinate) <= kImportReach.value();
@@ -450,24 +460,26 @@ std::expected<void, GeometryError> check_input(std::string_view source, const co
         return within(point.x) && within(point.y) && within(point.z);
     };
     if (!std::ranges::all_of(mesh.positions, in_reach)) {
-        return mesh_error(source, GeometryErrorKind::InvalidArgument,
-                          std::format("a corner is not finite, or is further than {} mm from 0",
-                                      kImportReach.value()));
+        return mesh_error(
+            source, GeometryErrorKind::InvalidArgument,
+            core::marked("Message", "a corner is not finite, or is further than %1 mm from 0"),
+            kImportReach.value());
     }
     const auto named = [&mesh](const Triangle& triangle) {
         return std::ranges::all_of(
             triangle, [&mesh](std::uint32_t corner) { return corner < mesh.positions.size(); });
     };
     if (!std::ranges::all_of(mesh.triangles, named)) {
-        return mesh_error(source, GeometryErrorKind::InvalidArgument,
-                          "a triangle names a corner the mesh does not have");
+        return mesh_error(
+            source, GeometryErrorKind::InvalidArgument,
+            core::marked("Message", "a triangle names a corner the mesh does not have"));
     }
     return {};
 }
 
 /// Checks each closed shell of `mesh` with Manifold, refusing the first
 /// that it refuses, by its number.
-std::expected<void, GeometryError> check_shells(std::string_view source, const core::Mesh& mesh,
+std::expected<void, GeometryError> check_shells(const core::Message& source, const core::Mesh& mesh,
                                                 const std::vector<Shell>& shells,
                                                 const Interrupt& interrupt) {
     for (std::size_t index = 0; index < shells.size(); ++index) {
@@ -475,10 +487,10 @@ std::expected<void, GeometryError> check_shells(std::string_view source, const c
             return cancelled(source);
         }
         if (auto checked = detail::to_manifold(mesh_of(mesh, shells[index])); !checked) {
-            return mesh_error(
-                source, GeometryErrorKind::InvalidArgument,
-                std::format("shell {} of {} ({} triangles) {}", index + 1, shells.size(),
-                            shells[index].size(), checked.error().message));
+            return mesh_error(source, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "shell %1 of %2 (%3 triangles) %4"),
+                              index + 1, shells.size(), shells[index].size(),
+                              checked.error().message);
         }
     }
     return {};
@@ -602,14 +614,15 @@ std::expected<std::size_t, GeometryError> unite_overlaps(core::Mesh& mesh,
 
 /// The B-rep of `kept`, which does not close: its triangles sewn, under
 /// `kStlSewCap`.
-std::expected<TopoDS_Shape, GeometryError> open_shape(std::string_view source,
+std::expected<TopoDS_Shape, GeometryError> open_shape(const core::Message& source,
                                                       const core::Mesh& kept,
                                                       std::size_t boundary_edges) {
     if (kept.triangles.size() > kStlSewCap) {
         return mesh_error(source, GeometryErrorKind::InvalidArgument,
-                          std::format("the mesh does not close ({} edges are on a hole's rim), "
-                                      "and has more than {} triangles, the most that are sewn",
-                                      boundary_edges, kStlSewCap));
+                          core::marked("Message",
+                                       "the mesh does not close (%1 edges are on a hole's rim), "
+                                       "and has more than %2 triangles, the most that are sewn"),
+                          boundary_edges, kStlSewCap);
     }
     auto sewn = sew(source, kept);
     if (!sewn) {
@@ -621,11 +634,9 @@ std::expected<TopoDS_Shape, GeometryError> open_shape(std::string_view source,
 /// The B-rep of `kept`, which closes, built directly: its shells checked,
 /// sorted into bodies and, as `options` says, united where they overlap;
 /// `united` counts the bodies the union took in.
-std::expected<TopoDS_Shape, GeometryError> closed_shape(std::string_view source, core::Mesh& kept,
-                                                        const std::vector<Shell>& shells,
-                                                        const MeshImportOptions& options,
-                                                        const Interrupt& interrupt,
-                                                        std::size_t& united) {
+std::expected<TopoDS_Shape, GeometryError> closed_shape(
+    const core::Message& source, core::Mesh& kept, const std::vector<Shell>& shells,
+    const MeshImportOptions& options, const Interrupt& interrupt, std::size_t& united) {
     if (auto checked = check_shells(source, kept, shells, interrupt); !checked) {
         return std::unexpected{std::move(checked).error()};
     }
@@ -640,8 +651,9 @@ std::expected<TopoDS_Shape, GeometryError> closed_shape(std::string_view source,
     if (interrupt.stopped()) {
         return cancelled(source);
     }
-    std::string failure;
-    TopoDS_Shape made = detail::polyhedron_shape(kept, bodies, "the mesh", failure);
+    core::Message failure;
+    TopoDS_Shape made =
+        detail::polyhedron_shape(kept, bodies, core::phrase("Message", "the mesh"), failure);
     if (made.IsNull()) {
         return mesh_error(source, GeometryErrorKind::KernelFailure, failure);
     }
@@ -651,7 +663,7 @@ std::expected<TopoDS_Shape, GeometryError> closed_shape(std::string_view source,
 }  // namespace
 
 std::expected<MeshShape, GeometryError> shape_from_mesh(const core::Mesh& mesh,
-                                                        std::string_view source,
+                                                        const core::Message& source,
                                                         const MeshImportOptions& options,
                                                         const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<MeshShape, GeometryError> {
@@ -667,12 +679,13 @@ std::expected<MeshShape, GeometryError> shape_from_mesh(const core::Mesh& mesh,
         report.dropped = mesh.triangles.size() - kept.triangles.size();
         if (kept.triangles.empty()) {
             return mesh_error(source, GeometryErrorKind::InvalidArgument,
-                              "no triangle has an area");
+                              core::marked("Message", "no triangle has an area"));
         }
         const core::MeshClosure closure = core::mesh_closure(kept);
         if (closure.non_manifold_edges > 0) {
-            return mesh_error(source, GeometryErrorKind::InvalidArgument,
-                              "an edge is shared by more than two triangles");
+            return mesh_error(
+                source, GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "an edge is shared by more than two triangles"));
         }
         report.boundary_edges = closure.boundary_edges;
         const std::vector<Shell> shells = shells_of(kept);
@@ -687,7 +700,8 @@ std::expected<MeshShape, GeometryError> shape_from_mesh(const core::Mesh& mesh,
         if (!made) {
             return std::unexpected{std::move(made).error()};
         }
-        auto shape = detail::valid(*made, std::format("import of {}", source));
+        auto shape = detail::valid(
+            *made, core::Message{core::marked("Message", "the import of %1"), source});
         if (!shape) {
             return std::unexpected{std::move(shape).error()};
         }

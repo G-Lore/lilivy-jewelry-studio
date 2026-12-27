@@ -9,13 +9,12 @@
 
 #include <cmath>
 #include <expected>
-#include <format>
-#include <string_view>
 #include <utility>
 
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -30,13 +29,14 @@ namespace {
 /// The frame a primitive stands in: its origin at `origin`, its Z along
 /// `axis`.
 std::expected<gp_Ax2, GeometryError> frame(const core::Point3& origin, const core::Vector3& axis) {
-    return detail::to_direction("the axis", axis).transform([&origin](const gp_Dir& direction) {
-        return gp_Ax2{detail::to_gp(origin), direction};
-    });
+    return detail::to_direction(core::phrase("Message", "the axis"), axis)
+        .transform([&origin](const gp_Dir& direction) {
+            return gp_Ax2{detail::to_gp(origin), direction};
+        });
 }
 
 /// Refuses a cone radius that is neither exactly 0 nor a length.
-std::expected<void, GeometryError> check_cone_radius(std::string_view what,
+std::expected<void, GeometryError> check_cone_radius(core::TextFor<0> what,
                                                      core::Millimetres radius) {
     if (radius.value() == 0.0) {
         return {};
@@ -49,8 +49,9 @@ std::expected<void, GeometryError> check_cone_radius(std::string_view what,
 std::expected<Shape, GeometryError> make_sphere(const core::Point3& centre,
                                                 core::Millimetres radius) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        if (auto checked = detail::first_failure({detail::check_point("the centre", centre),
-                                                  detail::check_length("the radius", radius)});
+        if (auto checked = detail::first_failure(
+                {detail::check_point(core::phrase("Message", "the centre"), centre),
+                 detail::check_length(core::phrase("Message", "the radius"), radius)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
@@ -64,9 +65,10 @@ std::expected<Shape, GeometryError> make_cylinder(const core::Point3& base,
                                                   core::Millimetres radius,
                                                   core::Millimetres height) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        if (auto checked = detail::first_failure({detail::check_point("the base", base),
-                                                  detail::check_length("the radius", radius),
-                                                  detail::check_length("the height", height)});
+        if (auto checked = detail::first_failure(
+                {detail::check_point(core::phrase("Message", "the base"), base),
+                 detail::check_length(core::phrase("Message", "the radius"), radius),
+                 detail::check_length(core::phrase("Message", "the height"), height)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
@@ -82,22 +84,25 @@ std::expected<Shape, GeometryError> make_cone(const core::Point3& base, const co
                                               core::Millimetres top_radius,
                                               core::Millimetres height) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        if (auto checked = detail::first_failure({detail::check_point("the base", base),
-                                                  check_cone_radius("the base radius", base_radius),
-                                                  check_cone_radius("the top radius", top_radius),
-                                                  detail::check_length("the height", height)});
+        if (auto checked = detail::first_failure(
+                {detail::check_point(core::phrase("Message", "the base"), base),
+                 check_cone_radius(core::phrase("Message", "the base radius"), base_radius),
+                 check_cone_radius(core::phrase("Message", "the top radius"), top_radius),
+                 detail::check_length(core::phrase("Message", "the height"), height)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         if (base_radius.value() == 0.0 && top_radius.value() == 0.0) {
-            return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "a cone needs a radius above 0 at one end at least");
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "a cone needs a radius above 0 at one end at least"));
         }
         if (std::abs(base_radius.value() - top_radius.value()) < kModelingTolerance.value()) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("a cone's radii must differ, not both be {} mm: "
-                                            "that is a cylinder",
-                                            base_radius.value()));
+                                core::marked("Message",
+                                             "a cone's radii must differ, not both be %1 mm: "
+                                             "that is a cylinder"),
+                                base_radius.value());
         }
         return frame(base, axis).transform([&](const gp_Ax2& placed) {
             BRepPrimAPI_MakeCone maker{placed, base_radius.value(), top_radius.value(),
@@ -111,20 +116,21 @@ std::expected<Shape, GeometryError> make_torus(const core::Point3& centre,
                                                const core::Vector3& axis, core::Millimetres major,
                                                core::Millimetres minor) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        if (auto checked = detail::first_failure({detail::check_point("the centre", centre),
-                                                  detail::check_length("the major radius", major),
-                                                  detail::check_length("the minor radius", minor)});
+        if (auto checked = detail::first_failure(
+                {detail::check_point(core::phrase("Message", "the centre"), centre),
+                 detail::check_length(core::phrase("Message", "the major radius"), major),
+                 detail::check_length(core::phrase("Message", "the minor radius"), minor)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         // Within the tolerance of the major, the tube all but touches itself
         // at the axis.
         if (major.value() - minor.value() < kModelingTolerance.value()) {
-            return detail::fail(
-                GeometryErrorKind::InvalidArgument,
-                std::format("a torus's minor radius ({} mm) must be smaller than "
-                            "its major radius ({} mm) by {} mm at least",
-                            minor.value(), major.value(), kModelingTolerance.value()));
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::marked("Message",
+                                             "a torus's minor radius (%1 mm) must be smaller than "
+                                             "its major radius (%2 mm) by %3 mm at least"),
+                                minor.value(), major.value(), kModelingTolerance.value());
         }
         return frame(centre, axis).transform([&](const gp_Ax2& placed) {
             BRepPrimAPI_MakeTorus maker{placed, major.value(), minor.value()};

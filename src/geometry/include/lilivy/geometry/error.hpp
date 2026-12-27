@@ -2,7 +2,8 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
+
+#include "lilivy/core/message.hpp"
 
 namespace lilivy::geometry {
 
@@ -16,8 +17,10 @@ enum class GeometryErrorKind : std::uint8_t {
 /// Why a geometry operation failed. Every operation of this layer returns
 /// one of these instead of throwing: no kernel exception leaves the layer.
 struct GeometryError {
-    GeometryErrorKind kind;
-    std::string message;  ///< For a person to read; not stable, not for matching.
+    GeometryErrorKind kind = GeometryErrorKind::InvalidArgument;
+    /// For a person to read, in their language (`core::Message`); not stable,
+    /// not for matching.
+    core::Message message;
 };
 
 }  // namespace lilivy::geometry

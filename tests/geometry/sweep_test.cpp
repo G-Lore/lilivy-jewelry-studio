@@ -43,13 +43,14 @@ constexpr Vector3 kAlongY{0.0, 1.0, 0.0};
 
 /// `shape`, which the test expects to have been made.
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0}).value());
 }
 
 void expect_rejected(const std::expected<Shape, GeometryError>& result) {
     ASSERT_FALSE(result.has_value()) << "a shape was made";
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
 }
 
 /// How many solids `shape` holds.
@@ -64,10 +65,10 @@ int solids_in(const Shape& shape) {
 
 /// That `shape` was made, is one solid, and encloses `expected` mm³.
 void expect_solid_of_volume(const std::expected<Shape, GeometryError>& shape, double expected) {
-    ASSERT_TRUE(shape.has_value()) << shape.error().message;
+    ASSERT_TRUE(shape.has_value()) << shape.error().message.text();
     EXPECT_EQ(solids_in(*shape), 1);
     const auto cubic_millimetres = volume(*shape);
-    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message;
+    ASSERT_TRUE(cubic_millimetres.has_value()) << cubic_millimetres.error().message.text();
     EXPECT_NEAR(*cubic_millimetres, expected, expected * kRelative);
 }
 

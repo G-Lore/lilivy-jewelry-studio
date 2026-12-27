@@ -30,16 +30,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <span>
-#include <string>
-#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "make_handle.hpp"
 
 namespace lilivy::geometry::detail {
@@ -202,10 +200,21 @@ private:
     std::unordered_map<std::uint64_t, TopoDS_Edge> edges_;
 };
 
+/// Why the face `number`, a `face_noun`, of `solid_name` is not there.
+core::Message face_failure(core::TextFor<0> face_noun, std::size_t number,
+                           core::TextFor<0> solid_name, bool no_area) {
+    if (no_area) {
+        return core::Message{core::marked("Message", "%1 %2 of %3 has no area"), face_noun, number,
+                             solid_name};
+    }
+    return core::Message{core::marked("Message", "%1 %2 of %3 could not be made"), face_noun,
+                         number, solid_name};
+}
+
 }  // namespace
 
-TopoDS_Shape polyhedron_solid(const core::Polyhedron& polyhedron, std::string_view face_noun,
-                              std::string_view solid_name, std::string& failure) {
+TopoDS_Shape polyhedron_solid(const core::Polyhedron& polyhedron, core::TextFor<0> face_noun,
+                              core::TextFor<0> solid_name, core::Message& failure) {
     FaceBuilder faces{polyhedron.positions};
     const BRep_Builder& builder = faces.builder();
     TopoDS_Shell shell;
@@ -214,8 +223,7 @@ TopoDS_Shape polyhedron_solid(const core::Polyhedron& polyhedron, std::string_vi
         bool no_area = false;
         const TopoDS_Face face = faces.face(polyhedron.faces[number], no_area);
         if (face.IsNull()) {
-            failure = std::format("{} {} of {} {}", face_noun, number, solid_name,
-                                  no_area ? "has no area" : "could not be made");
+            failure = face_failure(face_noun, number, solid_name, no_area);
             return {};
         }
         builder.Add(shell, face);
@@ -229,9 +237,9 @@ TopoDS_Shape polyhedron_solid(const core::Polyhedron& polyhedron, std::string_vi
 }
 
 TopoDS_Shape polyhedron_shape(const core::Mesh& mesh, std::span<const MeshBody> bodies,
-                              std::string_view solid_name, std::string& failure) {
+                              core::TextFor<0> solid_name, core::Message& failure) {
     if (bodies.empty()) {
-        failure = std::format("{} has no triangle", solid_name);
+        failure = core::Message{core::marked("Message", "%1 has no triangle"), solid_name};
         return {};
     }
     FaceBuilder faces{mesh.positions};
@@ -250,8 +258,8 @@ TopoDS_Shape polyhedron_shape(const core::Mesh& mesh, std::span<const MeshBody> 
                 bool no_area = false;
                 const TopoDS_Face face = faces.triangle(mesh.triangles.at(number), no_area);
                 if (face.IsNull()) {
-                    failure = std::format("triangle {} of {} {}", number, solid_name,
-                                          no_area ? "has no area" : "could not be made");
+                    failure = face_failure(core::phrase("Message", "triangle"), number, solid_name,
+                                           no_area);
                     return {};
                 }
                 builder.Add(shell, face);

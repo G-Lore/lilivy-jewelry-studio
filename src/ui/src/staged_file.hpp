@@ -13,6 +13,7 @@
 #include <optional>
 
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/ui/language.hpp"
 
 namespace lilivy::ui::detail {
 
@@ -36,7 +37,7 @@ template <typename Written>
     const std::expected<Written, geometry::GeometryError>& written, const QString& staged,
     const QString& path) {
     if (!written) {
-        return QString::fromStdString(written.error().message);
+        return translated(written.error().message);
     }
     return move_over(staged, path);
 }

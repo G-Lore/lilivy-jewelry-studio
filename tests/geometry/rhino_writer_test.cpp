@@ -2,6 +2,7 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
@@ -27,6 +28,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -86,7 +88,7 @@ constexpr Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
 constexpr Point3 kOrigin{.x = 0.0, .y = 0.0, .z = 0.0};
 
 Shape made(std::expected<Shape, GeometryError> shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.has_value() ? std::move(shape).value() : detail::ShapeAccess::wrap(TopoDS_Shape{});
 }
 
@@ -124,7 +126,7 @@ Shape gem() {
 
 double volume_of(const Shape& shape) {
     const auto enclosed = volume(shape);
-    EXPECT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    EXPECT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     return enclosed.value_or(0.0);
 }
 
@@ -172,9 +174,9 @@ protected:
                            std::string_view name = "design.3dm") {
         const auto path = file(name);
         const auto written = export_3dm(path, objects, RhinoExportOptions{}, Interrupt::never());
-        EXPECT_TRUE(written.has_value()) << written.error().message;
+        EXPECT_TRUE(written.has_value()) << written.error().message.text();
         auto read = import_3dm(path, Interrupt::never());
-        EXPECT_TRUE(read.has_value()) << read.error().message;
+        EXPECT_TRUE(read.has_value()) << read.error().message.text();
         return read.has_value() ? std::move(read).value() : RhinoImport{};
     }
 
@@ -192,7 +194,7 @@ protected:
         EXPECT_EQ(back.layer, "Metal");
         EXPECT_EQ(back.colour, kGold);
         EXPECT_TRUE(read.report.left_out.empty())
-            << (read.report.left_out.empty() ? "" : read.report.left_out.front());
+            << (read.report.left_out.empty() ? "" : read.report.left_out.front().text());
         EXPECT_EQ(read.report.unit_scale, 1.0);
     }
 
@@ -206,9 +208,11 @@ protected:
         const auto refused = export_3dm(path, written, RhinoExportOptions{}, Interrupt::never());
         ASSERT_FALSE(refused.has_value());
         EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument)
-            << refused.error().message;
-        EXPECT_NE(refused.error().message.find(name), std::string::npos) << refused.error().message;
-        EXPECT_NE(refused.error().message.find(what), std::string::npos) << refused.error().message;
+            << refused.error().message.text();
+        EXPECT_NE(refused.error().message.text().find(name), std::string::npos)
+            << refused.error().message.text();
+        EXPECT_NE(refused.error().message.text().find(what), std::string::npos)
+            << refused.error().message.text();
         std::ifstream in{path};
         const std::string kept{std::istreambuf_iterator<char>{in},
                                std::istreambuf_iterator<char>{}};
@@ -250,7 +254,7 @@ TEST_F(RhinoExport, WritesBrepsOpenNurbsFindsValidAndSolid) {
         object("Rounded", "A", kGold, rounded()), object("Gem", "A", kGold, gem())};
     const auto path = file("all.3dm");
     const auto exported = export_3dm(path, written, RhinoExportOptions{}, Interrupt::never());
-    ASSERT_TRUE(exported.has_value()) << exported.error().message;
+    ASSERT_TRUE(exported.has_value()) << exported.error().message.text();
     ONX_Model model;
     ASSERT_TRUE(model_of(path, model));
     std::size_t breps = 0;
@@ -352,7 +356,7 @@ TEST_F(RhinoExport, RefusesAnotherArchiveVersion) {
         export_3dm(path, written, RhinoExportOptions{.archive_version = 60}, Interrupt::never());
     ASSERT_FALSE(refused.has_value());
     EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(refused.error().message.find("box.3dm"), std::string::npos);
+    EXPECT_NE(refused.error().message.text().find("box.3dm"), std::string::npos);
     EXPECT_EQ(files(), 0U);
 }
 
@@ -429,7 +433,7 @@ TEST_F(RhinoExport, RefusesNothingToWrite) {
         export_3dm(file("empty.3dm"), {}, RhinoExportOptions{}, Interrupt::never());
     ASSERT_FALSE(refused.has_value());
     EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(refused.error().message.find("empty.3dm"), std::string::npos);
+    EXPECT_NE(refused.error().message.text().find("empty.3dm"), std::string::npos);
     EXPECT_EQ(files(), 0U);
 }
 
@@ -470,6 +474,34 @@ TEST_F(RhinoExport, RefusesAShapeOpenNurbsFindsInvalidAndWritesNothing) {
     expect_refused_leaving("slit.3dm", written, "'Slit' is not valid in Rhino's terms");
 }
 
+// What cannot be converted here is a design of the user's, and not a file
+// from elsewhere: why is told in their language, so it is no verbatim text.
+TEST_F(RhinoExport, SaysWhyAnObjectIsRefusedInATextToTranslate) {
+    TopoDS_Compound nothing;
+    BRep_Builder{}.MakeCompound(nothing);
+    const gp_Pnt middle{0.0, 0.0, 0.0};
+    BRepBuilderAPI_MakeWire fork{BRepBuilderAPI_MakeEdge{middle, gp_Pnt{5.0, 0.0, 0.0}}.Edge(),
+                                 BRepBuilderAPI_MakeEdge{middle, gp_Pnt{0.0, 5.0, 0.0}}.Edge(),
+                                 BRepBuilderAPI_MakeEdge{middle, gp_Pnt{0.0, 0.0, 5.0}}.Edge()};
+    ASSERT_TRUE(fork.IsDone());
+    const std::array<std::pair<TopoDS_Shape, std::string_view>, 2> refusals{
+        {{nothing, "holds no face and no curve"},
+         {fork.Wire(), "has a curve that branches, which no one Rhino curve follows"}}};
+    for (const auto& [shape, why] : refusals) {
+        const std::array written{object("Odd", "Metal", kGold, detail::ShapeAccess::wrap(shape))};
+        const auto refused =
+            export_3dm(file("odd.3dm"), written, RhinoExportOptions{}, Interrupt::never());
+        ASSERT_FALSE(refused.has_value());
+        std::vector<std::string> looked_up;
+        const std::string told = refused.error().message.text([&looked_up](const char* english) {
+            looked_up.emplace_back(english);
+            return std::string{english};
+        });
+        EXPECT_NE(told.find(why), std::string::npos) << told;
+        EXPECT_NE(std::ranges::find(looked_up, why), looked_up.end()) << told;
+    }
+}
+
 TEST_F(RhinoExport, StopsWhenAskedToAndWritesNothing) {
     std::stop_source source;
     source.request_stop();
@@ -477,7 +509,7 @@ TEST_F(RhinoExport, StopsWhenAskedToAndWritesNothing) {
     const std::array written{object("Box", "Metal", kGold, cube())};
     const auto refused = export_3dm(file("box.3dm"), written, RhinoExportOptions{}, stopped);
     ASSERT_FALSE(refused.has_value());
-    EXPECT_EQ(refused.error().kind, GeometryErrorKind::Cancelled) << refused.error().message;
+    EXPECT_EQ(refused.error().kind, GeometryErrorKind::Cancelled) << refused.error().message.text();
     EXPECT_EQ(files(), 0U);
 }
 

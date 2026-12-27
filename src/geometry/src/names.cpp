@@ -5,12 +5,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
 
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/native.hpp"
 
 namespace lilivy::geometry::detail {
@@ -108,18 +108,18 @@ Decoded decode(std::string_view text, std::size_t at) noexcept {
 
 }  // namespace
 
-std::optional<std::string> name_refusal(std::string_view text) {
+std::optional<core::Message> name_refusal(std::string_view text) {
     if (text.size() > kNativeNameCap) {
-        return std::format("is longer than {} bytes", kNativeNameCap);
+        return core::Message{core::marked("Message", "is longer than %1 bytes"), kNativeNameCap};
     }
     std::size_t at = 0;
     while (at < text.size()) {
         const Decoded next = decode(text, at);
         if (!next.valid) {
-            return "is not valid UTF-8";
+            return core::phrase("Message", "is not valid UTF-8");
         }
         if (is_control(next.code)) {
-            return "holds a control character";
+            return core::phrase("Message", "holds a control character");
         }
         at += next.length;
     }

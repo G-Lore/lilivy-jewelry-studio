@@ -89,8 +89,9 @@ Job fake_job(std::latch& gate, DocumentController& document) {
             std::this_thread::yield();
         }
         if (interrupt.stopped()) {
-            return std::unexpected(geometry::GeometryError{
-                .kind = geometry::GeometryErrorKind::Cancelled, .message = "stopped"});
+            return std::unexpected(
+                geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
+                                        .message = core::Message::verbatim("stopped")});
         }
         return Landing{
             [&document] { document.push(geometry::Edit::add_layer("Landed", kLandedColour)); }};

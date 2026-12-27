@@ -27,7 +27,6 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
-#include <format>
 #include <iterator>
 #include <limits>
 #include <numeric>
@@ -41,6 +40,7 @@
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/setting.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -229,23 +229,25 @@ std::expected<Shape, GeometryError> make_prong(const core::ProngPlacement& place
         const double radius = wire.value() / 2.0;
         const double length = detail::distance(placement.foot, placement.tip);
         if (auto checked = detail::first_failure(
-                {detail::check_point("the prong's foot", placement.foot),
-                 detail::check_point("the prong's tip", placement.tip),
-                 detail::check_length("the wire's radius", core::Millimetres{radius})});
+                {detail::check_point(core::phrase("Message", "the prong's foot"), placement.foot),
+                 detail::check_point(core::phrase("Message", "the prong's tip"), placement.tip),
+                 detail::check_length(core::phrase("Message", "the wire's radius"),
+                                      core::Millimetres{radius})});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         if (!(length >= radius + kModelingTolerance.value())) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("a prong's tip must be more than the wire's radius, "
-                                            "{} mm, above its foot, not {} mm",
-                                            radius, length));
+                                core::marked("Message",
+                                             "a prong's tip must be more than the wire's radius, "
+                                             "%1 mm, above its foot, not %2 mm"),
+                                radius, length);
         }
-        return detail::to_direction("the prong's axis", placement.axis)
+        return detail::to_direction(core::phrase("Message", "the prong's axis"), placement.axis)
             .and_then([&](const gp_Dir& axis) {
                 return detail::valid(stood_at(upright_prong(length, radius, tip),
                                               detail::to_gp(placement.foot), axis),
-                                     "prong");
+                                     core::phrase("Message", "the prong"));
             });
     });
 }
@@ -256,23 +258,25 @@ std::expected<Shape, GeometryError> make_bead(const core::Point3& point,
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         const double radius = diameter.value() / 2.0;
         if (auto checked = detail::first_failure(
-                {detail::check_point("the bead's centre", point),
-                 detail::check_length("the bead's radius", core::Millimetres{radius})});
+                {detail::check_point(core::phrase("Message", "the bead's centre"), point),
+                 detail::check_length(core::phrase("Message", "the bead's radius"),
+                                      core::Millimetres{radius})});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
-        return detail::to_direction("the bead's normal", normal).and_then([&](const gp_Dir& up) {
-            // The ball's poles 45° off the normal: on it, the curve the
-            // ball meets the surface on runs along its own equator, and
-            // square to it, past its poles a hair's breadth off a curved
-            // surface; the kernel's intersection loses either, and a union
-            // of such beads comes out invalid or in pieces.
-            const gp_Ax2 square{detail::to_gp(point), up};
-            const gp_Dir tilted{gp_Vec{up} + gp_Vec{square.XDirection()}};
-            return detail::valid(
-                BRepPrimAPI_MakeSphere{gp_Ax2{detail::to_gp(point), tilted}, radius}.Solid(),
-                "bead");
-        });
+        return detail::to_direction(core::phrase("Message", "the bead's normal"), normal)
+            .and_then([&](const gp_Dir& up) {
+                // The ball's poles 45° off the normal: on it, the curve the
+                // ball meets the surface on runs along its own equator, and
+                // square to it, past its poles a hair's breadth off a curved
+                // surface; the kernel's intersection loses either, and a union
+                // of such beads comes out invalid or in pieces.
+                const gp_Ax2 square{detail::to_gp(point), up};
+                const gp_Dir tilted{gp_Vec{up} + gp_Vec{square.XDirection()}};
+                return detail::valid(
+                    BRepPrimAPI_MakeSphere{gp_Ax2{detail::to_gp(point), tilted}, radius}.Solid(),
+                    core::phrase("Message", "the bead"));
+            });
     });
 }
 
@@ -281,15 +285,17 @@ std::expected<Shape, GeometryError> make_rail(const core::Outline& outline,
                                               core::Millimetres wire) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         const double radius = wire.value() / 2.0;
-        if (auto checked = detail::check_length("the wire's radius", core::Millimetres{radius});
+        if (auto checked = detail::check_length(core::phrase("Message", "the wire's radius"),
+                                                core::Millimetres{radius});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
         const std::vector<core::Point2>& points = outline.points;
         if (points.size() < kLeastPoints) {
-            return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("a rail needs an outline of {} points or more, not {}",
-                                            kLeastPoints, points.size()));
+            return detail::fail(
+                GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "a rail needs an outline of %1 points or more, not %2"),
+                kLeastPoints, points.size());
         }
         core::Point2 centre{.x = 0.0, .y = 0.0};
         for (const core::Point2& point : points) {
@@ -316,7 +322,8 @@ std::expected<Shape, GeometryError> make_rail(const core::Outline& outline,
         placed.reserve(fitted.size());
         for (const core::Point2& point : fitted) {
             const core::Point3 at = frame.place({.x = point.x, .y = point.y, .z = 0.0});
-            if (auto checked = detail::check_point("a rail's point", at); !checked) {
+            if (auto checked = detail::check_point(core::phrase("Message", "a rail's point"), at);
+                !checked) {
                 return std::unexpected{std::move(checked).error()};
             }
             placed.push_back(detail::to_gp(at));
@@ -324,10 +331,11 @@ std::expected<Shape, GeometryError> make_rail(const core::Outline& outline,
         const TopoDS_Shape made =
             tube(placed, gp_Dir{frame.z().x, frame.z().y, frame.z().z}, radius);
         if (made.IsNull()) {
-            return detail::fail(GeometryErrorKind::KernelFailure,
-                                "the rail could not be made round its outline");
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                core::marked("Message", "the rail could not be made round its outline"));
         }
-        return detail::valid(made, "rail");
+        return detail::valid(made, core::phrase("Message", "the rail"));
     });
 }
 

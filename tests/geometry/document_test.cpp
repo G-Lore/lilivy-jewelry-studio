@@ -437,7 +437,7 @@ TEST(DocumentRole, TransformObjectPlacesTheShapeAndKeepsTheRole) {
     ASSERT_TRUE(placement.has_value());
 
     auto edit = Edit::transform_object(document.model().objects().front(), *placement, kDeflection);
-    ASSERT_TRUE(edit.has_value()) << edit.error().message;
+    ASSERT_TRUE(edit.has_value()) << edit.error().message.text();
     ASSERT_TRUE(document.push(*std::move(edit)));
     EXPECT_NEAR(volume_of(document, shank), 24.0 * 8.0, 1e-6);
     EXPECT_EQ(role_of(document, shank), kRoseGold);
@@ -455,7 +455,7 @@ TEST(DocumentRole, TransformObjectIsRejectedOnALockedLayer) {
     const auto placement = core::Transform::translation(core::Vector3{1.0, 0.0, 0.0});
     ASSERT_TRUE(placement.has_value());
     auto edit = Edit::transform_object(document.model().objects().front(), *placement, kDeflection);
-    ASSERT_TRUE(edit.has_value()) << edit.error().message;
+    ASSERT_TRUE(edit.has_value()) << edit.error().message.text();
     const Snapshot locked = snapshot(document);
     EXPECT_EQ(document.push(*std::move(edit)), std::unexpected(EditError{ModelError::LayerLocked}));
     EXPECT_EQ(snapshot(document), locked);

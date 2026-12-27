@@ -19,17 +19,15 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
-#include <format>
 #include <numbers>
 #include <span>
-#include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -44,7 +42,7 @@ namespace {
 
 /// `shape` as the wire it must be, or `InvalidArgument` naming it `what`. A
 /// lone edge is a curve too, as a wire of one edge.
-std::expected<TopoDS_Wire, GeometryError> as_curve(std::string_view what, const Shape& shape) {
+std::expected<TopoDS_Wire, GeometryError> as_curve(const core::Message& what, const Shape& shape) {
     const TopoDS_Shape& occt = detail::ShapeAccess::occt(shape);
     switch (occt.ShapeType()) {
         case TopAbs_WIRE:
@@ -53,43 +51,48 @@ std::expected<TopoDS_Wire, GeometryError> as_curve(std::string_view what, const 
             return BRepBuilderAPI_MakeWire{TopoDS::Edge(occt)}.Wire();
         default:
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("{} must be a curve", what));
+                                core::marked("Message", "%1 must be a curve"), what);
     }
 }
 
-/// Every one of `shapes` as a curve, named `what` and its place in the
-/// list; with `cap`, each must also be closed.
-std::expected<std::vector<TopoDS_Wire>, GeometryError> as_curves(std::string_view what,
+/// Every one of `shapes` as a curve, named `numbered` ("section %1") with its
+/// place in the list; with `cap`, each must also be closed.
+std::expected<std::vector<TopoDS_Wire>, GeometryError> as_curves(core::TextFor<1> numbered,
                                                                  std::span<const Shape> shapes,
                                                                  bool cap) {
     std::vector<TopoDS_Wire> wires;
     wires.reserve(shapes.size());
     for (std::size_t index = 0; index < shapes.size(); ++index) {
-        const std::string name = std::format("{} {}", what, index + 1);
+        const core::Message name{numbered, index + 1};
         auto wire = as_curve(name, shapes[index]);
         if (!wire) {
             return std::unexpected{std::move(wire).error()};
         }
         if (cap && !BRep_Tool::IsClosed(*wire)) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                std::format("{} must be closed to make a solid", name));
+                                core::marked("Message", "%1 must be closed to make a solid"), name);
         }
         wires.push_back(*std::move(wire));
     }
     return wires;
 }
 
+/// Whether `wire`, a closed one, lies in a plane.
+bool lies_in_a_plane(const TopoDS_Wire& wire) {
+    return BRepBuilderAPI_MakeFace{wire, true}.IsDone();  // A plane only.
+}
+
 /// Refuses `wire`, named `what`, unless it bounds a flat face: closed, and
 /// in a plane, which `purpose` ("to make a solid") needs.
-std::expected<void, GeometryError> check_flat(std::string_view what, const TopoDS_Wire& wire,
-                                              std::string_view purpose) {
+std::expected<void, GeometryError> check_flat(const core::Message& what, const TopoDS_Wire& wire,
+                                              core::TextFor<0> purpose) {
     if (!BRep_Tool::IsClosed(wire)) {
         return detail::fail(GeometryErrorKind::InvalidArgument,
-                            std::format("{} must be closed {}", what, purpose));
+                            core::marked("Message", "%1 must be closed %2"), what, purpose);
     }
-    if (!BRepBuilderAPI_MakeFace{wire, true}.IsDone()) {  // A plane only.
+    if (!lies_in_a_plane(wire)) {
         return detail::fail(GeometryErrorKind::InvalidArgument,
-                            std::format("{} must lie in a plane {}", what, purpose));
+                            core::marked("Message", "%1 must lie in a plane %2"), what, purpose);
     }
     return {};
 }
@@ -105,9 +108,11 @@ TopoDS_Shape base_of(const TopoDS_Wire& wire, bool cap) {
 
 /// `profile` as a curve, refused with `cap` unless it bounds a flat face.
 std::expected<TopoDS_Wire, GeometryError> profile_of(const Shape& profile, bool cap) {
-    auto wire = as_curve("the profile", profile);
+    auto wire = as_curve(core::phrase("Message", "the profile"), profile);
     if (wire && cap) {
-        if (auto flat = check_flat("the profile", *wire, "to make a solid"); !flat) {
+        if (auto flat = check_flat(core::phrase("Message", "the profile"), *wire,
+                                   core::phrase("Message", "to make a solid"));
+            !flat) {
             return std::unexpected{std::move(flat).error()};
         }
     }
@@ -116,7 +121,7 @@ std::expected<TopoDS_Wire, GeometryError> profile_of(const Shape& profile, bool 
 
 /// `made`, if `valid` accepts it and, with `cap`, it encloses a volume: a
 /// capped profile moved within its own plane makes a valid solid of none.
-std::expected<Shape, GeometryError> valid_moved(const TopoDS_Shape& made, std::string_view what,
+std::expected<Shape, GeometryError> valid_moved(const TopoDS_Shape& made, const core::Message& what,
                                                 bool cap) {
     auto shape = detail::valid(made, what);
     if (!shape || !cap) {
@@ -131,9 +136,10 @@ std::expected<Shape, GeometryError> valid_moved(const TopoDS_Shape& made, std::s
         kModelingTolerance.value() * kModelingTolerance.value() * kModelingTolerance.value();
     if (*enclosed < least) {
         return detail::fail(GeometryErrorKind::InvalidArgument,
-                            std::format("the {} encloses no volume: the profile moves within "
-                                        "its own plane",
-                                        what));
+                            core::marked("Message",
+                                         "%1 encloses no volume: the profile moves within "
+                                         "its own plane"),
+                            what);
     }
     return shape;
 }
@@ -143,23 +149,25 @@ std::expected<Shape, GeometryError> valid_moved(const TopoDS_Shape& made, std::s
 std::expected<Shape, GeometryError> swept(BRepOffsetAPI_MakePipeShell& maker, bool cap) {
     maker.Build();
     if (!maker.IsDone()) {
-        return detail::fail(GeometryErrorKind::KernelFailure,
-                            "the profiles could not be swept along the rail");
+        return detail::fail(
+            GeometryErrorKind::KernelFailure,
+            core::marked("Message", "the profiles could not be swept along the rail"));
     }
     if (cap && !maker.MakeSolid()) {
         return detail::fail(GeometryErrorKind::KernelFailure,
-                            "the sweep could not be closed into a solid");
+                            core::marked("Message", "the sweep could not be closed into a solid"));
     }
-    return detail::valid(maker.Shape(), "sweep");
+    return detail::valid(maker.Shape(), core::phrase("Message", "the sweep"));
 }
 
 }  // namespace
 
 bool is_flat_closed_curve(const Shape& shape) noexcept {
     return detail::guarded([&]() -> std::expected<bool, GeometryError> {
-               return as_curve("the shape", shape).transform([](const TopoDS_Wire& wire) {
-                   return check_flat("the shape", wire, "").has_value();
-               });
+               return as_curve(core::phrase("Message", "the shape"), shape)
+                   .transform([](const TopoDS_Wire& wire) {
+                       return BRep_Tool::IsClosed(wire) && lies_in_a_plane(wire);
+                   });
            })
         .value_or(false);
 }
@@ -167,12 +175,13 @@ bool is_flat_closed_curve(const Shape& shape) noexcept {
 std::expected<Shape, GeometryError> extrude(const Shape& profile, const core::Vector3& along,
                                             bool cap) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        auto direction = detail::to_direction("the direction", along);
+        auto direction = detail::to_direction(core::phrase("Message", "the direction"), along);
         if (!direction) {
             return std::unexpected{std::move(direction).error()};
         }
-        if (auto checked = detail::check_length(
-                "the distance", core::Millimetres{std::hypot(along.x, along.y, along.z)});
+        if (auto checked =
+                detail::check_length(core::phrase("Message", "the distance"),
+                                     core::Millimetres{std::hypot(along.x, along.y, along.z)});
             !checked) {
             return std::unexpected{std::move(checked).error()};
         }
@@ -183,9 +192,9 @@ std::expected<Shape, GeometryError> extrude(const Shape& profile, const core::Ve
         BRepPrimAPI_MakePrism prism{base_of(*wire, cap), gp_Vec{along.x, along.y, along.z}};
         if (!prism.IsDone()) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                "the profile could not be extruded");
+                                core::marked("Message", "the profile could not be extruded"));
         }
-        return valid_moved(prism.Shape(), "extrusion", cap);
+        return valid_moved(prism.Shape(), core::phrase("Message", "the extrusion"), cap);
     });
 }
 
@@ -198,12 +207,16 @@ std::expected<Shape, GeometryError> revolve(const Shape& profile, const core::Po
         if (!std::isfinite(degrees) || degrees <= 0.0 || degrees > kFullTurn) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("the angle must be above 0 and at most 360 degrees, not {}", degrees));
+                core::marked("Message",
+                             "the angle must be above 0 and at most 360 degrees, not %1"),
+                degrees);
         }
-        if (auto checked = detail::check_point("the axis point", axis_point); !checked) {
+        if (auto checked =
+                detail::check_point(core::phrase("Message", "the axis point"), axis_point);
+            !checked) {
             return std::unexpected{std::move(checked).error()};
         }
-        auto direction = detail::to_direction("the axis", axis);
+        auto direction = detail::to_direction(core::phrase("Message", "the axis"), axis);
         if (!direction) {
             return std::unexpected{std::move(direction).error()};
         }
@@ -220,9 +233,9 @@ std::expected<Shape, GeometryError> revolve(const Shape& profile, const core::Po
                 : BRepPrimAPI_MakeRevol{base, turned_about, degrees * std::numbers::pi / kHalfTurn};
         if (!revolution.IsDone()) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                "the profile could not be revolved");
+                                core::marked("Message", "the profile could not be revolved"));
         }
-        return valid_moved(revolution.Shape(), "revolution", cap);
+        return valid_moved(revolution.Shape(), core::phrase("Message", "the revolution"), cap);
     });
 }
 
@@ -231,13 +244,13 @@ std::expected<Shape, GeometryError> sweep1(const Shape& rail, std::span<const Sh
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         if (profiles.empty()) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
-                                "a sweep needs one profile or more");
+                                core::marked("Message", "a sweep needs one profile or more"));
         }
-        auto spine = as_curve("the rail", rail);
+        auto spine = as_curve(core::phrase("Message", "the rail"), rail);
         if (!spine) {
             return std::unexpected{std::move(spine).error()};
         }
-        auto sections = as_curves("profile", profiles, cap);
+        auto sections = as_curves(core::marked("Message", "profile %1"), profiles, cap);
         if (!sections) {
             return std::unexpected{std::move(sections).error()};
         }
@@ -253,22 +266,24 @@ std::expected<Shape, GeometryError> sweep1(const Shape& rail, std::span<const Sh
 std::expected<Shape, GeometryError> sweep2(const Shape& rail, const Shape& guide,
                                            const Shape& profile, bool cap) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        auto spine = as_curve("the first rail", rail);
+        auto spine = as_curve(core::phrase("Message", "the first rail"), rail);
         if (!spine) {
             return std::unexpected{std::move(spine).error()};
         }
-        auto auxiliary = as_curve("the second rail", guide);
+        auto auxiliary = as_curve(core::phrase("Message", "the second rail"), guide);
         if (!auxiliary) {
             return std::unexpected{std::move(auxiliary).error()};
         }
-        auto section = as_curve("the profile", profile);
+        auto section = as_curve(core::phrase("Message", "the profile"), profile);
         if (!section) {
             return std::unexpected{std::move(section).error()};
         }
         // The kernel makes this face itself and does not check that it
         // could: a profile that bounds none crashes it (OCCT 8.0.1,
         // BRepFill_PipeShell::Add), so it is refused here first.
-        if (auto flat = check_flat("the profile", *section, "for a two-rail sweep"); !flat) {
+        if (auto flat = check_flat(core::phrase("Message", "the profile"), *section,
+                                   core::phrase("Message", "for a two-rail sweep"));
+            !flat) {
             return std::unexpected{std::move(flat).error()};
         }
         BRepOffsetAPI_MakePipeShell maker{*spine};
@@ -287,9 +302,10 @@ std::expected<Shape, GeometryError> loft(std::span<const Shape> sections, bool c
         if (sections.size() < kLeast) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("a loft needs two sections or more, not {}", sections.size()));
+                core::marked("Message", "a loft needs two sections or more, not %1"),
+                sections.size());
         }
-        auto wires = as_curves("section", sections, cap);
+        auto wires = as_curves(core::marked("Message", "section %1"), sections, cap);
         if (!wires) {
             return std::unexpected{std::move(wires).error()};
         }
@@ -297,11 +313,17 @@ std::expected<Shape, GeometryError> loft(std::span<const Shape> sections, bool c
         // says only that it failed.
         const bool closed = BRep_Tool::IsClosed(wires->front());
         for (std::size_t index = 1; index < wires->size(); ++index) {
-            if (BRep_Tool::IsClosed(wires->at(index)) != closed) {
-                return detail::fail(GeometryErrorKind::InvalidArgument,
-                                    std::format("section {} must be {} like section 1", index + 1,
-                                                closed ? "closed" : "open"));
+            if (BRep_Tool::IsClosed(wires->at(index)) == closed) {
+                continue;
             }
+            if (closed) {
+                return detail::fail(
+                    GeometryErrorKind::InvalidArgument,
+                    core::marked("Message", "section %1 must be closed like section 1"), index + 1);
+            }
+            return detail::fail(GeometryErrorKind::InvalidArgument,
+                                core::marked("Message", "section %1 must be open like section 1"),
+                                index + 1);
         }
         BRepOffsetAPI_ThruSections maker{cap};
         for (const TopoDS_Wire& wire : *wires) {
@@ -309,10 +331,11 @@ std::expected<Shape, GeometryError> loft(std::span<const Shape> sections, bool c
         }
         maker.Build();
         if (!maker.IsDone()) {
-            return detail::fail(GeometryErrorKind::KernelFailure,
-                                "no surface could be lofted through the sections");
+            return detail::fail(
+                GeometryErrorKind::KernelFailure,
+                core::marked("Message", "no surface could be lofted through the sections"));
         }
-        return detail::valid(maker.Shape(), "loft");
+        return detail::valid(maker.Shape(), core::phrase("Message", "the loft"));
     });
 }
 

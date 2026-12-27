@@ -23,9 +23,9 @@
 #include <TopoDS_Vertex.hxx>
 
 #include <memory>
-#include <string>
 #include <vector>
 
+#include "lilivy/core/message.hpp"
 #include "rhino_include.hpp"
 
 namespace lilivy::geometry::detail {
@@ -71,6 +71,6 @@ inline int vertex_index(const Parts& parts, const TopoDS_Vertex& vertex) {
 /// the B-rep, on the vertices and edges `parts` has made: a loop for each
 /// of its wires, the outer one first. False, with `failure` set, if it
 /// cannot be made.
-[[nodiscard]] bool add_face(Parts& parts, const TopoDS_Face& oriented, std::string& failure);
+[[nodiscard]] bool add_face(Parts& parts, const TopoDS_Face& oriented, core::Message& failure);
 
 }  // namespace lilivy::geometry::detail

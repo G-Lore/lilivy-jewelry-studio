@@ -20,7 +20,6 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -31,6 +30,7 @@
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "polyhedron_solid.hpp"
@@ -147,9 +147,10 @@ core::Polyhedron walls_of(const std::vector<core::CutterSection>& sections) {
 /// placed; null if one of its faces could not be made, with `failure`
 /// saying which.
 TopoDS_Shape flat_walled(const core::Gem& gem, const std::vector<core::CutterSection>& sections,
-                         std::string& failure) {
+                         core::Message& failure) {
     const TopoDS_Shape solid =
-        detail::polyhedron_solid(walls_of(sections), "face", "the cutter", failure);
+        detail::polyhedron_solid(walls_of(sections), core::phrase("Message", "face"),
+                                 core::phrase("Message", "the cutter"), failure);
     return solid.IsNull() ? TopoDS_Shape{} : placed_at(gem, solid);
 }
 
@@ -157,7 +158,7 @@ TopoDS_Shape flat_walled(const core::Gem& gem, const std::vector<core::CutterSec
 /// the gem has neither a profile nor sections, or a part came out null,
 /// with `failure` saying why where it can.
 TopoDS_Shape cutter_solid(const core::Gem& gem, const core::CutterSpec& spec,
-                          std::string& failure) {
+                          core::Message& failure) {
     if (const std::optional<core::CutterProfile> profile = core::cutter_profile(gem, spec)) {
         return gem.cut() == core::Cut::OvalCabochon ? elliptic(gem, *profile)
                                                     : turned(gem, *profile);
@@ -173,13 +174,16 @@ TopoDS_Shape cutter_solid(const core::Gem& gem, const core::CutterSpec& spec,
 std::expected<Shape, GeometryError> make_cutter(const core::Gem& gem,
                                                 const core::CutterSpec& spec) noexcept {
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
-        std::string failure;
+        core::Message failure;
         const TopoDS_Shape made = cutter_solid(gem, spec, failure);
-        if (made.IsNull()) {
+        if (made.IsNull() && failure.empty()) {
             return detail::fail(GeometryErrorKind::KernelFailure,
-                                failure.empty() ? "the cutter could not be made" : failure);
+                                core::marked("Message", "the cutter could not be made"));
         }
-        return detail::valid(made, "cutter");
+        if (made.IsNull()) {
+            return detail::fail(GeometryErrorKind::KernelFailure, std::move(failure));
+        }
+        return detail::valid(made, core::phrase("Message", "the cutter"));
     });
 }
 

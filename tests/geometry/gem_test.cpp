@@ -92,7 +92,7 @@ Frame tilted() {
 /// The solid of `gem`, which must be made.
 TopoDS_Shape solid_of(const Gem& gem) {
     const auto made = make_gem(gem);
-    EXPECT_TRUE(made.has_value()) << made.error().message;
+    EXPECT_TRUE(made.has_value()) << made.error().message.text();
     return made ? detail::ShapeAccess::occt(*made) : TopoDS_Shape{};
 }
 
@@ -194,7 +194,7 @@ TEST(MakeGem, IsDrawnWithItsFacetEdges) {
     const auto made = make_gem(gem);
     ASSERT_TRUE(made.has_value());
     const auto drawn = display(*made, Millimetres{0.01});
-    ASSERT_TRUE(drawn.has_value()) << drawn.error().message;
+    ASSERT_TRUE(drawn.has_value()) << drawn.error().message.text();
     EXPECT_FALSE(drawn->mesh.triangles.empty());
     EXPECT_EQ(drawn->edges.edges.size(), edges_of(core::facets(gem)));
 }
@@ -206,7 +206,7 @@ TEST(MakeGem, IsDrawnWithItsFacetEdges) {
 TEST(MakeGem, IsTheSolidOfItsGemAlone) {
     const Gem gem = round(6.5, tilted());
     const auto made = make_gem(gem);
-    ASSERT_TRUE(made.has_value()) << made.error().message;
+    ASSERT_TRUE(made.has_value()) << made.error().message.text();
     EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
     EXPECT_FALSE(is_solid_of(*made, round(6.5)).value_or(true));
     EXPECT_FALSE(is_solid_of(*made, with_culet(gem, 0.02)).value_or(true));
@@ -242,7 +242,7 @@ TEST(MakeGem, EveryFancyCutIsTheSolidOfItsFacets) {
         for (const Gem& gem : gems) {
             expect_solid_of_facets(gem);
             const auto made = make_gem(gem);
-            ASSERT_TRUE(made.has_value()) << made.error().message;
+            ASSERT_TRUE(made.has_value()) << made.error().message.text();
             EXPECT_TRUE(is_solids(*made));
             EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
         }
@@ -257,7 +257,7 @@ TEST(MakeGem, TheSmallestAndTheLargestHeartsAreSolidsOfTheirFacets) {
 
 TEST(MakeGem, AnOvalIsNotTheSolidOfAPearOfItsSize) {
     const auto made = make_gem(fancy(Cut::Oval, 7.0, 5.0));
-    ASSERT_TRUE(made.has_value()) << made.error().message;
+    ASSERT_TRUE(made.has_value()) << made.error().message.text();
     EXPECT_FALSE(is_solid_of(*made, fancy(Cut::Pear, 7.0, 5.0)).value_or(true));
 }
 
@@ -273,7 +273,7 @@ TEST(MakeGem, EveryStepCutIsTheSolidOfItsFacets) {
         for (const Gem& gem : gems) {
             expect_solid_of_facets(gem);
             const auto made = make_gem(gem);
-            ASSERT_TRUE(made.has_value()) << made.error().message;
+            ASSERT_TRUE(made.has_value()) << made.error().message.text();
             EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
         }
     }
@@ -327,7 +327,7 @@ TEST(MakeGem, AnOvalCabochonIsTheRoundOfItsWidthStretched) {
     const auto made = make_gem(gem);
     ASSERT_TRUE(made.has_value());
     const auto drawn = display(*made, Millimetres{0.01});
-    ASSERT_TRUE(drawn.has_value()) << drawn.error().message;
+    ASSERT_TRUE(drawn.has_value()) << drawn.error().message.text();
     EXPECT_FALSE(drawn->mesh.triangles.empty());
 }
 
@@ -350,7 +350,7 @@ TEST(MakeGem, EveryCornerOfTheCabochonsRangeIsASolid) {
                 Gem::make(cut, size.value(), GemMaterial::Diamond, tilted(), proportions.value());
             ASSERT_TRUE(gem.has_value());
             const auto made = make_gem(gem.value());
-            ASSERT_TRUE(made.has_value()) << made.error().message;
+            ASSERT_TRUE(made.has_value()) << made.error().message.text();
             EXPECT_TRUE(is_solid_of(*made, gem.value()).value_or(false));
             EXPECT_EQ(count_of(solid_of(gem.value()), TopAbs_SOLID), 1);
         }
@@ -360,7 +360,7 @@ TEST(MakeGem, EveryCornerOfTheCabochonsRangeIsASolid) {
 TEST(MakeGem, ACabochonIsTheSolidOfItsGemAlone) {
     const Gem gem = fancy(Cut::OvalCabochon, 8.0, 6.0, tilted());
     const auto made = make_gem(gem);
-    ASSERT_TRUE(made.has_value()) << made.error().message;
+    ASSERT_TRUE(made.has_value()) << made.error().message.text();
     EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
     // Not the same stone elsewhere, turned a quarter about its axis, nor a
     // round of its volume.

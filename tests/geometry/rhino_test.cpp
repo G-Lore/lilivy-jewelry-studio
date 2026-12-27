@@ -75,7 +75,7 @@ std::expected<RhinoImport, GeometryError> read(const Bytes& bytes, std::string_v
 RhinoImport imported(const Bytes& bytes) {
     EXPECT_FALSE(bytes.empty()) << "openNURBS wrote no fixture";
     auto result = read(bytes);
-    EXPECT_TRUE(result.has_value()) << result.error().message;
+    EXPECT_TRUE(result.has_value()) << result.error().message.text();
     return result.has_value() ? std::move(result).value() : RhinoImport{};
 }
 
@@ -84,14 +84,17 @@ RhinoImport imported(const Bytes& bytes) {
 void expect_refused(const std::expected<RhinoImport, GeometryError>& result, std::string_view what,
                     std::string_view name = kName) {
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
-    EXPECT_NE(result.error().message.find(name), std::string::npos) << result.error().message;
-    EXPECT_NE(result.error().message.find(what), std::string::npos) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
+    EXPECT_NE(result.error().message.text().find(name), std::string::npos)
+        << result.error().message.text();
+    EXPECT_NE(result.error().message.text().find(what), std::string::npos)
+        << result.error().message.text();
 }
 
 double volume_of(const Shape& shape) {
     const auto enclosed = volume(shape);
-    EXPECT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    EXPECT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     return enclosed.value_or(0.0);
 }
 
@@ -143,7 +146,7 @@ void expect_one_solid(const RhinoImport& read, double expected, double relative)
     EXPECT_TRUE(is_solids(read.objects.front().shape));
     EXPECT_NEAR(volume_of(read.objects.front().shape), expected, expected * relative);
     EXPECT_TRUE(read.report.left_out.empty())
-        << (read.report.left_out.empty() ? "" : read.report.left_out.front());
+        << (read.report.left_out.empty() ? "" : read.report.left_out.front().text());
 }
 
 /// Each test's own directory, removed after it.
@@ -356,8 +359,8 @@ TEST(Rhino, LeavesOutAnInvalidBrepAndNamesIt) {
     ASSERT_EQ(read.objects.size(), 1U);
     EXPECT_EQ(read.objects.front().name, "Good");
     ASSERT_EQ(read.report.left_out.size(), 1U);
-    EXPECT_NE(read.report.left_out.front().find("Broken"), std::string::npos)
-        << read.report.left_out.front();
+    EXPECT_NE(read.report.left_out.front().text().find("Broken"), std::string::npos)
+        << read.report.left_out.front().text();
 }
 
 TEST(Rhino, NamesWhatItNeverImports) {
@@ -365,8 +368,8 @@ TEST(Rhino, NamesWhatItNeverImports) {
     ASSERT_EQ(read.objects.size(), 1U);
     const auto& left_out = read.report.left_out;
     const auto mentions = [&left_out](std::string_view what) {
-        return std::ranges::any_of(left_out, [what](const std::string& line) {
-            return line.find(what) != std::string::npos;
+        return std::ranges::any_of(left_out, [what](const lilivy::core::Message& line) {
+            return line.text().find(what) != std::string::npos;
         });
     };
     EXPECT_TRUE(mentions("1 point")) << left_out.size();
@@ -378,7 +381,7 @@ TEST(Rhino, ReadsABlockLinkedAndEmbeddedFromThisFile) {
     ASSERT_EQ(read.objects.size(), 1U);
     EXPECT_EQ(read.report.instances, 1U);
     EXPECT_TRUE(read.report.left_out.empty())
-        << (read.report.left_out.empty() ? "" : read.report.left_out.front());
+        << (read.report.left_out.empty() ? "" : read.report.left_out.front().text());
 }
 
 TEST(Rhino, LeavesOutAnInstancePlacedByAMapThatIsNotAffine) {
@@ -387,8 +390,10 @@ TEST(Rhino, LeavesOutAnInstancePlacedByAMapThatIsNotAffine) {
     const std::string expected =
         std::format("{} instances placed by a map that is not an invertible affine one",
                     fixtures::kOddPlacements);
-    EXPECT_TRUE(std::ranges::contains(read.report.left_out, expected))
-        << (read.report.left_out.empty() ? "" : read.report.left_out.front());
+    EXPECT_TRUE(
+        std::ranges::contains(read.report.left_out, expected,
+                              [](const lilivy::core::Message& line) { return line.text(); }))
+        << (read.report.left_out.empty() ? "" : read.report.left_out.front().text());
 }
 
 TEST(Rhino, PlacesAnInstanceInAFileOfTinyUnits) {
@@ -419,7 +424,7 @@ TEST(Rhino, HoldsAVertexToNoLooserThanTheSewingCeiling) {
 TEST_F(RhinoFile, ReadsAFileNamingItsObjectsForIt) {
     const auto path = written("ring.3dm", fixtures::box());
     const auto read = import_3dm(path, Interrupt::never());
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->objects.size(), 1U);
     EXPECT_EQ(read->objects.front().name, "ring");
 }
@@ -455,7 +460,7 @@ TEST(Rhino, StopsWhenAskedTo) {
     const Interrupt stopped{source.get_token()};
     const auto read = detail::read_3dm(fixtures::box(), kName, stopped);
     ASSERT_FALSE(read.has_value());
-    EXPECT_EQ(read.error().kind, GeometryErrorKind::Cancelled) << read.error().message;
+    EXPECT_EQ(read.error().kind, GeometryErrorKind::Cancelled) << read.error().message.text();
 }
 
 }  // namespace

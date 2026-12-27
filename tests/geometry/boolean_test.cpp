@@ -48,19 +48,20 @@ Shape box(const gp_Pnt& low, const gp_Pnt& high) {
 
 /// `shape`, which the test expects to have been made.
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(box(gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{1.0, 1.0, 1.0}));
 }
 
 void expect_volume(const Shape& shape, double expected) {
     const auto enclosed = volume(shape);
-    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     EXPECT_NEAR(*enclosed, expected, expected * kRelative);
 }
 
 void expect_rejected(const std::expected<Shape, GeometryError>& result) {
     ASSERT_FALSE(result.has_value()) << "a shape was made";
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
 }
 
 /// How many of `type` `shape` holds, each counted once per occurrence.
@@ -182,7 +183,7 @@ TEST(Boolean, RejectsACurveNamingItsPlace) {
                                  const std::string& name) {
         expect_rejected(result);
         if (!result.has_value()) {
-            EXPECT_EQ(result.error().message, name + " must be a solid");
+            EXPECT_EQ(result.error().message.text(), name + " must be a solid");
         }
     };
     expect_named(boolean_union(std::array{cube, circle}), "input 2");

@@ -87,7 +87,7 @@ constexpr std::size_t kHeaderBytes = kMagicBytes + kVersionBytes + kLengthBytes;
 constexpr unsigned kBitsPerByte = 8;
 
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(detail::ShapeAccess::wrap(BRepPrimAPI_MakeBox{1.0, 1.0, 1.0}.Shape()));
 }
 
@@ -114,12 +114,12 @@ int edge_count(const Shape& shape) {
 
 void expect_volume(const Shape& shape, double expected) {
     const auto enclosed = volume(shape);
-    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    ASSERT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     EXPECT_NEAR(*enclosed, expected, expected * kRelative);
 }
 
 void push(Document& document, std::expected<Edit, GeometryError> edit) {
-    ASSERT_TRUE(edit.has_value()) << edit.error().message;
+    ASSERT_TRUE(edit.has_value()) << edit.error().message.text();
     ASSERT_TRUE(document.push(*std::move(edit)).has_value());
 }
 
@@ -340,10 +340,12 @@ std::string manifest_of_layers(std::size_t count) {
 void expect_refused(const std::expected<Document, GeometryError>& result,
                     const std::filesystem::path& file, std::string_view why) {
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
-    EXPECT_NE(result.error().message.find(file.filename().string()), std::string::npos)
-        << result.error().message;
-    EXPECT_NE(result.error().message.find(why), std::string::npos) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
+    EXPECT_NE(result.error().message.text().find(file.filename().string()), std::string::npos)
+        << result.error().message.text();
+    EXPECT_NE(result.error().message.text().find(why), std::string::npos)
+        << result.error().message.text();
 }
 
 std::filesystem::path golden(std::uint32_t version) {
@@ -377,7 +379,7 @@ protected:
         push(document, Edit::add_object("Box", LayerTable::kDefaultLayer, cube(), kDeflection));
         const auto path = file("cube.lilivy");
         const auto saved = save_document(path, document);
-        EXPECT_TRUE(saved.has_value()) << saved.error().message;
+        EXPECT_TRUE(saved.has_value()) << saved.error().message.text();
         return bytes_of(path);
     }
 
@@ -391,7 +393,7 @@ protected:
         push(document, Edit::add_gem("Gem", LayerTable::kDefaultLayer, gem.value(), kDeflection));
         const auto path = file("gem.lilivy");
         const auto saved = save_document(path, document);
-        EXPECT_TRUE(saved.has_value()) << saved.error().message;
+        EXPECT_TRUE(saved.has_value()) << saved.error().message.text();
         return bytes_of(path);
     }
 
@@ -410,11 +412,11 @@ TEST_F(Native, RoundTripKeepsLayersAndObjects) {
     const Document written = design();
     const auto path = file("ring.lilivy");
     const auto saved = save_document(path, written);
-    ASSERT_TRUE(saved.has_value()) << saved.error().message;
+    ASSERT_TRUE(saved.has_value()) << saved.error().message.text();
     EXPECT_FALSE(std::filesystem::exists(file("ring.lilivy.tmp")));
 
     const auto read = load_document(path, kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     expect_design(*read);
 }
 
@@ -428,7 +430,7 @@ TEST_F(Native, ALockedLayerWithObjectsLoads) {
     ASSERT_TRUE(save_document(path, written).has_value());
 
     const auto read = load_document(path, kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->model().objects().size(), 1U);
     EXPECT_TRUE(read->layers().layers()[0].locked);
 }
@@ -437,7 +439,7 @@ TEST_F(Native, AnEmptyDocumentRoundTrips) {
     const auto path = file("empty.lilivy");
     ASSERT_TRUE(save_document(path, Document{}).has_value());
     const auto read = load_document(path, kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->layers().layers().size(), 1U);
     EXPECT_EQ(read->layers().layers()[0].name, "Default");
     EXPECT_TRUE(read->model().objects().empty());
@@ -449,19 +451,19 @@ TEST_F(Native, AnEmptyDocumentRoundTrips) {
 // Version 1 held no metal: every object reads back plain.
 TEST_F(Native, ReadsTheVersion1GoldenFile) {
     const auto read = load_document(golden(1), kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     expect_design(*read, core::Plain{});
 }
 
 TEST_F(Native, ReadsTheVersion2GoldenFile) {
     const auto read = load_document(golden(2), kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     expect_design(*read);
 }
 
 TEST_F(Native, ReadsTheVersion3GoldenFile) {
     const auto read = load_document(golden(3), kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     expect_design(*read, kShankRole, 4);
     expect_gem(*read);
 }
@@ -472,7 +474,7 @@ TEST_F(Native, RoundTripKeepsAGem) {
     const auto path = file("gem.lilivy");
     ASSERT_TRUE(save_document(path, design_with_gem()).has_value());
     const auto read = load_document(path, kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     expect_design(*read, kShankRole, 4);
     expect_gem(*read);
 }
@@ -492,7 +494,7 @@ TEST_F(Native, RoundTripKeepsAnOval) {
     const auto path = file("oval.lilivy");
     ASSERT_TRUE(save_document(path, document).has_value());
     const auto read = load_document(path, kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     const Object& object = read->model().objects().back();
     const auto* gem = std::get_if<core::Gem>(&object.role);
     ASSERT_NE(gem, nullptr);
@@ -522,7 +524,7 @@ TEST_F(Native, RoundTripKeepsAnEmeraldAndACabochon) {
     const auto path = file("step-and-dome.lilivy");
     ASSERT_TRUE(save_document(path, document).has_value());
     const auto read = load_document(path, kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     const auto& objects = read->model().objects();
     ASSERT_GE(objects.size(), 2U);
     const Object& first = objects[objects.size() - 2];
@@ -617,7 +619,7 @@ TEST_F(Native, KeepsEveryAlloy) {
     const auto path = file("alloys.lilivy");
     ASSERT_TRUE(save_document(path, written).has_value());
     const auto read = load_document(path, kDeflection);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->model().objects().size(), core::kAlloys.size());
     for (std::size_t index = 0; index < core::kAlloys.size(); ++index) {
         EXPECT_EQ(read->model().objects()[index].role,
@@ -654,7 +656,7 @@ TEST_F(Native, KnowsMetalFromVersion2) {
 
     parts.version = 1;
     const auto read = load_bytes("plain.lilivy", join(parts));
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     ASSERT_EQ(read->model().objects().size(), 1U);
     EXPECT_EQ(read->model().objects()[0].role, core::ObjectRole{core::Plain{}});
 }
@@ -682,7 +684,7 @@ TEST_F(Native, DISABLED_WriteTheGoldenFileOfThisVersion) {
     const auto path = golden(kNativeVersion);
     ASSERT_FALSE(std::filesystem::exists(path)) << path << " is kept as it was first written";
     const auto saved = save_document(path, design_with_gem());
-    ASSERT_TRUE(saved.has_value()) << saved.error().message;
+    ASSERT_TRUE(saved.has_value()) << saved.error().message.text();
 }
 
 // A save that fails leaves the file that was there whole: here the
@@ -706,8 +708,8 @@ TEST_F(Native, SaveRefusesANameWithAControlCharacter) {
     const auto saved = save_document(path, document);
     ASSERT_FALSE(saved.has_value());
     EXPECT_EQ(saved.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(saved.error().message.find("control character"), std::string::npos)
-        << saved.error().message;
+    EXPECT_NE(saved.error().message.text().find("control character"), std::string::npos)
+        << saved.error().message.text();
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 
@@ -719,9 +721,9 @@ TEST_F(Native, SaveRefusesANameThatIsNotUtf8) {
     const auto path = file("bad.lilivy");
     const auto saved = save_document(path, document);
     ASSERT_FALSE(saved.has_value());
-    EXPECT_NE(saved.error().message.find("the name of object 1 is not valid UTF-8"),
+    EXPECT_NE(saved.error().message.text().find("the name of object 1 is not valid UTF-8"),
               std::string::npos)
-        << saved.error().message;
+        << saved.error().message.text();
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 
@@ -821,7 +823,7 @@ TEST_F(Native, ReadsUpToTheLayerCapAndRefusesMore) {
         load_bytes("cap.lilivy", join(Parts{.version = kNativeVersion,
                                             .manifest = manifest_of_layers(kNativeLayerCap),
                                             .shapes = no_shapes}));
-    ASSERT_TRUE(at_cap.has_value()) << at_cap.error().message;
+    ASSERT_TRUE(at_cap.has_value()) << at_cap.error().message.text();
     EXPECT_EQ(at_cap->layers().layers().size(), kNativeLayerCap);
 
     expect_refused(
@@ -1029,7 +1031,8 @@ TEST_F(Native, ShowsOnlyTheStartOfAHugeNumber) {
                    .shapes = little_endian(0, kLengthBytes)}));
     expect_refused(read, file("huge.lilivy"), "the manifest is not valid JSON");
     ASSERT_FALSE(read.has_value());
-    EXPECT_LT(read.error().message.size(), 300U) << read.error().message.substr(0, 300);
+    EXPECT_LT(read.error().message.text().size(), 300U)
+        << read.error().message.text().substr(0, 300);
 }
 
 TEST_F(Native, RefusesVersionZero) {
@@ -1086,8 +1089,9 @@ TEST_F(Native, SaveRefusesAManifestPastItsCap) {
     const auto saved = save_document(path, document);
     ASSERT_FALSE(saved.has_value());
     EXPECT_EQ(saved.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(saved.error().message.find("the manifest would be longer than"), std::string::npos)
-        << saved.error().message;
+    EXPECT_NE(saved.error().message.text().find("the manifest would be longer than"),
+              std::string::npos)
+        << saved.error().message.text();
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 

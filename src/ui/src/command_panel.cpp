@@ -46,6 +46,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/pick.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/setting.hpp"
@@ -1281,7 +1282,7 @@ bool CommandPanel::place_gem(const ParsedCommand& command, const geometry::Surfa
     const std::string name = gem_object_name(*gem);
     auto added = Edit::add_gem(name, layer, *gem, kDisplayDeflection);
     if (!added) {
-        report(QString::fromStdString(added.error().message));
+        report(translated(added.error().message));
         return false;
     }
     parts.push_back(*std::move(added));
@@ -1340,9 +1341,9 @@ void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
             }
             for (std::size_t index = 0; index < stones.size(); ++index) {
                 if (interrupt.stopped()) {
-                    return std::unexpected(
-                        geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
-                                                .message = "the cutters were cancelled"});
+                    return std::unexpected(geometry::GeometryError{
+                        .kind = geometry::GeometryErrorKind::Cancelled,
+                        .message = core::phrase("Message", "the cutters were cancelled")});
                 }
                 interrupt.stage(index, stones.size());
                 const Stone& stone = stones[index];
@@ -1350,10 +1351,8 @@ void CommandPanel::run_cutter(const ParsedCommand& /*command*/) {
                 if (!cutter) {
                     return std::unexpected(geometry::GeometryError{
                         .kind = cutter.error().kind,
-                        .message = tr("No cutter for '%1': %2")
-                                       .arg(QString::fromStdString(stone.name),
-                                            QString::fromStdString(cutter.error().message))
-                                       .toStdString()});
+                        .message = core::Message{core::marked("Message", "No cutter for '%1': %2"),
+                                                 stone.name, cutter.error().message}});
                 }
                 auto added = Edit::add_object(
                     tr("Cutter — %1").arg(QString::fromStdString(stone.name)).toStdString(), layer,
@@ -1445,10 +1444,8 @@ void CommandPanel::run_head(const ParsedCommand& command) {
                     }
                     return std::unexpected(geometry::GeometryError{
                         .kind = head.error().kind,
-                        .message = tr("No head for '%1': %2")
-                                       .arg(QString::fromStdString(stone.name),
-                                            QString::fromStdString(head.error().message))
-                                       .toStdString()});
+                        .message = core::Message{core::marked("Message", "No head for '%1': %2"),
+                                                 stone.name, head.error().message}});
                 }
                 auto added = Edit::add_object(
                     tr("Head — %1").arg(QString::fromStdString(stone.name)).toStdString(), layer,
@@ -1580,16 +1577,15 @@ std::expected<Edit, geometry::GeometryError> CommandPanel::halo_edit(
         }
         return std::unexpected(geometry::GeometryError{
             .kind = frame.error().kind,
-            .message = tr("No halo frame: %1")
-                           .arg(QString::fromStdString(frame.error().message))
-                           .toStdString()});
+            .message = core::Message{core::marked("Message", "No halo frame: %1"),
+                                     frame.error().message}});
     }
     interrupt.stage(1, 2);
     for (std::size_t index = 0; index < order.stones.size(); ++index) {
         if (interrupt.stopped()) {
-            return std::unexpected(
-                geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
-                                        .message = "the halo was cancelled"});
+            return std::unexpected(geometry::GeometryError{
+                .kind = geometry::GeometryErrorKind::Cancelled,
+                .message = core::phrase("Message", "the halo was cancelled")});
         }
         auto added = Edit::add_gem(order.stone_name, order.gems_layer, order.stones[index],
                                    kDisplayDeflection);
@@ -1699,9 +1695,9 @@ std::expected<CommandPanel::AlongRow, geometry::GeometryError> CommandPanel::gem
     // A stage per gem: meshing them is most of the job.
     for (std::size_t index = 0; index < gems->size(); ++index) {
         if (interrupt.stopped()) {
-            return std::unexpected(
-                geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
-                                        .message = "the gems along a curve were cancelled"});
+            return std::unexpected(geometry::GeometryError{
+                .kind = geometry::GeometryErrorKind::Cancelled,
+                .message = core::phrase("Message", "the gems along a curve were cancelled")});
         }
         interrupt.stage(index, gems->size());
         auto added = Edit::add_gem(order.name, order.layer, (*gems)[index], kDisplayDeflection);
@@ -1745,10 +1741,9 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::spa
         if (stations.empty()) {
             return std::unexpected(geometry::GeometryError{
                 .kind = geometry::GeometryErrorKind::InvalidArgument,
-                .message =
-                    tr("No %1 fits along '%2' with a %3 mm gap")
-                        .arg(QString::fromStdString(order.name), along, QLocale().toString(gap))
-                        .toStdString()});
+                .message = core::Message{
+                    core::marked("Message", "No %1 fits along '%2' with a %3 mm gap"), order.name,
+                    order.curve_name, QLocale().toString(gap).toStdString()}});
         }
         auto gems = row_along(surface, solid, stations, middle, order, interrupt);
         if (!gems) {
@@ -1771,34 +1766,30 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::spa
     }
     return std::unexpected(geometry::GeometryError{
         .kind = geometry::GeometryErrorKind::InvalidArgument,
-        .message =
-            tr("The stones along '%1' cannot keep a %2 mm gap on '%3'")
-                .arg(along, QLocale().toString(gap), QString::fromStdString(order.target_name))
-                .toStdString()});
+        .message = core::Message{
+            core::marked("Message", "The stones along '%1' cannot keep a %2 mm gap on '%3'"),
+            order.curve_name, QLocale().toString(gap).toStdString(), order.target_name}});
 }
 
 std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::row_along(
     const geometry::Shape& surface, bool solid, std::span<const core::Station> stations,
     const core::Point3& middle, const AlongOrder& order, const geometry::Interrupt& interrupt) {
-    const QString along = QString::fromStdString(order.curve_name);
-    const QString target = QString::fromStdString(order.target_name);
     std::vector<geometry::SurfacePoint> nearest;
     nearest.reserve(stations.size());
     for (std::size_t index = 0; index < stations.size(); ++index) {
         if (interrupt.stopped()) {
-            return std::unexpected(
-                geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
-                                        .message = "the gems along a curve were cancelled"});
+            return std::unexpected(geometry::GeometryError{
+                .kind = geometry::GeometryErrorKind::Cancelled,
+                .message = core::phrase("Message", "the gems along a curve were cancelled")});
         }
         // A solid gives its outward normal whatever the side asked.
         auto found = geometry::surface_frame(surface, stations[index].at, kUp);
         if (!found) {
             return std::unexpected(geometry::GeometryError{
                 .kind = found.error().kind,
-                .message = tr("No point of '%1' for stone %2 along '%3': %4")
-                               .arg(target, QString::number(index + 1), along,
-                                    QString::fromStdString(found.error().message))
-                               .toStdString()});
+                .message = core::Message{
+                    core::marked("Message", "No point of '%1' for stone %2 along '%3': %4"),
+                    order.target_name, index + 1, order.curve_name, found.error().message}});
         }
         nearest.push_back(*found);
     }
@@ -1826,9 +1817,9 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::row
         if (!gem) {
             return std::unexpected(geometry::GeometryError{
                 .kind = geometry::GeometryErrorKind::InvalidArgument,
-                .message = tr("Stone %1 along '%2' cannot sit on '%3' there")
-                               .arg(QString::number(index + 1), along, target)
-                               .toStdString()});
+                .message = core::Message{
+                    core::marked("Message", "Stone %1 along '%2' cannot sit on '%3' there"),
+                    index + 1, order.curve_name, order.target_name}});
         }
         gems.push_back(*gem);
     }
@@ -1971,9 +1962,9 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
             cutters.reserve(stones.size());
             for (std::size_t index = 0; index < stones.size(); ++index) {
                 if (interrupt.stopped()) {
-                    return std::unexpected(
-                        geometry::GeometryError{.kind = geometry::GeometryErrorKind::Cancelled,
-                                                .message = "cutting the seats was cancelled"});
+                    return std::unexpected(geometry::GeometryError{
+                        .kind = geometry::GeometryErrorKind::Cancelled,
+                        .message = core::phrase("Message", "cutting the seats was cancelled")});
                 }
                 interrupt.stage(index, stages);
                 const Stone& stone = stones[index];
@@ -1981,10 +1972,8 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
                 if (!cutter) {
                     return std::unexpected(geometry::GeometryError{
                         .kind = cutter.error().kind,
-                        .message = tr("No cutter for '%1': %2")
-                                       .arg(QString::fromStdString(stone.name),
-                                            QString::fromStdString(cutter.error().message))
-                                       .toStdString()});
+                        .message = core::Message{core::marked("Message", "No cutter for '%1': %2"),
+                                                 stone.name, cutter.error().message}});
                 }
                 cutters.push_back(*std::move(cutter));
             }
@@ -1999,11 +1988,10 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
             const auto whole = geometry::volume(uncut);
             const auto seated = geometry::volume(*cut);
             if (whole && seated && *whole - *seated <= kUncutShare * *whole) {
-                return std::unexpected(
-                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::InvalidArgument,
-                                            .message = tr("No gem touches '%1': no seat was cut")
-                                                           .arg(QString::fromStdString(name))
-                                                           .toStdString()});
+                return std::unexpected(geometry::GeometryError{
+                    .kind = geometry::GeometryErrorKind::InvalidArgument,
+                    .message = core::Message{
+                        core::marked("Message", "No gem touches '%1': no seat was cut"), name}});
             }
             auto addition = Edit::add_object(name, layer, *cut, kDisplayDeflection, role);
             if (!addition) {
@@ -2068,7 +2056,7 @@ void CommandPanel::run_job(QString title, std::span<const geometry::ObjectId> in
         }
         auto shape = geometry::isolated(object->get().shape);
         if (!shape) {
-            report(QString::fromStdString(shape.error().message));
+            report(translated(shape.error().message));
             return;
         }
         copies.push_back({.id = id, .shape = *std::move(shape), .mesh = object->get().mesh});
@@ -2188,7 +2176,7 @@ void CommandPanel::add_shape(const QString& name,
                                 kDisplayDeflection);
     });
     if (!edit) {
-        report(QString::fromStdString(edit.error().message));
+        report(translated(edit.error().message));
         return;
     }
     push(*std::move(edit), done);
@@ -2205,7 +2193,7 @@ void CommandPanel::add_shapes(const QString& name, std::span<const Made> shapes,
         });
         if (!edit) {
             // Of several, say which: the curve's place in the selection.
-            const QString reason = QString::fromStdString(edit.error().message);
+            const QString reason = translated(edit.error().message);
             report(shapes.size() == 1 ? reason : tr("Curve %1: %2").arg(index + 1).arg(reason));
             return;
         }

@@ -11,13 +11,11 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
-#include <format>
 #include <initializer_list>
-#include <string>
-#include <string_view>
 
 #include "errors.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -35,7 +33,7 @@ namespace lilivy::geometry::detail {
 
 /// Refuses a point with a coordinate that is infinite, NaN, or further from
 /// 0 than the modeling extent.
-[[nodiscard]] inline std::expected<void, GeometryError> check_point(std::string_view what,
+[[nodiscard]] inline std::expected<void, GeometryError> check_point(const core::Message& what,
                                                                     const core::Point3& point) {
     const auto within = [](double coordinate) {
         return std::isfinite(coordinate) && std::abs(coordinate) <= kModelingExtent.value();
@@ -44,22 +42,23 @@ namespace lilivy::geometry::detail {
         return {};
     }
     return fail(GeometryErrorKind::InvalidArgument,
-                std::format("{} must have finite coordinates within {} mm of 0, not ({}, {}, {})",
-                            what, kModelingExtent.value(), point.x, point.y, point.z));
+                core::marked("Message",
+                             "%1 must have finite coordinates within %2 mm of 0, not (%3, %4, %5)"),
+                what, kModelingExtent.value(), point.x, point.y, point.z);
 }
 
 /// Refuses a length that is not finite, is shorter than the modeling
 /// tolerance (no length at all, to the project) or is longer than the
 /// modeling extent.
-[[nodiscard]] inline std::expected<void, GeometryError> check_length(std::string_view what,
+[[nodiscard]] inline std::expected<void, GeometryError> check_length(const core::Message& what,
                                                                      core::Millimetres length) {
     if (std::isfinite(length.value()) && length >= kModelingTolerance &&
         length <= kModelingExtent) {
         return {};
     }
     return fail(GeometryErrorKind::InvalidArgument,
-                std::format("{} must be from {} mm to {} mm, not {}", what,
-                            kModelingTolerance.value(), kModelingExtent.value(), length.value()));
+                core::marked("Message", "%1 must be from %2 mm to %3 mm, not %4"), what,
+                kModelingTolerance.value(), kModelingExtent.value(), length.value());
 }
 
 /// Refuses a deflection that is not positive and finite, or that is below
@@ -67,12 +66,12 @@ namespace lilivy::geometry::detail {
 [[nodiscard]] inline std::expected<void, GeometryError> check_deflection(
     core::Millimetres deflection) {
     if (!is_positive_length(deflection)) {
-        return not_positive("the deflection", deflection);
+        return not_positive(core::phrase("Message", "the deflection"), deflection);
     }
     if (deflection < kDeflectionFloor) {
         return fail(GeometryErrorKind::InvalidArgument,
-                    std::format("the deflection must be at least {} mm, not {}",
-                                kDeflectionFloor.value(), deflection.value()));
+                    core::marked("Message", "the deflection must be at least %1 mm, not %2"),
+                    kDeflectionFloor.value(), deflection.value());
     }
     return {};
 }
@@ -87,19 +86,21 @@ namespace lilivy::geometry::detail {
     }
     return fail(
         GeometryErrorKind::InvalidArgument,
-        std::format("the angular deflection must be more than 0 and at most {} degrees, not {}",
-                    kMaxAngle, angle.value()));
+        core::marked("Message",
+                     "the angular deflection must be more than 0 and at most %1 degrees, not %2"),
+        kMaxAngle, angle.value());
 }
 
 /// Refuses two points closer than the modeling tolerance: the same point.
-[[nodiscard]] inline std::expected<void, GeometryError> check_apart(std::string_view what,
+[[nodiscard]] inline std::expected<void, GeometryError> check_apart(const core::Message& what,
                                                                     const core::Point3& from,
                                                                     const core::Point3& to) {
     if (distance(from, to) >= kModelingTolerance.value()) {
         return {};
     }
     return fail(GeometryErrorKind::InvalidArgument,
-                std::format("{} are the same point, ({}, {}, {})", what, from.x, from.y, from.z));
+                core::marked("Message", "%1 are the same point, (%2, %3, %4)"), what, from.x,
+                from.y, from.z);
 }
 
 /// The first of `checks` that failed, or success if none did.
@@ -116,12 +117,12 @@ namespace lilivy::geometry::detail {
 /// `vector` as a kernel direction; refused if it is not finite or shorter
 /// than the modeling tolerance, which has no direction to speak of.
 [[nodiscard]] inline std::expected<gp_Dir, GeometryError> to_direction(
-    std::string_view what, const core::Vector3& vector) {
+    const core::Message& what, const core::Vector3& vector) {
     const double length = std::hypot(vector.x, vector.y, vector.z);
     if (!std::isfinite(length) || length < kModelingTolerance.value()) {
         return fail(GeometryErrorKind::InvalidArgument,
-                    std::format("{} must be a finite direction, not ({}, {}, {})", what, vector.x,
-                                vector.y, vector.z));
+                    core::marked("Message", "%1 must be a finite direction, not (%2, %3, %4)"),
+                    what, vector.x, vector.y, vector.z);
     }
     return gp_Dir{vector.x / length, vector.y / length, vector.z / length};
 }

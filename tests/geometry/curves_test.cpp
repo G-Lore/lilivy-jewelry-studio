@@ -42,17 +42,18 @@ const double kTooClose = std::nextafter(kModelingTolerance.value(), 0.0);
 
 void expect_rejected(const std::expected<Shape, GeometryError>& result) {
     ASSERT_FALSE(result.has_value()) << "a curve was made";
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
 }
 
 /// `curve` as displayed: no triangles, and its edges' polylines.
 core::Wireframe drawn(const std::expected<Shape, GeometryError>& curve) {
-    EXPECT_TRUE(curve.has_value()) << curve.error().message;
+    EXPECT_TRUE(curve.has_value()) << curve.error().message.text();
     if (!curve.has_value()) {
         return {};
     }
     auto shown = display(*curve, kDeflection);
-    EXPECT_TRUE(shown.has_value()) << shown.error().message;
+    EXPECT_TRUE(shown.has_value()) << shown.error().message.text();
     if (!shown.has_value()) {
         return {};
     }
@@ -266,7 +267,7 @@ TEST(SampleCurve, PutsPointsEvenlyRoundACircle) {
     ASSERT_TRUE(circle.has_value());
     ASSERT_TRUE(is_curve(*circle));
     const auto sampled = sample_curve(*circle, Millimetres{0.1});
-    ASSERT_TRUE(sampled.has_value()) << sampled.error().message;
+    ASSERT_TRUE(sampled.has_value()) << sampled.error().message.text();
     EXPECT_TRUE(sampled->closed);
     const std::vector<Point3>& points = sampled->points;
     ASSERT_EQ(points.size(), 315U);
@@ -287,7 +288,7 @@ TEST(SampleCurve, KeepsBothEndsOfAnOpenCurve) {
     const auto line = make_line(kOrigin, Point3{10.0, 0.0, 0.0});
     ASSERT_TRUE(line.has_value());
     const auto sampled = sample_curve(*line, Millimetres{3.0});
-    ASSERT_TRUE(sampled.has_value()) << sampled.error().message;
+    ASSERT_TRUE(sampled.has_value()) << sampled.error().message.text();
     EXPECT_FALSE(sampled->closed);
     ASSERT_EQ(sampled->points.size(), 5U);
     for (std::size_t index = 0; index < sampled->points.size(); ++index) {
@@ -342,7 +343,7 @@ TEST(PlaneOutline, ARectangleIsItsCorners) {
     const auto rectangle = make_polyline(corners, true);
     ASSERT_TRUE(rectangle.has_value());
     const auto flat = plane_outline(*rectangle);
-    ASSERT_TRUE(flat.has_value()) << flat.error().message;
+    ASSERT_TRUE(flat.has_value()) << flat.error().message.text();
     ASSERT_EQ(flat->outline.points.size(), 4U);
     EXPECT_NEAR(flat->plane.origin().x, 3.0, kExact);
     EXPECT_NEAR(flat->plane.origin().y, 0.0, kExact);
@@ -360,7 +361,7 @@ TEST(PlaneOutline, ARectangleIsItsCorners) {
     std::array<Point3, 4> reversed = corners;
     std::ranges::reverse(reversed);
     const auto clockwise = plane_outline(*make_polyline(reversed, true));
-    ASSERT_TRUE(clockwise.has_value()) << clockwise.error().message;
+    ASSERT_TRUE(clockwise.has_value()) << clockwise.error().message.text();
     EXPECT_NEAR(clockwise->plane.z().x, -1.0, kExact);
     EXPECT_NEAR(twice_area(clockwise->outline), 16.0, 1e-9);
 }
@@ -373,7 +374,7 @@ TEST(PlaneOutline, ACircleIsFollowedClosely) {
     const auto circle = make_circle(Point3{1.0, 1.0, 5.0}, kUp, Millimetres{kRadius});
     ASSERT_TRUE(circle.has_value());
     const auto flat = plane_outline(*circle);
-    ASSERT_TRUE(flat.has_value()) << flat.error().message;
+    ASSERT_TRUE(flat.has_value()) << flat.error().message.text();
     EXPECT_GE(flat->outline.points.size(), 72U);  // 5° of turn apart at most.
     EXPECT_NEAR(flat->plane.z().z, 1.0, kExact);
     for (const core::Point2& point : flat->outline.points) {
@@ -399,7 +400,7 @@ TEST(PlaneOutline, RefusesWhatIsNoFlatClosedCurve) {
                                 plane_outline(*make_polyline(bent, true)), plane_outline(*cube)}) {
         ASSERT_FALSE(refused.has_value());
         EXPECT_EQ(refused.error().kind, GeometryErrorKind::InvalidArgument)
-            << refused.error().message;
+            << refused.error().message.text();
     }
 }
 

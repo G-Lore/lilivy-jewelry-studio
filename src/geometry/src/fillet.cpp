@@ -17,14 +17,13 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
-#include <format>
 #include <span>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "errors.hpp"
 #include "guarded.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -63,7 +62,8 @@ Edges edges_of(const TopoDS_Shape& shape) {
 std::expected<std::vector<int>, GeometryError> indices_of(std::span<const EdgeId> ids,
                                                           const Edges& edges) {
     if (ids.empty()) {
-        return detail::fail(GeometryErrorKind::InvalidArgument, "pick one edge or more");
+        return detail::fail(GeometryErrorKind::InvalidArgument,
+                            core::marked("Message", "pick one edge or more"));
     }
     const auto count = static_cast<std::uint32_t>(edges.map.Extent());
     std::vector<int> indices;
@@ -72,7 +72,8 @@ std::expected<std::vector<int>, GeometryError> indices_of(std::span<const EdgeId
         if (id.value() >= count) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("the shape has no edge {}: it has {} edges", id.value(), count));
+                core::marked("Message", "the shape has no edge %1: it has %2 edges"), id.value(),
+                count);
         }
         const int index = static_cast<int>(id.value()) + 1;
         const TopoDS_Edge& edge = TopoDS::Edge(edges.map.FindKey(index));
@@ -81,7 +82,8 @@ std::expected<std::vector<int>, GeometryError> indices_of(std::span<const EdgeId
         if (BRep_Tool::Degenerated(edge) || seam) {
             return detail::fail(
                 GeometryErrorKind::InvalidArgument,
-                std::format("edge {} is a seam or a point, not a drawn edge", id.value()));
+                core::marked("Message", "edge %1 is a seam or a point, not a drawn edge"),
+                id.value());
         }
         indices.push_back(index);
     }
@@ -94,10 +96,11 @@ std::expected<std::vector<int>, GeometryError> indices_of(std::span<const EdgeId
 /// Checks `solid` and `size`, then gives the map indices of `ids`.
 std::expected<std::vector<int>, GeometryError> checked(const TopoDS_Shape& solid,
                                                        std::span<const EdgeId> ids,
-                                                       const Edges& edges, std::string_view size,
+                                                       const Edges& edges, core::TextFor<0> size,
                                                        core::Millimetres length) {
     if (!detail::is_solids(solid)) {
-        return detail::fail(GeometryErrorKind::InvalidArgument, "the shape must be a solid");
+        return detail::fail(GeometryErrorKind::InvalidArgument,
+                            core::marked("Message", "the shape must be a solid"));
     }
     if (auto valid_size = detail::check_length(size, length); !valid_size) {
         return std::unexpected{std::move(valid_size).error()};
@@ -112,7 +115,8 @@ std::expected<Shape, GeometryError> fillet(const Shape& solid, std::span<const E
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(solid);
         const Edges numbered = edges_of(occt);
-        const auto indices = checked(occt, edges, numbered, "the radius", radius);
+        const auto indices =
+            checked(occt, edges, numbered, core::phrase("Message", "the radius"), radius);
         if (!indices) {
             return std::unexpected{indices.error()};
         }
@@ -129,12 +133,14 @@ std::expected<Shape, GeometryError> fillet(const Shape& solid, std::span<const E
                 const int index = numbered.map.FindIndex(faulty);
                 if (index > 0) {
                     return detail::fail(GeometryErrorKind::KernelFailure,
-                                        std::format("the fillet failed at edge {}", index - 1));
+                                        core::marked("Message", "the fillet failed at edge %1"),
+                                        index - 1);
                 }
             }
-            return detail::fail(GeometryErrorKind::KernelFailure, "the fillet failed");
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                core::marked("Message", "the fillet failed"));
         }
-        return detail::valid(maker.Shape(), "fillet");
+        return detail::valid(maker.Shape(), core::phrase("Message", "the fillet"));
     });
 }
 
@@ -143,7 +149,8 @@ std::expected<Shape, GeometryError> chamfer(const Shape& solid, std::span<const 
     return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(solid);
         const Edges numbered = edges_of(occt);
-        const auto indices = checked(occt, edges, numbered, "the distance", distance);
+        const auto indices =
+            checked(occt, edges, numbered, core::phrase("Message", "the distance"), distance);
         if (!indices) {
             return std::unexpected{indices.error()};
         }
@@ -153,9 +160,10 @@ std::expected<Shape, GeometryError> chamfer(const Shape& solid, std::span<const 
         }
         maker.Build();
         if (!maker.IsDone()) {
-            return detail::fail(GeometryErrorKind::KernelFailure, "the chamfer failed");
+            return detail::fail(GeometryErrorKind::KernelFailure,
+                                core::marked("Message", "the chamfer failed"));
         }
-        return detail::valid(maker.Shape(), "chamfer");
+        return detail::valid(maker.Shape(), core::phrase("Message", "the chamfer"));
     });
 }
 

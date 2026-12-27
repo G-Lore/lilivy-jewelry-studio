@@ -30,6 +30,7 @@
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/pave.hpp"
 #include "lilivy/core/pick.hpp"
 #include "lilivy/core/role.hpp"
@@ -112,11 +113,14 @@ struct Layout {
 };
 
 GeometryError cancelled() {
-    return {.kind = GeometryErrorKind::Cancelled, .message = "the pavé was cancelled"};
+    return {.kind = GeometryErrorKind::Cancelled,
+            .message = core::phrase("Message", "the pavé was cancelled")};
 }
 
-GeometryError refused(const QString& why) {
-    return {.kind = GeometryErrorKind::InvalidArgument, .message = why.toStdString()};
+/// A refusal that says `text`, a marked one, with `values` in its places.
+template <typename... Values>
+GeometryError refused(core::TextFor<sizeof...(Values)> text, const Values&... values) {
+    return {.kind = GeometryErrorKind::InvalidArgument, .message = core::Message{text, values...}};
 }
 
 core::Vector3 scaled(const core::Vector3& vector, double factor) noexcept {
@@ -267,8 +271,6 @@ std::expected<Spaced, GeometryError> spaced_layout(const geometry::PlaneOutline&
     const double gap = order.spec.values().gap.value();
     const Millimetres stone = order.spec.values().stone;
     const Millimetres kept_gap{std::max(gap - kGapSlack, 0.0)};
-    const QString region_name = QString::fromStdString(order.region_name);
-    const QString target = QString::fromStdString(order.target_name);
     std::optional<Spaced> best;
     double wider = 0.0;
     for (int attempt = 0; attempt < kSpacingTries; ++attempt) {
@@ -283,14 +285,14 @@ std::expected<Spaced, GeometryError> spaced_layout(const geometry::PlaneOutline&
         Layout layout = lay_out(region, cast, solid, *spec);
         interrupt.report(static_cast<double>(attempt + 1) / static_cast<double>(kSpacingTries));
         if (layout.laid_out == 0 && attempt == 0) {
-            return std::unexpected(
-                refused(CommandPanel::tr("No %1 fits in '%2' with a %3 mm gap and margin")
-                            .arg(QString::fromStdString(order.stone_name), region_name,
-                                 QLocale().toString(gap))));
+            return std::unexpected(refused(
+                core::marked("Message", "No %1 fits in '%2' with a %3 mm gap and margin"),
+                order.stone_name, order.region_name, QLocale().toString(gap).toStdString()));
         }
         if (layout.frames.empty() && attempt == 0) {
-            return std::unexpected(refused(
-                CommandPanel::tr("'%1' lies over no part of '%2'").arg(region_name, target)));
+            return std::unexpected(
+                refused(core::marked("Message", "'%1' lies over no part of '%2'"),
+                        order.region_name, order.target_name));
         }
         if (layout.frames.empty()) {
             break;  // Laid out wider, none fits.
@@ -307,8 +309,8 @@ std::expected<Spaced, GeometryError> spaced_layout(const geometry::PlaneOutline&
     }
     if (!best || best->layout.frames.empty()) {
         return std::unexpected(
-            refused(CommandPanel::tr("The stones in '%1' cannot keep a %2 mm gap on '%3'")
-                        .arg(region_name, QLocale().toString(gap), target)));
+            refused(core::marked("Message", "The stones in '%1' cannot keep a %2 mm gap on '%3'"),
+                    order.region_name, QLocale().toString(gap).toStdString(), order.target_name));
     }
     return *std::move(best);
 }
@@ -361,13 +363,13 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
     interrupt.stage(0, kStages);
     const auto region = geometry::plane_outline(inputs[1].shape);
     if (!region) {
-        return std::unexpected(refused(CommandPanel::tr("'%1' outlines no region: %2")
-                                           .arg(QString::fromStdString(order.region_name),
-                                                QString::fromStdString(region.error().message))));
+        return std::unexpected(refused(core::marked("Message", "'%1' outlines no region: %2"),
+                                       order.region_name, region.error().message));
     }
     const std::optional<Cast> cast = cast_of(*region, solid);
     if (!cast) {
-        return std::unexpected(refused(CommandPanel::tr("'%1' has no faces").arg(target)));
+        return std::unexpected(
+            refused(core::marked("Message", "'%1' has no faces"), order.target_name));
     }
     const auto spaced = spaced_layout(*region, *cast, solid, order, interrupt);
     if (!spaced) {
@@ -386,8 +388,8 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
         const auto gem =
             core::Gem::make(order.stone.cut(), order.stone.size(), order.stone.material(), frame);
         if (!gem) {
-            return std::unexpected(
-                refused(CommandPanel::tr("A stone cannot sit on '%1' there").arg(target)));
+            return std::unexpected(refused(
+                core::marked("Message", "A stone cannot sit on '%1' there"), order.target_name));
         }
         auto cutter = geometry::make_cutter(*gem, core::CutterSpec::standard());
         if (!cutter) {
@@ -424,8 +426,9 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
     }
     // A bead that missed the metal would be a ball of its own.
     if (geometry::solid_count(result) > pieces) {
-        return std::unexpected(refused(
-            CommandPanel::tr("A bead would stand apart from '%1': nothing was set").arg(target)));
+        return std::unexpected(
+            refused(core::marked("Message", "A bead would stand apart from '%1': nothing was set"),
+                    order.target_name));
     }
 
     interrupt.stage(4, kStages);

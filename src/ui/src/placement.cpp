@@ -16,6 +16,7 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/language.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -69,7 +70,7 @@ std::expected<geometry::Edit, QString> placement_edit(const geometry::Model& mod
         // Shape and role together: a role that holds a place moves too.
         auto edit = geometry::Edit::transform_object(object->get(), placement, kDisplayDeflection);
         if (!edit) {
-            return std::unexpected{QString::fromStdString(edit.error().message)};
+            return std::unexpected{translated(edit.error().message)};
         }
         parts.push_back(*std::move(edit));
     }

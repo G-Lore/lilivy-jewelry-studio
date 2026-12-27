@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "errors.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 
 namespace lilivy::geometry::detail {
@@ -43,11 +44,11 @@ template <typename Operation>
         std::string message = failure.ExceptionType();
         message += ": ";
         message += failure.what();
-        return fail(GeometryErrorKind::KernelFailure, std::move(message));
+        return fail(GeometryErrorKind::KernelFailure, core::Message::verbatim(message));
     } catch (const std::exception& error) {
-        return fail(GeometryErrorKind::KernelFailure, error.what());
+        return fail(GeometryErrorKind::KernelFailure, core::Message::verbatim(error.what()));
     } catch (...) {
-        return fail(GeometryErrorKind::KernelFailure, "unknown exception");
+        return fail(GeometryErrorKind::KernelFailure, core::marked("Message", "unknown exception"));
     }
 }
 

@@ -682,7 +682,7 @@ void CommandPanel::take_surface_click(const PickRequest& request) {
                                                              .y = static_cast<double>(back.y),
                                                              .z = static_cast<double>(back.z)});
     if (!exact) {
-        report(QString::fromStdString(exact.error().message));
+        report(translated(exact.error().message));
         return;
     }
     report(kPrompt.toString() + u"%1,%2,%3 (%4)"_s.arg(exact->point.x)
@@ -792,7 +792,7 @@ void CommandPanel::finish_edge_prompt() {
         // The command still waits, with its picks: one edge let go may be
         // all it takes.
         report(tr("%1; the edges stay picked: let one go and press Enter, or Esc to cancel")
-                   .arg(QString::fromStdString(edit.error().message)));
+                   .arg(translated(edit.error().message)));
         return;
     }
     QString done;

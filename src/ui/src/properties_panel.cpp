@@ -41,6 +41,7 @@
 #include "lilivy/ui/alloy_title.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/gem_titles.hpp"
+#include "lilivy/ui/language.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/placement.hpp"
 
@@ -442,7 +443,7 @@ const PropertiesPanel::Facts& PropertiesPanel::facts_of(const geometry::Object& 
         if (auto volume = geometry::volume(object.shape); volume) {
             facts.volume = *volume;
         } else {
-            facts.volume = std::unexpected(QString::fromStdString(volume.error().message));
+            facts.volume = std::unexpected(translated(volume.error().message));
         }
     } else if (geometry::is_flat_closed_curve(object.shape)) {
         facts.kind = ObjectKind::ClosedCurve;

@@ -9,12 +9,11 @@
 
 #include <cstdint>
 #include <span>
-#include <string>
-#include <string_view>
 #include <vector>
 
 #include "lilivy/core/facets.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 
 namespace lilivy::geometry::detail {
 
@@ -30,8 +29,8 @@ namespace lilivy::geometry::detail {
 /// NewDelete check misreads the kernel's reference count in one, a false
 /// positive.) Call it inside `guarded`.
 [[nodiscard]] TopoDS_Shape polyhedron_solid(const core::Polyhedron& polyhedron,
-                                            std::string_view face_noun, std::string_view solid_name,
-                                            std::string& failure);
+                                            core::TextFor<0> face_noun, core::TextFor<0> solid_name,
+                                            core::Message& failure);
 
 /// One body of a triangle mesh: the shells that bound it, each the indices
 /// of its triangles in the mesh. A closed body's first shell is its outside
@@ -53,6 +52,6 @@ struct MeshBody {
 /// inside `guarded`.
 [[nodiscard]] TopoDS_Shape polyhedron_shape(const core::Mesh& mesh,
                                             std::span<const MeshBody> bodies,
-                                            std::string_view solid_name, std::string& failure);
+                                            core::TextFor<0> solid_name, core::Message& failure);
 
 }  // namespace lilivy::geometry::detail

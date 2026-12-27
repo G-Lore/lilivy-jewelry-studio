@@ -62,13 +62,14 @@ ProfileOutline outline(ProfileKind kind, double width, double thickness) {
 
 /// `shape`, which the test expects to have been made.
 Shape made(const std::expected<Shape, GeometryError>& shape) {
-    EXPECT_TRUE(shape.has_value()) << shape.error().message;
+    EXPECT_TRUE(shape.has_value()) << shape.error().message.text();
     return shape.value_or(make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0}).value());
 }
 
 void expect_rejected(const std::expected<Shape, GeometryError>& result) {
     ASSERT_FALSE(result.has_value()) << "a shape was made";
-    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument) << result.error().message;
+    EXPECT_EQ(result.error().kind, GeometryErrorKind::InvalidArgument)
+        << result.error().message.text();
 }
 
 int solids_in(const Shape& shape) {
@@ -195,7 +196,7 @@ TEST(Shank, TaperedBandIsOneClosedSolid) {
         EXPECT_NEAR(extent.most_z, radius + 2.4, kSwept);
         EXPECT_NEAR(extent.most_y, 3.0, kSwept);
         const auto mesh = tessellate(shank, Millimetres{0.01});
-        ASSERT_TRUE(mesh.has_value()) << mesh.error().message;
+        ASSERT_TRUE(mesh.has_value()) << mesh.error().message.text();
         EXPECT_FALSE(mesh->triangles.empty());
     }
 }
@@ -206,8 +207,8 @@ TEST(Shank, RefusesProfilesBuiltApart) {
     const auto expect_unlike = [](const std::expected<Shape, GeometryError>& result) {
         expect_rejected(result);
         if (!result.has_value()) {
-            EXPECT_NE(result.error().message.find("built alike"), std::string::npos)
-                << result.error().message;
+            EXPECT_NE(result.error().message.text().find("built alike"), std::string::npos)
+                << result.error().message.text();
         }
     };
     // A flat band's four segments against a knife edge's five.

@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <ios>
 #include <map>
@@ -23,6 +22,7 @@
 #include "file_errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -46,8 +46,9 @@ constexpr std::string_view kLayerSeparator = "::";
 constexpr std::size_t kQuotedLogLines = 4;
 
 std::unexpected<GeometryError> cancelled(const std::filesystem::path& path) {
-    return detail::fail(GeometryErrorKind::Cancelled, std::format("the export of {} was cancelled",
-                                                                  detail::utf8(path.filename())));
+    return detail::fail(GeometryErrorKind::Cancelled,
+                        core::marked("Message", "the export of %1 was cancelled"),
+                        detail::utf8(path.filename()));
 }
 
 std::string utf8_of(const ON_wString& text) {
@@ -178,48 +179,44 @@ ON_3dmObjectAttributes attributes_of(const ExportObject& object, const Layer& la
 
 /// What an error about `object`, the `number`th, calls it: its name, else
 /// its number.
-std::string label_of(const ExportObject& object, std::size_t number) {
-    std::string name = detail::clean_name(object.name);
-    return name.empty() ? std::format("object {}", number) : std::move(name);
-}
-
-/// An error about the object `label` of the file `path`.
-std::unexpected<GeometryError> refused(const std::filesystem::path& path, const std::string& label,
-                                       std::string_view why) {
-    return detail::file_error(path, GeometryErrorKind::InvalidArgument,
-                              std::format("'{}' {}", label, why));
+core::Message label_of(const ExportObject& object, std::size_t number) {
+    const std::string name = detail::clean_name(object.name);
+    return name.empty() ? core::Message{core::marked("Message", "object %1"), number}
+                        : core::Message::verbatim(name);
 }
 
 /// `geometry` added to `model` as an object with `attributes`, if openNURBS
 /// finds it valid; else why not.
-std::optional<std::string> add_valid(ONX_Model& model, const ON_Geometry& geometry,
-                                     const ON_3dmObjectAttributes& attributes) {
+std::optional<core::Message> add_valid(ONX_Model& model, const ON_Geometry& geometry,
+                                       const ON_3dmObjectAttributes& attributes) {
     ON_wString log_text;
     ON_TextLog log{log_text};
     if (!geometry.IsValid(&log)) {
         const std::string account = account_of(log_text);
-        return account.empty() ? std::string{"is not valid in Rhino's terms"}
-                               : std::format("is not valid in Rhino's terms: {}", account);
+        if (account.empty()) {
+            return core::phrase("Message", "is not valid in Rhino's terms");
+        }
+        return core::Message{core::marked("Message", "is not valid in Rhino's terms: %1"), account};
     }
     if (model.AddModelGeometryComponent(&geometry, &attributes).IsEmpty()) {
-        return std::string{"cannot be added to a Rhino model"};
+        return core::phrase("Message", "cannot be added to a Rhino model");
     }
     return std::nullopt;
 }
 
 /// `object`'s shape added to `model` with `attributes`: one B-rep, or its
 /// curves. Why not, if it cannot be.
-std::expected<std::optional<std::string>, GeometryError> add_object(
+std::expected<std::optional<core::Message>, GeometryError> add_object(
     ONX_Model& model, const ExportObject& object, const ON_3dmObjectAttributes& attributes) {
     // Guarded on its own, so that what the kernel throws names the object.
-    return detail::guarded([&]() -> std::expected<std::optional<std::string>, GeometryError> {
+    return detail::guarded([&]() -> std::expected<std::optional<core::Message>, GeometryError> {
         const TopoDS_Shape& shape = detail::ShapeAccess::occt(object.shape);
         const bool faces = TopExp_Explorer{shape, TopAbs_FACE}.More();
         if (faces && TopExp_Explorer{shape, TopAbs_EDGE, TopAbs_FACE}.More()) {
-            return std::string{
-                "holds faces and curves outside them, which no one Rhino object does"};
+            return core::phrase(
+                "Message", "holds faces and curves outside them, which no one Rhino object does");
         }
-        std::string failure;
+        core::Message failure;
         if (faces) {
             const std::unique_ptr<ON_Brep> brep = detail::brep_of(shape, failure);
             if (brep == nullptr) {
@@ -232,7 +229,7 @@ std::expected<std::optional<std::string>, GeometryError> add_object(
             return failure;
         }
         // Added in their order, up to the first openNURBS refuses.
-        std::optional<std::string> why;
+        std::optional<core::Message> why;
         const auto first_refused =
             std::ranges::find_if(curves, [&](const std::unique_ptr<ON_Curve>& curve) {
                 why = add_valid(model, *curve, attributes);
@@ -253,7 +250,7 @@ std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
         std::ofstream out{written, std::ios::binary | std::ios::trunc};
         if (!out) {
             return detail::file_error(path, GeometryErrorKind::InvalidArgument,
-                                      "the file cannot be written");
+                                      core::marked("Message", "the file cannot be written"));
         }
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         // Closed here, and checked: the last bytes can fail to reach the
@@ -262,7 +259,7 @@ std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
         if (!out) {
             std::filesystem::remove(written, ignored);
             return detail::file_error(path, GeometryErrorKind::InvalidArgument,
-                                      "the file cannot be written");
+                                      core::marked("Message", "the file cannot be written"));
         }
     }
     std::error_code error;
@@ -270,7 +267,7 @@ std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
     if (error) {
         std::filesystem::remove(written, ignored);
         return detail::file_error(path, GeometryErrorKind::InvalidArgument,
-                                  "the file cannot be replaced");
+                                  core::marked("Message", "the file cannot be replaced"));
     }
     return {};
 }
@@ -289,18 +286,23 @@ std::expected<void, GeometryError> add_objects(ONX_Model& model, const std::file
         }
         interrupt.stage(index, stages);
         const ExportObject& object = objects[index];
-        const std::string label = label_of(object, index + 1);
+        const core::Message label = label_of(object, index + 1);
         const auto layer = layers.layer(detail::clean_name(object.layer), object.colour);
         if (!layer) {
-            return refused(path, label, "is on a layer Rhino cannot hold");
+            return detail::file_error(
+                path, GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "'%1' is on a layer Rhino cannot hold"), label);
         }
         auto added = add_object(model, object, attributes_of(object, *layer));
         if (!added) {
-            return refused(path, label,
-                           std::format("cannot be converted: {}", added.error().message));
+            return detail::file_error(path, GeometryErrorKind::InvalidArgument,
+                                      core::marked("Message", "'%1' cannot be converted: %2"),
+                                      label, added.error().message);
         }
-        if (const std::optional<std::string>& why = *added; why.has_value()) {
-            return refused(path, label, *why);
+        if (const std::optional<core::Message>& why = *added; why.has_value()) {
+            //: %1 is the name of an object, %2 what is wrong with it ("holds…").
+            return detail::file_error(path, GeometryErrorKind::InvalidArgument,
+                                      core::marked("Message", "'%1' %2"), label, *why);
         }
     }
     return {};
@@ -315,15 +317,17 @@ std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
     return detail::guarded([&]() -> std::expected<void, GeometryError> {
         detail::rhino_session();
         if (objects.empty()) {
-            return detail::file_error(path, GeometryErrorKind::InvalidArgument, "nothing to write");
+            return detail::file_error(path, GeometryErrorKind::InvalidArgument,
+                                      core::marked("Message", "nothing to write"));
         }
         const int version = options.archive_version;
         if (version != kRhino7Archive && version != kRhino8Archive) {
             return detail::file_error(
                 path, GeometryErrorKind::InvalidArgument,
-                std::format("a .3dm archive of version {} is not written: {} (Rhino 7) or {} "
-                            "(Rhino 8) is",
-                            version, kRhino7Archive, kRhino8Archive));
+                core::marked("Message",
+                             "a .3dm archive of version %1 is not written: %2 (Rhino 7) or %3 "
+                             "(Rhino 8) is"),
+                version, kRhino7Archive, kRhino8Archive);
         }
         ONX_Model model;
         model.m_properties.m_Application.m_application_name = L"Lilivy Jewelry Studio";
@@ -343,11 +347,14 @@ std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
         ON_TextLog log{log_text};
         if (!model.Write(archive, version, &log)) {
             const std::string account = account_of(log_text);
+            if (account.empty()) {
+                return detail::file_error(
+                    path, GeometryErrorKind::KernelFailure,
+                    core::marked("Message", "the model could not be put in .3dm form"));
+            }
             return detail::file_error(
                 path, GeometryErrorKind::KernelFailure,
-                account.empty()
-                    ? std::string{"the model could not be put in .3dm form"}
-                    : std::format("the model could not be put in .3dm form: {}", account));
+                core::marked("Message", "the model could not be put in .3dm form: %1"), account);
         }
         return write_file(
             path, std::span{static_cast<const char*>(archive.Buffer()), archive.SizeOfArchive()});

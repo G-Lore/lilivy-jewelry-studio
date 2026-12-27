@@ -68,6 +68,7 @@
 #include "import_check.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -340,9 +341,10 @@ std::uint32_t little_endian(std::span<const char> bytes) {
 
 std::unexpected<GeometryError> over_cap(const std::filesystem::path& path) {
     return file_error(path, GeometryErrorKind::InvalidArgument,
-                      std::format("the file has more than {} triangles, the most an STL import "
-                                  "takes",
-                                  kStlTriangleCap));
+                      core::marked("Message",
+                                   "the file has more than %1 triangles, the most an STL import "
+                                   "takes"),
+                      kStlTriangleCap);
 }
 
 /// The corner at `xyz`, or why the file at `path` cannot have it: a corner
@@ -353,9 +355,10 @@ std::expected<gp_Pnt, GeometryError> corner_at(const std::filesystem::path& path
         return std::isfinite(coordinate) && std::abs(coordinate) <= kImportReach.value();
     };
     if (!std::ranges::all_of(xyz, within)) {
-        return file_error(path, GeometryErrorKind::InvalidArgument,
-                          std::format("a corner is not finite, or is further than {} mm from 0",
-                                      kImportReach.value()));
+        return file_error(
+            path, GeometryErrorKind::InvalidArgument,
+            core::marked("Message", "a corner is not finite, or is further than %1 mm from 0"),
+            kImportReach.value());
     }
     return gp_Pnt{xyz[0], xyz[1], xyz[2]};
 }
@@ -391,7 +394,8 @@ std::expected<std::vector<Triangle>, GeometryError> read_binary(const std::files
     std::array<char, kBinaryTriangleBytes> record{};
     for (std::uintmax_t index = 0; index < count; ++index) {
         if (!file.read(record.data(), static_cast<std::streamsize>(record.size()))) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "the file is cut short");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "the file is cut short"));
         }
         Triangle triangle;
         for (std::size_t corner = 0; corner < triangle.size(); ++corner) {
@@ -447,7 +451,8 @@ std::expected<std::vector<Triangle>, GeometryError> read_ascii(const std::filesy
     std::ifstream file{path};
     std::string word;
     if (!(file >> word) || !is_keyword(word, "solid")) {
-        return file_error(path, GeometryErrorKind::InvalidArgument, "the file is not STL");
+        return file_error(path, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "the file is not STL"));
     }
     std::vector<Triangle> triangles;
     Triangle triangle;
@@ -461,7 +466,7 @@ std::expected<std::vector<Triangle>, GeometryError> read_ascii(const std::filesy
             const auto number = (file >> word) ? number_of(word) : std::nullopt;
             if (!number) {
                 return file_error(path, GeometryErrorKind::InvalidArgument,
-                                  "a vertex does not have three numbers");
+                                  core::marked("Message", "a vertex does not have three numbers"));
             }
             coordinate = *number;
         }
@@ -480,7 +485,7 @@ std::expected<std::vector<Triangle>, GeometryError> read_ascii(const std::filesy
     }
     if (corners % triangle.size() != 0) {
         return file_error(path, GeometryErrorKind::InvalidArgument,
-                          "a facet does not have three vertices");
+                          core::marked("Message", "a facet does not have three vertices"));
     }
     return triangles;
 }
@@ -537,7 +542,7 @@ std::expected<void, GeometryError> check_part(const std::filesystem::path& path,
                                               const std::string& name) {
     if (const auto why = detail::import_refusal(shape)) {
         return file_error(path, GeometryErrorKind::InvalidArgument,
-                          std::format("part {} ({}) {}", index + 1, name, *why));
+                          core::marked("Message", "part %1 (%2) %3"), index + 1, name, *why);
     }
     return {};
 }
@@ -571,13 +576,15 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
         constexpr std::uintmax_t kMebibyte = std::uintmax_t{1024} * 1024;
         if (*size > kStepFileCap) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              std::format("the file is larger than {} MiB, the most a STEP "
-                                          "import reads",
-                                          kStepFileCap / kMebibyte));
+                              core::marked("Message",
+                                           "the file is larger than %1 MiB, the most a STEP "
+                                           "import reads"),
+                              kStepFileCap / kMebibyte);
         }
         auto file = open_step(path);
         if (!file) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "the file is not STEP");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "the file is not STEP"));
         }
         const XcafDocument document;
         STEPCAFControl_Reader reader;
@@ -586,7 +593,7 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
         reader.SetLayerMode(true);
         if (reader.ReadStream(utf8(path).c_str(), *file) != IFSelect_RetDone) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file is not STEP, or is damaged");
+                              core::marked("Message", "the file is not STEP, or is damaged"));
         }
         // A part kept in another file is read by the kernel from any path
         // the file names, a network share included, before any of our
@@ -594,16 +601,18 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
         STEPConstruct_ExternRefs references{reader.ChangeReader().WS()};
         references.LoadExternRefs();
         if (references.NbExternRefs() > 0) {
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file refers to other files, which are not read");
+            return file_error(
+                path, GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "the file refers to other files, which are not read"));
         }
         if (!reader.Transfer(document.get())) {
             return file_error(path, GeometryErrorKind::KernelFailure,
-                              "the shapes in the file could not be read");
+                              core::marked("Message", "the shapes in the file could not be read"));
         }
         std::vector<Found> found = flatten(document);
         if (found.empty()) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "the file holds no shape");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "the file holds no shape"));
         }
         const std::string stem = detail::clean_name(utf8(path.stem()));
         std::vector<ImportedObject> objects;
@@ -628,7 +637,8 @@ std::expected<void, GeometryError> export_step(const std::filesystem::path& path
                                                std::span<const ExportObject> objects) noexcept {
     return detail::guarded([&]() -> std::expected<void, GeometryError> {
         if (objects.empty()) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, "nothing to write");
+            return file_error(path, GeometryErrorKind::InvalidArgument,
+                              core::marked("Message", "nothing to write"));
         }
         const XcafDocument document;
         XCAFDoc_ShapeTool& shapes = document.shapes();
@@ -651,11 +661,11 @@ std::expected<void, GeometryError> export_step(const std::filesystem::path& path
         parameters.WriteUnit = UnitsMethods_LengthUnit_Millimeter;
         if (!writer.Transfer(document.get(), parameters)) {
             return file_error(path, GeometryErrorKind::KernelFailure,
-                              "the shapes could not be put in STEP form");
+                              core::marked("Message", "the shapes could not be put in STEP form"));
         }
         if (writer.Write(utf8(path).c_str()) != IFSelect_RetDone) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file cannot be written");
+                              core::marked("Message", "the file cannot be written"));
         }
         return {};
     });
@@ -681,17 +691,18 @@ std::expected<void, GeometryError> export_stl(const std::filesystem::path& path,
         }
         if (!any) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "nothing to write: no shape has a face");
+                              core::marked("Message", "nothing to write: no shape has a face"));
         }
         const BRepMesh_IncrementalMesh mesher{faces, deflection.value()};
         if (!mesher.IsDone()) {
-            return file_error(path, GeometryErrorKind::KernelFailure, "meshing failed");
+            return file_error(path, GeometryErrorKind::KernelFailure,
+                              core::marked("Message", "meshing failed"));
         }
         StlAPI_Writer writer;
         writer.ASCIIMode() = !binary;
         if (!writer.Write(faces, utf8(path).c_str())) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file cannot be written");
+                              core::marked("Message", "the file cannot be written"));
         }
         return {};
     });
@@ -729,10 +740,10 @@ std::expected<MeshShape, GeometryError> import_stl(const std::filesystem::path& 
         }
         if (triangles->empty()) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
-                              "the file holds no triangle");
+                              core::marked("Message", "the file holds no triangle"));
         }
-        return shape_from_mesh(mesh_of(*triangles), utf8(path.filename()), MeshImportOptions{},
-                               interrupt);
+        return shape_from_mesh(mesh_of(*triangles), core::Message::verbatim(utf8(path.filename())),
+                               MeshImportOptions{}, interrupt);
     });
 }
 

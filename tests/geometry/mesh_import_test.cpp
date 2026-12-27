@@ -112,12 +112,13 @@ Mesh sphere(double radius, std::uint32_t rings, std::uint32_t segments) {
 }
 
 std::expected<MeshShape, GeometryError> imported(const Mesh& mesh, MeshImportOptions options = {}) {
-    return shape_from_mesh(mesh, "test.stl", options, Interrupt::never());
+    return shape_from_mesh(mesh, lilivy::core::Message::verbatim("test.stl"), options,
+                           Interrupt::never());
 }
 
 double volume_of(const Shape& shape) {
     const auto enclosed = volume(shape);
-    EXPECT_TRUE(enclosed.has_value()) << enclosed.error().message;
+    EXPECT_TRUE(enclosed.has_value()) << enclosed.error().message.text();
     return enclosed.value_or(0.0);
 }
 
@@ -137,7 +138,7 @@ TEST(MeshImport, AClosedSphereIsBuiltWithoutSewing) {
     constexpr std::uint32_t kSegments = 32;
     const Mesh ball = sphere(kSide, kRings, kSegments);
     const auto read = imported(ball);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_FALSE(read->report.sewn);
     EXPECT_EQ(read->report.triangles, ball.triangles.size());
     EXPECT_EQ(read->report.dropped, 0U);
@@ -152,7 +153,7 @@ TEST(MeshImport, OverlappingCubesAreUnited) {
     Mesh pair = cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0});
     add_cube(pair, Point3{.x = kSide / 2.0, .y = 0.0, .z = 0.0}, kSide);
     const auto read = imported(pair);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.shells, 2U);
     EXPECT_EQ(read->report.united, 1U);
     EXPECT_FALSE(read->report.sewn);
@@ -162,7 +163,7 @@ TEST(MeshImport, OverlappingCubesAreUnited) {
 
     // Kept apart when asked: two solids sharing a volume.
     const auto apart = imported(pair, MeshImportOptions{.unite_overlaps = false});
-    ASSERT_TRUE(apart.has_value()) << apart.error().message;
+    ASSERT_TRUE(apart.has_value()) << apart.error().message.text();
     EXPECT_EQ(apart->report.united, 0U);
     EXPECT_EQ(solid_count(apart->shape), 2U);
 }
@@ -171,7 +172,7 @@ TEST(MeshImport, DisjointCubesStayTwoSolids) {
     Mesh pair = cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0});
     add_cube(pair, Point3{.x = 2.0 * kSide, .y = 0.0, .z = 0.0}, kSide);
     const auto read = imported(pair);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.shells, 2U);
     EXPECT_EQ(read->report.united, 0U);
     EXPECT_EQ(solid_count(read->shape), 2U);
@@ -186,7 +187,7 @@ TEST(MeshImport, CubesFaceToFaceStayTwoSolids) {
     Mesh pair = cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0});
     add_cube(pair, Point3{.x = kSide, .y = 2.0, .z = 2.0}, kSide);
     const auto read = imported(pair);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.united, 0U);
     EXPECT_EQ(solid_count(read->shape), 2U);
 }
@@ -202,7 +203,7 @@ TEST(MeshImport, AShellWoundInwardIsACavity) {
         hollow.triangles.push_back({first + a, first + c, first + b});
     }
     const auto read = imported(hollow);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.shells, 2U);
     EXPECT_EQ(solid_count(read->shape), 1U);
     EXPECT_EQ(count(read->shape, TopAbs_SHELL), 2U);
@@ -218,7 +219,7 @@ TEST(MeshImport, AnInsideOutShellIsTurnedOutward) {
         std::swap(triangle[1], triangle[2]);
     }
     const auto read = imported(turned);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(solid_count(read->shape), 1U);
     const double held = kSide * kSide * kSide;
     EXPECT_NEAR(volume_of(read->shape), held, held * kRelative);
@@ -236,7 +237,7 @@ TEST(MeshImport, ASolidInsideACavityIsKept) {
     add_inward_cube(rattle, Point3{.x = 2.0, .y = 2.0, .z = 2.0}, 6.0);
     add_cube(rattle, Point3{.x = 4.0, .y = 4.0, .z = 4.0}, 2.0);
     const auto read = imported(rattle);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.shells, 3U);
     EXPECT_EQ(read->report.united, 0U);
     EXPECT_EQ(solid_count(read->shape), 2U);
@@ -251,7 +252,7 @@ TEST(MeshImport, AnInsideOutHollowBodyIsTurnedOverWhole) {
     add_inward_cube(hollow, Point3{.x = 0.0, .y = 0.0, .z = 0.0}, kSide);
     add_cube(hollow, Point3{.x = 2.0, .y = 2.0, .z = 2.0}, 6.0);
     const auto read = imported(hollow);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(solid_count(read->shape), 1U);
     EXPECT_EQ(count(read->shape, TopAbs_SHELL), 2U);
     constexpr double kHeld = 1000.0 - 216.0;
@@ -269,7 +270,7 @@ TEST(MeshImport, TouchingCubesStayApartWhileAnotherPairIsUnited) {
     add_cube(cubes, Point3{.x = 5.0 * kSide, .y = 0.0, .z = 0.0}, kSide);
     add_cube(cubes, Point3{.x = 5.5 * kSide, .y = 0.0, .z = 0.0}, kSide);
     const auto read = imported(cubes);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.united, 1U);
     EXPECT_EQ(solid_count(read->shape), 3U);
     constexpr double kHeld = 1000.0 + 1000.0 + 1500.0;
@@ -285,7 +286,7 @@ TEST(MeshImport, ASmallOverlapIsUnitedBesideALargeBody) {
     add_cube(cubes, Point3{.x = 0.0, .y = 0.0, .z = 0.0}, 1.0);
     add_cube(cubes, Point3{.x = 0.5, .y = 0.0, .z = 0.0}, 1.0);
     const auto read = imported(cubes);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.united, 1U);
     EXPECT_EQ(solid_count(read->shape), 2U);
     constexpr double kHeld = (kLarge * kLarge * kLarge) + 1.5;
@@ -300,7 +301,7 @@ TEST(MeshImport, ABodyAcrossACavityWallDoesNotTakeTheCavity) {
     // Around (4, 6, 2), the centroid of the cavity's first triangle.
     add_cube(hollow, Point3{.x = 3.0, .y = 5.0, .z = 0.5}, 2.0);
     const auto apart = imported(hollow, MeshImportOptions{.unite_overlaps = false});
-    ASSERT_TRUE(apart.has_value()) << apart.error().message;
+    ASSERT_TRUE(apart.has_value()) << apart.error().message.text();
     std::vector<double> volumes;
     for (TopExp_Explorer each{detail::ShapeAccess::occt(apart->shape), TopAbs_SOLID}; each.More();
          each.Next()) {
@@ -315,7 +316,7 @@ TEST(MeshImport, ABodyAcrossACavityWallDoesNotTakeTheCavity) {
 
     // United, the cube fills the part of the cavity it reaches into.
     const auto read = imported(hollow);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.united, 1U);
     EXPECT_EQ(solid_count(read->shape), 1U);
     constexpr double kHeld = 784.0 + 2.0;
@@ -331,7 +332,7 @@ TEST(MeshImport, AnInsideOutHollowBodyInACavityIsTurnedOverWhole) {
     add_inward_cube(nest, Point3{.x = 5.0, .y = 5.0, .z = 5.0}, kSide);
     add_cube(nest, Point3{.x = 7.0, .y = 7.0, .z = 7.0}, 6.0);
     const auto read = imported(nest);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.united, 0U);
     EXPECT_EQ(solid_count(read->shape), 2U);
     EXPECT_EQ(count(read->shape, TopAbs_SHELL), 4U);
@@ -373,7 +374,7 @@ TEST(MeshImport, AShellAcrossTheWallOfAnLIsNotItsCavity) {
     ASSERT_NEAR(core::volume(crossing), 640.0, 640.0 * kRelative);
     add_inward_cube(crossing, Point3{.x = 3.0, .y = 3.0, .z = 3.0}, 2.0);
     const auto apart = imported(crossing, MeshImportOptions{.unite_overlaps = false});
-    ASSERT_TRUE(apart.has_value()) << apart.error().message;
+    ASSERT_TRUE(apart.has_value()) << apart.error().message.text();
     std::vector<double> volumes;
     for (TopExp_Explorer each{detail::ShapeAccess::occt(apart->shape), TopAbs_SOLID}; each.More();
          each.Next()) {
@@ -395,7 +396,7 @@ TEST(MeshImport, AnInsideOutPartOnACavityFloorIsTurnedOutward) {
     add_inward_cube(hollow, Point3{.x = 2.0, .y = 2.0, .z = 2.0}, 6.0);
     add_inward_cube(hollow, Point3{.x = 4.0, .y = 4.0, .z = 2.0}, 2.0);
     const auto read = imported(hollow);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.united, 0U);
     EXPECT_EQ(solid_count(read->shape), 2U);
     constexpr double kHeld = 784.0 + 8.0;
@@ -410,15 +411,15 @@ TEST(MeshImport, AClosedShellThatDoesNotWindOneWayIsRefused) {
     const auto read = imported(pair);
     ASSERT_FALSE(read.has_value());
     EXPECT_EQ(read.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(read.error().message.find("test.stl: shell 2 of 2"), std::string::npos)
-        << read.error().message;
+    EXPECT_NE(read.error().message.text().find("test.stl: shell 2 of 2"), std::string::npos)
+        << read.error().message.text();
 }
 
 TEST(MeshImport, FiveFacesOfACubeAreAnOpenShell) {
     Mesh box = cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0});
     box.triangles.resize(box.triangles.size() - 2);
     const auto read = imported(box);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.boundary_edges, 4U);
     EXPECT_EQ(read->report.shells, 1U);
     EXPECT_TRUE(read->report.sewn);
@@ -446,7 +447,7 @@ TEST(MeshImport, TrianglesWithNoAreaOrMetBeforeAreDropped) {
     loose.positions.push_back(Point3{.x = kSide / 2.0, .y = 0.0, .z = 0.0});
     loose.triangles.push_back({first, first + 1, first + 2});
     const auto read = imported(loose);
-    ASSERT_TRUE(read.has_value()) << read.error().message;
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
     EXPECT_EQ(read->report.triangles, 14U);
     EXPECT_EQ(read->report.dropped, 2U);
     EXPECT_FALSE(read->report.sewn);
@@ -458,7 +459,8 @@ TEST(MeshImport, MalformedMeshesAreRefused) {
         const auto read = imported(mesh);
         ASSERT_FALSE(read.has_value());
         EXPECT_EQ(read.error().kind, GeometryErrorKind::InvalidArgument);
-        EXPECT_TRUE(read.error().message.starts_with("test.stl: ")) << read.error().message;
+        EXPECT_TRUE(read.error().message.text().starts_with("test.stl: "))
+            << read.error().message.text();
     };
     refused(Mesh{});
     Mesh past = cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0});
@@ -477,7 +479,8 @@ TEST(MeshImport, AStopRequestedBeforeTheCallCancelsIt) {
     std::stop_source source;
     source.request_stop();
     const Interrupt interrupt{source.get_token()};
-    const auto read = shape_from_mesh(cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0}), "test.stl",
+    const auto read = shape_from_mesh(cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0}),
+                                      lilivy::core::Message::verbatim("test.stl"),
                                       MeshImportOptions{}, interrupt);
     ASSERT_FALSE(read.has_value());
     EXPECT_EQ(read.error().kind, GeometryErrorKind::Cancelled);
