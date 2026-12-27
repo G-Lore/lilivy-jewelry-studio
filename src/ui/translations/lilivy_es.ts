@@ -3411,11 +3411,11 @@
         <translation>&amp;Importar...</translation>
     </message>
     <message>
-        <source>Export &amp;Selected...</source>
+        <source>Export Se&amp;lected...</source>
         <translation>Exportar &amp;selección...</translation>
     </message>
     <message>
-        <source>Export &amp;All...</source>
+        <source>E&amp;xport All...</source>
         <translation>Exportar &amp;todo...</translation>
     </message>
     <message>

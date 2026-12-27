@@ -264,10 +264,10 @@ MainWindow::MainWindow(DocumentController& document)
     QAction* import_action = file->addAction(tr("&Import..."));
     import_action->setObjectName(u"import"_s);
     connect(import_action, &QAction::triggered, this, &MainWindow::choose_import);
-    QAction* export_selected = file->addAction(tr("Export &Selected..."));
+    QAction* export_selected = file->addAction(tr("Export Se&lected..."));
     export_selected->setObjectName(u"export_selected"_s);
     connect(export_selected, &QAction::triggered, this, [this] { choose_export(true); });
-    QAction* export_all = file->addAction(tr("Export &All..."));
+    QAction* export_all = file->addAction(tr("E&xport All..."));
     export_all->setObjectName(u"export_all"_s);
     connect(export_all, &QAction::triggered, this, [this] { choose_export(false); });
     QAction* print_action = file->addAction(tr("Export for &Printing..."));
