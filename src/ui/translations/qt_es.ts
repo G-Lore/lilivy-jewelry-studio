@@ -53,7 +53,7 @@
     </message>
     <message>
         <source>Step &amp;down</source>
-        <translation>&amp;Disminuir</translation>
+        <translation>Dismi&amp;nuir</translation>
     </message>
 </context>
 <context>
@@ -157,7 +157,7 @@ Compruebe que el nombre sea correcto.</translation>
     </message>
     <message>
         <source>&amp;Rename</source>
-        <translation>&amp;Cambiar el nombre</translation>
+        <translation>Ca&amp;mbiar el nombre</translation>
     </message>
     <message>
         <source>&amp;Save</source>
