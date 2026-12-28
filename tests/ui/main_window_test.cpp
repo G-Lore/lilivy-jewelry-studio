@@ -22,7 +22,9 @@
 #include <QMessageBox>
 #include <QObject>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QPointer>
+#include <QRect>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QStatusBar>
@@ -283,8 +285,8 @@ private Q_SLOTS:
         }
     }
 
-    // Closing the command dock hides it; its View action opens it again, back
-    // inside the main window rather than floating.
+    // Closing the command dock hides it; its View action opens it again where
+    // it was: inside the main window rather than floating, and under the views.
     void command_dock_closes_and_restores() {
         DocumentController document;
         MainWindow window(document);
@@ -295,6 +297,11 @@ private Q_SLOTS:
         QVERIFY(dock != nullptr);
         QAction* restore = menu_action(window, u"view"_s, u"show_command"_s);
         QVERIFY(restore != nullptr);
+        const auto place_of = [&window](const QWidget& widget) {
+            return QRect(widget.mapTo(&window, QPoint(0, 0)), widget.size());
+        };
+        const QRect before = place_of(*dock);
+        QVERIFY(before.top() > place_of(window.viewports()).bottom());
 
         dock->forceClose();
         QVERIFY(!dock->isOpen());
@@ -306,6 +313,8 @@ private Q_SLOTS:
         QVERIFY(dock->isVisible());
         QVERIFY(!dock->isFloating());
         QVERIFY(window.isAncestorOf(dock));
+        QTRY_COMPARE(place_of(*dock), before);
+        QVERIFY(before.top() > place_of(window.viewports()).bottom());
     }
 
     // A dock closed through its View action has no Qt parent left, so Qt
