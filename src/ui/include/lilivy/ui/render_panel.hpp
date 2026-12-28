@@ -3,15 +3,14 @@
 
 #include <QImage>
 #include <QPixmap>
-#include <QScrollArea>
 #include <QSize>
 #include <QString>
 #include <QWidget>
 
+#include "lilivy/ui/scrolling_panel.hpp"
 #include "lilivy/ui/studio_settings.hpp"
 
 class QAction;
-class QEvent;
 class QLabel;
 class QPaintEvent;
 class QProgressBar;
@@ -64,7 +63,7 @@ private:
 /// Below is which Blender renders (`render_blender`), with Locate…
 /// (`render_locate`), to choose one, and Test (`render_test`), to look for one
 /// now; and, when there is none, where to get it (`render_get_blender`).
-class RenderPanel final : public QScrollArea {
+class RenderPanel final : public ScrollingPanel {
     Q_OBJECT
 
 public:
@@ -72,19 +71,9 @@ public:
     /// action, must too.
     RenderPanel(RenderStudio& studio, QAction& render);
 
-    /// Never narrower than what it holds: it has no bar to scroll sideways, so
-    /// what did not fit would be cut, and texts are longer in some languages.
-    [[nodiscard]] QSize minimumSizeHint() const override;
-
 Q_SIGNALS:
     /// `line` is a command for the command line to run.
     void command_asked(const QString& line);
-
-protected:
-    /// Passes on that what it holds is laid out anew, and may ask for more width.
-    bool event(QEvent* event) override;
-    /// Keeps the wheel, turned to scroll the panel, from changing a box.
-    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void add_choices(QWidget& content, QVBoxLayout& column);

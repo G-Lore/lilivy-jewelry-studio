@@ -35,6 +35,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/render_run.hpp
     include/lilivy/ui/render_studio.hpp
     include/lilivy/ui/ribbon.hpp
+    include/lilivy/ui/scrolling_panel.hpp
     include/lilivy/ui/selection.hpp
     include/lilivy/ui/standard_layers.hpp
     include/lilivy/ui/status_toggles.hpp
@@ -85,6 +86,7 @@ add_library(lilivy_ui STATIC
     src/render_studio.cpp
     src/ribbon.cpp
     src/main_window.cpp
+    src/scrolling_panel.cpp
     src/selection.cpp
     src/standard_layers.cpp
     src/staged_file.cpp
