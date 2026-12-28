@@ -6,22 +6,17 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDir>
-#include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
-#include <QObject>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRect>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QSettings>
 #include <QSize>
 #include <QSizePolicy>
@@ -30,7 +25,6 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -195,9 +189,6 @@ void PictureView::paintEvent(QPaintEvent* /*event*/) {
 RenderPanel::RenderPanel(RenderStudio& studio, QAction& render)
     : studio_{&studio}, settings_{kept_studio_settings()} {
     setObjectName(u"render_panel"_s);
-    setWidgetResizable(true);
-    setFrameShape(QFrame::NoFrame);
-    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto& content = make_child<QWidget>(*this);
     auto& column = make_child<QVBoxLayout>(content);
     content.setLayout(&column);
@@ -276,22 +267,6 @@ RenderPanel::RenderPanel(RenderStudio& studio, QAction& render)
     phase_changed();
 }
 
-QSize RenderPanel::minimumSizeHint() const {
-    QSize least = QScrollArea::minimumSizeHint();
-    if (widget() != nullptr) {
-        least.setWidth(std::max(least.width(), widget()->minimumSizeHint().width() +
-                                                   verticalScrollBar()->sizeHint().width()));
-    }
-    return least;
-}
-
-bool RenderPanel::event(QEvent* event) {
-    if (event->type() == QEvent::LayoutRequest) {
-        updateGeometry();
-    }
-    return QScrollArea::event(event);
-}
-
 void RenderPanel::add_choices(QWidget& content, QVBoxLayout& column) {
     auto& choices = make_child<QWidget>(content);
     column.addWidget(&choices);
@@ -311,7 +286,7 @@ void RenderPanel::add_choices(QWidget& content, QVBoxLayout& column) {
             box.addItem(word, word);  // A size kept that the dock does not offer.
         }
         box.setCurrentIndex(box.findData(word));
-        box.installEventFilter(this);
+        keep_from_wheel(box);
         connect(&box, &QComboBox::activated, this, [this, &box] {
             if (take_word(settings_, box.currentData().toString())) {
                 keep_studio_settings(settings_);
@@ -378,16 +353,6 @@ void RenderPanel::blender_missing(const QString& reason) {
     get_blender_->setText(
         advice.arg(u"<a href=\"https://www.blender.org/download/\">blender.org</a>"_s));
     get_blender_->setVisible(true);
-}
-
-bool RenderPanel::eventFilter(QObject* watched, QEvent* event) {
-    // Ignored, it goes on to the panel, which scrolls. An open list is
-    // another widget, and scrolls as ever.
-    if (event->type() == QEvent::Wheel && qobject_cast<QComboBox*>(watched) != nullptr) {
-        event->ignore();
-        return true;
-    }
-    return QScrollArea::eventFilter(watched, event);
 }
 
 void RenderPanel::choose_file() {
