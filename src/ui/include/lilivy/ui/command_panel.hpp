@@ -381,6 +381,16 @@ Q_SIGNALS:
     /// was entered: `name` is its full name ("sweep one").
     void command_started(const QString& name);
 
+    /// What came of the last command: `text`, the last line it logged, and
+    /// whether it was `done`: for one that may change the document
+    /// (`Changes::Document`), whether it changed it; for any other, whether
+    /// nothing it was given was refused. Sent once for each line run, when it
+    /// is over: as it returns, or, for one that waits, when the wait ends (a
+    /// cancel is not done), or, for one that starts a job, when the job lands
+    /// or fails. A command run while that job goes on settles before it. A
+    /// wait that `run` cuts short says nothing: its own line does.
+    void settled(const QString& text, bool done);
+
     /// `render` was run: a picture is wanted, made as `settings` says, and
     /// written to `file` if that is not empty.
     void render_requested(const lilivy::ui::StudioSettings& settings, const QString& file);
@@ -673,6 +683,13 @@ private:
     /// Runs `command` if it has every argument it takes, or starts asking
     /// for the rest.
     void run_or_ask(core::ParsedCommand command);
+    /// Runs `command`, which has every argument it takes, and says what came
+    /// of it (`settled`), unless it waits or a job goes on with it.
+    void execute(const core::ParsedCommand& command);
+    /// Forgets what the last command logged and did: another begins.
+    void begin_outcome();
+    /// Says what came of the command that is over (`settled`).
+    void settle(bool done);
     /// Asks for the next argument, or runs the command if it has them all
     /// and its last does not repeat.
     void ask_next();
@@ -829,6 +846,12 @@ private:
     /// Whether the command that waits for points on surfaces is pushing
     /// its edit, which then cancels nothing.
     bool answering_ = false;
+    // What the command that runs has come to, for `settled`.
+    QString last_report_;   // The last line it logged.
+    bool changed_ = false;  // Whether the document has changed.
+    bool refused_ = false;  // Whether something it was given was refused.
+    /// Whether the job that runs is a command's: it settles when it ends.
+    bool own_job_ = false;
     /// Where the cursor last was over a view, until it left them.
     std::optional<PickRequest> last_hover_;
     /// The view the cursor was last over, or last clicked in: whose plane

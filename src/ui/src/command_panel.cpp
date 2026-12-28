@@ -549,6 +549,7 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
         // A double-click takes back only what the last click ran, while
         // that is still the document's last change.
         ran_by_click_.reset();
+        changed_ = true;
         // A wait for points on surfaces changes the document itself.
         if (prompt_ && !answering_) {
             cancel_prompt(tr("Cancelled: the document changed"));
@@ -566,7 +567,12 @@ CommandPanel::CommandPanel(DocumentController& document, ViewportGrid& viewports
         }
     });
     // A job that ends without landing says why: cancelled, or refused.
-    connect(&document_->jobs(), &GeometryJobs::failed, this, &CommandPanel::report);
+    connect(&document_->jobs(), &GeometryJobs::failed, this, [this](const QString& reason) {
+        report(reason);
+        if (std::exchange(own_job_, false)) {
+            settle(false);
+        }
+    });
     connect(viewports_, &ViewportGrid::hovered, this, &CommandPanel::hover);
     connect(viewports_, &ViewportGrid::hover_left, viewports_, &ViewportGrid::clear_marker);
     connect(viewports_, &ViewportGrid::hover_left, this, [this] {
@@ -714,7 +720,10 @@ void CommandPanel::entered() {
 void CommandPanel::run(const QString& line) {
     ran_by_click_.reset();
     if (prompt_) {
-        cancel_prompt(tr("Cancelled"));
+        // Not `cancel_prompt`, which would settle: whoever listens waits for
+        // what comes of `line`.
+        end_prompt();
+        report(tr("Cancelled"));
     }
     submit(QString(line).replace(u'\t', u' '), false);
 }
@@ -760,6 +769,7 @@ void CommandPanel::submit(const QString& line, bool remember) {
     auto parsed = registry_.parse_leading(line.toStdString());
     if (!parsed) {
         report_error(parsed.error().column, translated(parsed.error().message));
+        settle(false);
         return;
     }
     run_or_ask(*std::move(parsed));
@@ -2067,9 +2077,27 @@ void CommandPanel::run_job(QString title, std::span<const geometry::ObjectId> in
         return;
     }
     const QString started = tr("%1… (Esc cancels)").arg(title);
-    if (!jobs.start(std::move(title), std::move(copies), std::move(job))) {
-        return;  // Only an empty job: every command gives one.
+    // The landing runs on the UI thread, and settles the command.
+    const QPointer<CommandPanel> panel{this};
+    Job settling = [job = std::move(job), panel](std::span<const JobInput> given,
+                                                 const geometry::Interrupt& interrupt) mutable {
+        return job(given, interrupt).transform([&panel](Landing landing) -> Landing {
+            return [panel, landing = std::move(landing)]() mutable {
+                if (panel) {
+                    panel->begin_outcome();
+                }
+                landing();
+                if (panel) {
+                    panel->own_job_ = false;
+                    panel->settle(panel->changed_);
+                }
+            };
+        });
+    };
+    if (!jobs.start(std::move(title), std::move(copies), std::move(settling))) {
+        return;  // Never: no job runs, and `settling` is not empty.
     }
+    own_job_ = true;
     report(started);
 }
 
@@ -2210,7 +2238,10 @@ bool CommandPanel::push(Edit edit, const QString& done) {
     return pushed;
 }
 
-void CommandPanel::report(const QString& text) { log_->appendPlainText(text); }
+void CommandPanel::report(const QString& text) {
+    last_report_ = text;
+    log_->appendPlainText(text);
+}
 
 void CommandPanel::note(const QString& text) { report(text); }
 
@@ -2218,6 +2249,7 @@ void CommandPanel::report_error(std::size_t column, const QString& message) {
     const qsizetype indent = kPrompt.size() + static_cast<qsizetype>(column) - 1;
     report(QString(indent, u' ') + u'^');
     report(message);
+    refused_ = true;
 }
 
 }  // namespace lilivy::ui

@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -44,6 +45,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/pick.hpp"
 #include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/role.hpp"
@@ -54,10 +56,13 @@
 #include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/surface.hpp"
 #include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/layer_colours.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/selection.hpp"
@@ -236,6 +241,113 @@ private Q_SLOTS:
         QVERIFY(document.replace_document(geometry::Document{}));
         QVERIFY(!panel.waiting());
         QCOMPARE(log_of(panel).last(), u"Cancelled: another document was opened"_s);
+    }
+
+    // Each line run says once what came of it (`settled`), when it is over:
+    // the last line logged, and whether it did what it was asked.
+    void a_command_says_what_came_of_it() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        std::vector<std::pair<QString, bool>> settled;
+        connect(&panel, &CommandPanel::settled, &panel,
+                [&settled](const QString& text, bool done) { settled.emplace_back(text, done); });
+        const auto expect = [&settled, &panel](bool done) {
+            const bool once = settled.size() == 1 && settled.front().second == done &&
+                              settled.front().first == log_of(panel).last();
+            if (!once) {
+                qWarning("%zu said, the log ends %s", settled.size(),
+                         qUtf8Printable(log_of(panel).last()));
+            }
+            settled.clear();
+            return once;
+        };
+        panel.run(u"box 10 10 10"_s);
+        QVERIFY(expect(true));
+        panel.run(u"no such command"_s);
+        QVERIFY(expect(false));
+        panel.run(u"ring rail us 17"_s);
+        QVERIFY(expect(false));
+        panel.run(u"redo"_s);  // Nothing to redo: nothing changed.
+        QVERIFY(expect(false));
+        panel.run(u"zoom extents"_s);  // It changes nothing, and is done.
+        QVERIFY(expect(true));
+        panel.run(u"render no-such-word"_s);
+        QVERIFY(expect(false));
+
+        // One that waits says so when the wait ends, and one cut short by
+        // another line leaves it to that line.
+        panel.run(u"ring rail"_s);
+        QVERIFY(settled.empty());
+        panel.run(u"ring rail us"_s);
+        QVERIFY(settled.empty());
+        type_line(panel, u"7"_s);
+        QVERIFY(expect(true));
+        panel.run(u"box"_s);
+        panel.escape();
+        QVERIFY(expect(false));
+
+        // A wait for edges, finished and with none picked.
+        document.set_selection(std::array{document.document().model().objects().front().id});
+        panel.run(u"fillet 1"_s);
+        QVERIFY(settled.empty());
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QVERIFY(expect(false));
+
+        // A wait for points on surfaces, with a gem placed and with none.
+        panel.run(u"gem round 2"_s);
+        type_line(panel, u"0,0,20"_s);
+        QVERIFY(settled.empty());
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QVERIFY(expect(true));
+        panel.run(u"gem round 2"_s);
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QVERIFY(expect(false));
+    }
+
+    // A command that starts a job says what came of it when the job lands or
+    // fails, and one refused while it runs says so at once.
+    void a_job_settles_when_it_ends() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        panel.run(u"box 10 10 10"_s);
+        panel.run(u"sphere 0,0,0 5"_s);
+        document.select_all();
+        std::vector<std::pair<QString, bool>> settled;
+        connect(&panel, &CommandPanel::settled, &panel,
+                [&settled](const QString& text, bool done) { settled.emplace_back(text, done); });
+        panel.run(u"union"_s);
+        QVERIFY(document.busy());
+        QVERIFY(settled.empty());
+        panel.run(u"box 1 1 1"_s);
+        QCOMPARE(settled.size(), 1U);
+        QVERIFY(!settled.back().second);
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(settled.size(), 2U);
+        QVERIFY(settled.back().second);
+        QCOMPARE(settled.back().first, log_of(panel).last());
+        QCOMPARE(document.document().model().objects().size(), 1U);
+
+        document.undo();
+        document.select_all();
+        panel.run(u"union"_s);
+        panel.escape();
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(settled.size(), 3U);
+        QCOMPARE(settled.back(), (std::pair{u"Cancelled"_s, false}));
+
+        // A job that is no command's says nothing here.
+        QVERIFY(document.jobs().start(
+            u"Other"_s, {},
+            [](std::span<const JobInput> /*inputs*/, const geometry::Interrupt& /*interrupt*/)
+                -> std::expected<Landing, geometry::GeometryError> {
+                return std::unexpected(
+                    geometry::GeometryError{.kind = geometry::GeometryErrorKind::KernelFailure,
+                                            .message = core::Message::verbatim("no")});
+            }));
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(settled.size(), 3U);
     }
 
     // `run`, what a button does, cancels a fillet that waits for its edges,
