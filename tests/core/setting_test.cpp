@@ -25,6 +25,11 @@ constexpr double kStoneSize = 6.0;
 /// The most a cabochon's seat may stand off its outline beyond the wire's
 /// radius, in millimetres: a 6 mm stone's chords bulge by under 0.004 mm.
 constexpr double kChordRoom = 0.01;
+/// The most a cabochon's seat may lie off the gallery line, in millimetres,
+/// on a 6 mm stone: the line rounds the outline's corners with short chords,
+/// which pass within 0.0006 mm of a seat there. Under the chords' bulge,
+/// which the line would miss the seats by if it were not moved out for it.
+constexpr double kOnLine = 0.001;
 
 Gem stone(Cut cut, double size = kStoneSize, const Frame& frame = Frame::world()) {
     return Gem::make(cut, GemSize::diameter(Millimetres{size}).value(), GemMaterial::Diamond, frame)
@@ -287,8 +292,10 @@ TEST(Gallery, OutlineRunsThroughEveryProngAndStaysOffTheGirdle) {
             EXPECT_GE(distance_to(girdle, point.x, point.y), radius - kTolerance);
         }
         for (const ProngPlacement& placement : prong_placements(gem, spec)) {
-            // The rail's centre line passes within the prong.
-            EXPECT_LT(distance_to(line, placement.seat.x, placement.seat.y), radius);
+            // The rail's centre line passes within the prong; a cabochon's,
+            // through its axis.
+            EXPECT_LT(distance_to(line, placement.seat.x, placement.seat.y),
+                      family(facts.cut) == CutFamily::Cabochon ? kOnLine : radius);
         }
     }
 }
