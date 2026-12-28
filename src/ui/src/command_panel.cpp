@@ -30,6 +30,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -756,6 +757,12 @@ std::vector<QString> CommandPanel::command_names() const {
         registry_.commands(), std::back_inserter(names),
         [](const core::CommandSpec& spec) { return QString::fromStdString(spec.name); });
     return names;
+}
+
+std::span<const ArgumentSpec> CommandPanel::arguments_of(std::string_view name) const {
+    const auto& commands = registry_.commands();
+    const auto found = std::ranges::find(commands, name, &core::CommandSpec::name);
+    return found == commands.end() ? std::span<const ArgumentSpec>{} : found->arguments;
 }
 
 void CommandPanel::submit(const QString& line, bool remember) {

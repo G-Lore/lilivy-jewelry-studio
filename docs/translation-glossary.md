@@ -72,6 +72,16 @@ The names of the layers Lilivy makes by itself. A design keeps them, so
 | table | tabla | table | mesa | mesa | |
 | wire (of a prong) | alambre | fil | fio | fio | |
 
+### Profiles of a band
+
+| English | Spanish | French | Portuguese (Brazil) | Portuguese (Portugal) | Note |
+|---|---|---|---|---|---|
+| half round | media caña | demi-jonc | meia-cana | meia-cana | |
+| comfort fit | confort | confort | anatômico | anatómico | Round inside |
+| flat | plano | plat | reto | reto | |
+| knife edge | biselado | couteau | fio de faca | fio de faca | |
+| court | cóncavo | jonc | oval | oval | Round inside and out, with thin edges |
+
 ### Cuts
 
 | English | Spanish | French | Portuguese (Brazil) | Portuguese (Portugal) |

@@ -24,7 +24,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR016](adr016-interchange-representation.md) | Interchange: STEP through XCAF with names, layers and colours; STL imported as a polyhedral B-rep (amended by ADR027: built without sewing when it closes) | Accepted |
 | [ADR017](adr017-own-svg-icons-through-qt-svg.md) | Icons are our own SVG set, rendered and tinted through Qt Svg (amended by ADR029: by an icon engine, as they are painted) | Accepted |
 | [ADR018](adr018-themed-shell-from-one-token-table.md) | The shell is themed with Fusion, a palette and a style sheet built from one token table; dark only (amended by ADR029: five themes) | Accepted |
-| [ADR019](adr019-one-command-table-buttons-run-by-name.md) | One command table drives the ribbon and Quick Commands; a button runs its command by name through the command line | Accepted |
+| [ADR019](adr019-one-command-table-buttons-run-by-name.md) | One command table drives the ribbon and Quick Commands; a button runs its command by name through the command line (amended by ADR033: or opens its form, which runs the line it composes) | Accepted |
 | [ADR020](adr020-valgrind-memcheck-runs-in-ci.md) | Valgrind memcheck is a required CI gate, and leaves the local gate list | Superseded by [ADR023](adr023-valgrind-memcheck-runs-locally-only.md) |
 | [ADR021](adr021-native-document-format.md) | The native document format: one `.lilivy` file, a JSON manifest read through SAX, shapes in OpenCASCADE's binary B-rep | Accepted |
 | [ADR022](adr022-gems-are-b-rep-solids-with-metadata.md) | Gems are B-rep solids carrying their gem as a role, made only from it | Accepted |
@@ -37,6 +37,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR029](adr029-five-themes-switched-live.md) | Five themes, one token table each, switched live; the icons and the docks' borders are drawn by us | Accepted |
 | [ADR030](adr030-our-own-window-frame.md) | On Windows the main window draws its own frame; the system keeps the borders and the behaviour (amended: on Linux too, frameless; the frames Windows draws take the theme) | Accepted |
 | [ADR031](adr031-translations-read-from-ts-files.md) | Translations are Qt Linguist's `.ts` files, read by our own translator; numbers and typed commands stay the same in every language (amended: the errors of `core`, `geometry` and `render` too, as `core::Message`) | Accepted |
+| [ADR033](adr033-a-button-opens-a-form-that-composes-the-typed-line.md) | A button whose command takes values opens a form, which composes the line a person would type (amends what ADR019 says a button does) | Accepted |
 
 ## When to write one
 

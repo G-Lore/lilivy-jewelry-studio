@@ -9,6 +9,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/blender.hpp
     include/lilivy/ui/command_actions.hpp
     include/lilivy/ui/command_catalogue.hpp
+    include/lilivy/ui/command_form.hpp
     include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/decimal_spin_box.hpp
     include/lilivy/ui/document_controller.hpp
@@ -44,6 +45,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/view_area.hpp
     include/lilivy/ui/theme.hpp
     include/lilivy/ui/title_bar.hpp
+    include/lilivy/ui/tool_panel.hpp
     include/lilivy/ui/viewport.hpp
     include/lilivy/ui/viewport_grid.hpp
     include/lilivy/ui/window_frame.hpp
@@ -53,6 +55,7 @@ add_library(lilivy_ui STATIC
     src/blender.cpp
     src/command_actions.cpp
     src/command_catalogue.cpp
+    src/command_form.cpp
     src/command_panel.cpp
     src/command_panel_internal.hpp
     src/command_pave.cpp
@@ -98,6 +101,7 @@ add_library(lilivy_ui STATIC
     src/theme.cpp
     src/theme_colours.hpp
     src/title_bar.cpp
+    src/tool_panel.cpp
     src/viewport.cpp
     src/viewport_grid.cpp
     src/window_frame.cpp

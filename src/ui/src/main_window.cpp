@@ -89,6 +89,7 @@
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/title_bar.hpp"
+#include "lilivy/ui/tool_panel.hpp"
 #include "lilivy/ui/view_area.hpp"
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
@@ -179,8 +180,15 @@ MainWindow::MainWindow(DocumentController& document)
 
     auto& panel = make_child<LayersPanel>(*layers_, document, icons_);
     layers_->setWidget(&panel);
-    auto& properties = make_child<PropertiesPanel>(*properties_, document);
-    properties_->setWidget(&properties);
+    // The Properties dock: what is selected, or the form of a button.
+    auto& properties_area = make_child<QWidget>(*properties_);
+    properties_area.setObjectName(u"properties_area"_s);
+    auto& properties_column = make_child<QVBoxLayout>(properties_area);
+    properties_area.setLayout(&properties_column);
+    properties_column.setContentsMargins(0, 0, 0, 0);
+    auto& properties = make_child<PropertiesPanel>(properties_area, document);
+    properties_column.addWidget(&properties);
+    properties_->setWidget(&properties_area);
     // The Command dock: the object snaps' row over the command line.
     auto& command_area = make_child<QWidget>(*command_);
     command_area.setObjectName(u"command_area"_s);
@@ -197,6 +205,8 @@ MainWindow::MainWindow(DocumentController& document)
     connect(&osnap, &OsnapBar::kinds_changed, &commands, &CommandPanel::set_snap_kinds);
     auto& actions = make_child<CommandActions>(*this, commands, document, icons_);
     connect(&actions, &CommandActions::triggered, this, &MainWindow::command_triggered);
+    add_form(properties, actions);
+    properties_column.addWidget(tool_);
     auto& quick = make_child<QuickCommandsPanel>(*quick_, actions);
     quick_->setWidget(&quick);
     auto& recent = make_child<RecentCommandsPanel>(*recent_, commands, actions);
@@ -297,17 +307,14 @@ MainWindow::MainWindow(DocumentController& document)
     select_none->setObjectName(u"select_none"_s);
     connect(select_all, &QAction::triggered, document_, &DocumentController::select_all);
     connect(select_none, &QAction::triggered, document_, &DocumentController::select_none);
-    // Esc: the command that waits, then the job that runs, then the
-    // selection (`CommandPanel::escape`).
-    auto& escape = make_child<QAction>(*this);
-    escape.setObjectName(u"escape"_s);
-    escape.setShortcut(QKeySequence(Qt::Key_Escape));
-    addAction(&escape);
-    connect(&escape, &QAction::triggered, this, [this] {
-        if (!commands_->escape()) {
-            document_->select_none();
-        }
-    });
+    // Esc: the command that waits, then the job that runs
+    // (`CommandPanel::escape`), then the form that is open, then the
+    // selection.
+    auto& escape_key = make_child<QAction>(*this);
+    escape_key.setObjectName(u"escape"_s);
+    escape_key.setShortcut(QKeySequence(Qt::Key_Escape));
+    addAction(&escape_key);
+    connect(&escape_key, &QAction::triggered, this, &MainWindow::escape);
     edit->addSeparator();
     // The Delete command's own action, which narrates in the log as a button
     // does: Del reaches it from the command line only when nothing is typed.
@@ -1154,6 +1161,52 @@ void MainWindow::command_triggered() {
     // Open but behind another dock's tab, it is hidden all the same.
     command_->setAsCurrentTab();
     commands_->setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::add_form(PropertiesPanel& properties, const CommandActions& actions) {
+    tool_ = &make_child<ToolPanel>(*properties.parentWidget(), *commands_, actions);
+    // Hidden rather than on a stack of pages, which would keep the dock as
+    // wide and as high as the larger of the two asks for.
+    tool_->hide();
+    connect(&actions, &CommandActions::form_asked, this, &MainWindow::open_form);
+    connect(tool_, &ToolPanel::opened, &properties, [this, &properties] {
+        properties.hide();
+        tool_->show();
+    });
+    connect(tool_, &ToolPanel::closed, &properties, [this, &properties] {
+        // The focus goes where a typed command leaves it, not to whatever
+        // comes after a field that hides.
+        const bool focused = tool_->isAncestorOf(QApplication::focusWidget());
+        tool_->hide();
+        properties.show();
+        if (focused) {
+            commands_->setFocus(Qt::OtherFocusReason);
+        }
+    });
+}
+
+void MainWindow::escape() {
+    if (commands_->escape()) {
+        return;
+    }
+    if (tool_->is_open()) {
+        tool_->close_form();
+    } else {
+        document_->select_none();
+    }
+}
+
+void MainWindow::open_form(const QString& name) {
+    // As a button that runs its command does: one that waits is cancelled, or
+    // the clicks in the views would still be its.
+    if (commands_->waiting()) {
+        commands_->escape();
+    }
+    if (!properties_->isOpen()) {
+        properties_->open();
+    }
+    properties_->setAsCurrentTab();
+    tool_->open_form(name.toStdString());
 }
 
 void MainWindow::report(const QString& message) {

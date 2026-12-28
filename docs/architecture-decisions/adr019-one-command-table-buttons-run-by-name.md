@@ -1,6 +1,6 @@
 # ADR019: One command table drives the ribbon and Quick Commands, and a button runs a command by name through the command line
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR033](adr033-a-button-opens-a-form-that-composes-the-typed-line.md): a button whose command takes values opens a form
 - Date: 2026-12-08
 
 ## Context
@@ -45,6 +45,10 @@ that Up recalls, and it cancels a command that waits first, as Esc would.
 After it, the main window opens the Command dock if it was closed and
 focuses its line, where the prompt and any error are. The parser stays in
 `core`; the table, the actions and the widgets are `ui`.
+
+*Amended 2026-12-28 by [ADR033](adr033-a-button-opens-a-form-that-composes-the-typed-line.md):*
+a button whose command takes values opens a form, which runs the line it
+composes through the same `CommandPanel::run`.
 
 The Edit menu's Undo, Redo, Select All and Select None stay silent calls
 on the controller: those keys are pressed constantly, and must not write

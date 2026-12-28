@@ -33,10 +33,13 @@ class DockWidget;
 
 namespace lilivy::ui {
 
+class CommandActions;
 class CommandPanel;
 class Gumball;
+class PropertiesPanel;
 class RenderStudio;
 class TitleBar;
+class ToolPanel;
 struct BatchOrder;
 struct StudioSettings;
 
@@ -53,9 +56,12 @@ struct StudioSettings;
 /// (`Ribbon`) is in one fixed tool bar at the top (`ribbon_bar`).
 ///
 /// The ribbon's and Quick Commands' buttons show the actions of
-/// `CommandActions`, one per command, which run it through the command line;
-/// after one has, the Command dock is opened if it was closed, and its line
-/// has the focus, where the command's prompt and errors are.
+/// `CommandActions`, one per command. One whose command has a form opens it in
+/// the Properties dock (`ToolPanel`), in the place of the properties until it
+/// closes, and its first field has the focus. Any other runs its command
+/// through the command line; after it has, the Command dock is opened if it
+/// was closed, and its line has the focus, where the command's prompt and
+/// errors are.
 ///
 /// The window draws its own frame (ADR030): a `TitleBar` over the ribbon
 /// holds the menus, the title and the window's buttons. With `window/frame`
@@ -95,8 +101,9 @@ struct StudioSettings;
 /// It also holds Select All (`select_all`, the platform's key, Ctrl+A) and
 /// Select None (`select_none`), shown with Esc: the four are silent, unlike
 /// their buttons, which narrate in the log. The key is the window's own
-/// `escape` action, which cancels a waiting command, else a running job,
-/// else selects none (`CommandPanel::escape`). Delete is the `delete` command's own
+/// `escape` action, which cancels a waiting command, else a running job
+/// (`CommandPanel::escape`), else closes the form that is open
+/// (`ToolPanel`), else selects none. Delete is the `delete` command's own
 /// action (`cmd_delete`, Del).
 /// The View menu (`view`) holds an action per dock, `show_<name>`, that
 /// closes the dock and opens it again where it was, and the actions of the
@@ -301,6 +308,16 @@ private:
     /// After a command's button ran it: opens the Command dock, if closed,
     /// and gives its line the focus.
     void command_triggered();
+    /// Makes the form the buttons open, beside `properties` in its dock: one
+    /// of the two shows.
+    void add_form(PropertiesPanel& properties, const CommandActions& actions);
+    /// Esc: ends the command that waits or the job that runs, else closes the
+    /// form that is open, else selects nothing.
+    void escape();
+    /// The button of the command `name`, which has a form, was pressed: opens
+    /// it in the Properties dock, opened too if it is closed, in the place of
+    /// the properties until it closes.
+    void open_form(const QString& name);
     void report(const QString& message);
     /// Enables Undo and Redo where the document has something to undo or
     /// redo and no job runs.
@@ -333,6 +350,8 @@ private:
     CommandPanel* commands_ = nullptr;
     /// The gumball, whose drag ends before a question about unsaved changes.
     Gumball* gumball_ = nullptr;
+    /// The form in the Properties dock, while one is open.
+    ToolPanel* tool_ = nullptr;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
     /// Whether a Close was asked for while a job ran: the job is cancelled,

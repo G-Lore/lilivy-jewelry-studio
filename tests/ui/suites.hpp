@@ -25,6 +25,7 @@ std::unique_ptr<QObject> make_selection_tests();
 std::unique_ptr<QObject> make_settings_tests();
 std::unique_ptr<QObject> make_settings_end_to_end_tests();
 std::unique_ptr<QObject> make_theme_tests();
+std::unique_ptr<QObject> make_tool_panel_tests();
 std::unique_ptr<QObject> make_main_window_tests();
 std::unique_ptr<QObject> make_render_run_tests();
 std::unique_ptr<QObject> make_render_order_tests();

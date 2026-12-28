@@ -2206,6 +2206,81 @@
     </message>
 </context>
 <context>
+    <name>lilivy::ui::CommandForm</name>
+    <message>
+        <source>US</source>
+        <translation>EE. UU.</translation>
+    </message>
+    <message>
+        <source>UK</source>
+        <translation>Reino Unido</translation>
+    </message>
+    <message>
+        <source>ISO (mm)</source>
+        <translation>ISO (mm)</translation>
+    </message>
+    <message>
+        <source>Japan</source>
+        <translation>Japón</translation>
+    </message>
+    <message>
+        <source>Half round</source>
+        <translation>Media caña</translation>
+    </message>
+    <message>
+        <source>Comfort fit</source>
+        <translation>Confort</translation>
+    </message>
+    <message>
+        <source>Flat</source>
+        <translation>Plano</translation>
+    </message>
+    <message>
+        <source>Flat, comfort fit</source>
+        <translation>Plano, confort</translation>
+    </message>
+    <message>
+        <source>Knife edge</source>
+        <translation>Biselado</translation>
+    </message>
+    <message>
+        <source>Court</source>
+        <translation>Cóncavo</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>Escala</translation>
+    </message>
+    <message>
+        <source>Ring size</source>
+        <translation>Medida</translation>
+    </message>
+    <message>
+        <source>Profile</source>
+        <translation>Perfil</translation>
+    </message>
+    <message>
+        <source>Width</source>
+        <translation>Ancho</translation>
+    </message>
+    <message>
+        <source>Thickness</source>
+        <translation>Espesor</translation>
+    </message>
+    <message>
+        <source>Top width</source>
+        <translation>Ancho arriba</translation>
+    </message>
+    <message>
+        <source>Different at the top</source>
+        <translation>Distinto arriba</translation>
+    </message>
+    <message>
+        <source>Top thickness</source>
+        <translation>Espesor arriba</translation>
+    </message>
+</context>
+<context>
     <name>lilivy::ui::CommandPanel</name>
     <message>
         <source>&apos;%1&apos; is a gem, which keeps the shape of its cut and is never metal: deselect it first</source>
@@ -4433,6 +4508,21 @@
     <message>
         <source>Maximize</source>
         <translation>Maximizar</translation>
+    </message>
+</context>
+<context>
+    <name>lilivy::ui::ToolPanel</name>
+    <message>
+        <source> mm</source>
+        <translation> mm</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Crear</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Cerrar</translation>
     </message>
 </context>
 <context>

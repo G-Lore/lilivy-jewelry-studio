@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "lilivy/ui/command_catalogue.hpp"
+#include "lilivy/ui/command_form.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/icons.hpp"
@@ -52,6 +53,10 @@ CommandActions::CommandActions(CommandPanel& panel, const DocumentController& do
         const std::string_view name = command.name;
         connect(&made, &QAction::triggered, this, [this, &panel, name] {
             const QString typed = QString::fromUtf8(QByteArrayView(name));
+            if (form_of(name) != nullptr) {
+                Q_EMIT this->form_asked(typed);
+                return;
+            }
             panel.run(typed);
             Q_EMIT this->triggered(typed);
         });

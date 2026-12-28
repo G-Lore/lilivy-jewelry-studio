@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -338,6 +339,10 @@ public:
 
     /// The full names of the commands, in the order they were registered.
     [[nodiscard]] std::vector<QString> command_names() const;
+
+    /// What the command named `name`, in full, takes, in order; empty for
+    /// one that takes nothing, or that no command is named.
+    [[nodiscard]] std::span<const core::ArgumentSpec> arguments_of(std::string_view name) const;
 
     /// Logs `text` as a line of its own, as a command's outcome is logged:
     /// what the main window has to say that should outlast the status bar,
