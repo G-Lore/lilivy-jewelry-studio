@@ -40,7 +40,6 @@ modeler.
 - **Renders that sell the piece.** A renderer aware of gem optics:
   refraction, dispersion and caustics; and batches of them, one design in
   many metals and views, or all the way round it.
-
 - **In your language.** The interface is in English, Spanish, French, and the
   Portuguese of Brazil and of Portugal; the commands you type are the same in
   all.
