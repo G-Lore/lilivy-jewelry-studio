@@ -1726,20 +1726,33 @@ private Q_SLOTS:
             is_at(centre_of(document.document().model().objects().back()), 3.2, 1.7, 0.0, 1e-6));
     }
 
-    // An object snap in range wins over Grid Snap: the click near the
-    // cube's corner gives the corner, not a grid point on the plane.
-    void object_snap_wins_over_grid_snap() {
+    // An object snap in range wins over Grid Snap and Ortho, and is neither
+    // rounded nor squared: the click near the corner of a cube that stands
+    // off the grid gives the corner, not a grid point, and not one straight
+    // across from the line's first point.
+    void object_snap_wins_over_grid_snap_and_ortho() {
         CubeToRound scene;
         QVERIFY(scene.open());
         CommandPanel& panel = *scene.panel;
+        type_line(panel, u"move 0.3,0.4,0"_s);
+        panel.set_ortho(true);
+        type_line(panel, u"line 1,2,0"_s);
+        scene.click(10.3F, 10.4F, QPoint(3, 2));
+        QVERIFY2(log_of(panel).at(log_of(panel).size() - 2).endsWith(u"(End)"_s),
+                 qPrintable(log_of(panel).join(u'\n')));
+        const auto [from, to] = ends_of(scene.document.document().model().objects().back());
+        QVERIFY(is_at(from, 1.0, 2.0, 0.0));
+        QVERIFY(is_at(to, 10.3, 10.4, 10.0));
+        panel.set_ortho(false);
+
         panel.set_grid_snap(core::GridStep::One);
         type_line(panel, u"circle"_s);
-        scene.click(10, 10, QPoint(3, 2));
+        scene.click(10.3F, 10.4F, QPoint(3, 2));
         QVERIFY2(log_of(panel).at(log_of(panel).size() - 2).endsWith(u"(End)"_s),
                  qPrintable(log_of(panel).join(u'\n')));
         type_line(panel, u"2"_s);
         QVERIFY(
-            is_at(centre_of(scene.document.document().model().objects().back()), 10.0, 10.0, 10.0));
+            is_at(centre_of(scene.document.document().model().objects().back()), 10.3, 10.4, 10.0));
         panel.set_grid_snap(std::nullopt);
     }
 
