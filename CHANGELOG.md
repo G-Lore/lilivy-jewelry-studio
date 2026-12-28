@@ -336,13 +336,23 @@ Headings within a section, in this order, omitting any that are empty:
   in a narrow window the buttons that do not fit are listed under a chevron
   (»). The Quick Commands panel, on the left, holds 25 of the most used,
   undo, redo and the selection ones included. A button runs its command
-  just as typing its name in the command line does: the command asks for
+  just as typing its name in the command line does (the ring buttons open a
+  form, below): the command asks for
   what it needs there, the panel reopens if it was closed, and the tooltip
   shows the name to type. The panels are laid out anew: Quick Commands on
   the left, Layers over Properties on the right, and the Command panel
   under the viewports. **Edit > Delete** (Del) deletes the selection; in
   the command line Del deletes the selection only when nothing is typed,
   and while a command waits for its input Del deletes nothing.
+- **Forms for the ring buttons.** **Shank**, **Ring Rail** and **Ring
+  Profile** on the Rings tab open a form in the Properties panel: choose the
+  scale, the size and the profile from lists, set the width and the
+  thickness, and press **Create** (or Enter). Tick **Different at the top**
+  for a band that tapers. Changing the scale keeps the ring: US 7 becomes
+  ISO 54. If the ring cannot be made, the form stays open and says why; once
+  it is made, the next one starts from the same values. **Close** or Esc
+  leaves the form. The command it ran is in the Command panel's log, and can
+  still be typed.
 - **Choosing the views.** Tabs under the viewports, Four Views, Perspective,
   Top, Front and Right, fill the area with one view or bring the four back,
   and follow a double-click; so do the `view four`, `view perspective`,

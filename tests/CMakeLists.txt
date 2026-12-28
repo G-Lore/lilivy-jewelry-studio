@@ -83,7 +83,7 @@ lilivy_set_warnings(lilivy_core_tests)
 # 49346188977), most of it the fancy cuts' sweeps over every corner of the
 # proportion ranges. Four shards rather than three part the two longest
 # cases, which took one shard to 729 s.
-lilivy_add_sharded_test(lilivy_core_tests 4 21)
+lilivy_add_sharded_test(lilivy_core_tests 4 22)
 
 add_executable(lilivy_render_tests
     render/optics_test.cpp
@@ -170,7 +170,7 @@ set_source_files_properties(geometry/native_test.cpp PROPERTIES COMPILE_DEFINITI
 # case alone (MakeHead's pear) is most of what a shard now takes, so more
 # than twelve buy little. They start first: their cost is above the number of
 # ui suites, the highest cost of one (below).
-lilivy_add_sharded_test(lilivy_geometry_tests 12 24)
+lilivy_add_sharded_test(lilivy_geometry_tests 12 25)
 
 # The native reader's fuzz target (ADR021), with Clang and AddressSanitizer
 # only: libFuzzer comes with Clang, and MSVC's has no place in the gates.
@@ -253,6 +253,7 @@ set(lilivy_ui_suites
     command_panel:3
     gumball
     ribbon
+    tool_panel
     selection
     render_panel
     geometry_jobs

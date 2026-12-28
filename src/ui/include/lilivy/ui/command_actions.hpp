@@ -23,11 +23,12 @@ class DocumentController;
 /// Each has the row's label, its icon (`icon_name`, where the row has a
 /// button), the object name `action_name` gives (`cmd_sweep_one`), and a
 /// tooltip that teaches the typed command: "**Label** (`name`)" over the
-/// row's sentence. Triggered, it runs its command by name through the
-/// command line (`CommandPanel::run`), so the prompts and errors are where
-/// a typed command's are, and then emits `triggered`. It is enabled by what
-/// its row needs (`Needs`), after every change to the document and the
-/// selection.
+/// row's sentence. Triggered, one whose command has a form (`form_of`) asks
+/// for it (`form_asked`) and runs nothing: the form does (ADR033). Any other
+/// runs its command by name through the command line (`CommandPanel::run`), so
+/// the prompts and errors are where a typed command's are, and then emits
+/// `triggered`. It is enabled by what its row needs (`Needs`), after every
+/// change to the document and the selection.
 ///
 /// A `QObject` with no parent of its own: the main window owns it, and it
 /// owns its actions. `panel`, `document` and `icons` must outlive it.
@@ -43,6 +44,9 @@ public:
 Q_SIGNALS:
     /// One of the actions ran its command, `name`.
     void triggered(const QString& name);
+
+    /// The action of the command `name`, which has a form, was triggered.
+    void form_asked(const QString& name);
 
 private:
     /// An action, and what its row says about it.

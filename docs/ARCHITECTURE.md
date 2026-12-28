@@ -414,10 +414,20 @@ from a `.lilivy` file.
   `QAction` per row, which the `Ribbon`, the `QuickCommandsPanel`, the
   View menu's layouts and Edit > Delete show, and the
   `RecentCommandsPanel` runs again (it lists the last twelve commands from
-  `CommandPanel::command_started`, however they were entered); triggered, it runs its command by name through
-  `CommandPanel::run`, so prompts, picks and errors are a typed command's.
+  `CommandPanel::command_started`, however they were entered). Triggered, an
+  action whose command has a form opens it (below); any other runs its
+  command by name through `CommandPanel::run`, so prompts, picks and errors
+  are a typed command's.
   The table, the actions and the widgets are `ui`; the parser that names
   the commands stays in `core` (`CommandRegistry`).
+- **Forms (ADR033):** `form_of` (`command_form.hpp`) gives the form of a
+  command that takes values: a field for each argument, in order, its ranges
+  and lists read from `core`. So far `ring shank`, `ring rail` and
+  `ring profile` have one. `ToolPanel` shows it in the Properties dock, in the
+  place of `PropertiesPanel`, and its Create hands the line `compose_line`
+  writes to `CommandPanel::run`: a form makes no edit of its own.
+  `CommandPanel::settled` says what came of the line, on which the form closes
+  and keeps its values (`tool/…` in the settings), or stays with the reason.
 - **The viewport:** `Viewport` is a `QOpenGLWidget` on an OpenGL 4.5 core
   context, drawing `SceneItem`s — an object's id and revision, references to
   its `core::Mesh` and `core::Wireframe`, and a colour — with its own shaders
@@ -540,8 +550,9 @@ from a `.lilivy` file.
   closes once it has ended, Undo and Redo are disabled and the gumball is
   inert, while views, camera, selection and Properties stay live. The
   status bar shows the job's title, its progress (read every 100 ms) and
-  Cancel. Esc cancels, in order, the command that waits, the job, and
-  else the selection (`CommandPanel::escape`).
+  Cancel. Esc cancels, in order, the command that waits and the job
+  (`CommandPanel::escape`), then closes the form that is open, and else
+  clears the selection.
 - **What a boolean's result is:** a difference's takes its target's (the
   first picked) name, layer and role; a union's and an intersection's,
   which are the same whatever the pick order, take the name and layer of

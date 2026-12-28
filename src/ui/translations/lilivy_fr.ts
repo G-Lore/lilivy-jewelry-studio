@@ -2206,6 +2206,81 @@
     </message>
 </context>
 <context>
+    <name>lilivy::ui::CommandForm</name>
+    <message>
+        <source>US</source>
+        <translation>États-Unis</translation>
+    </message>
+    <message>
+        <source>UK</source>
+        <translation>Royaume-Uni</translation>
+    </message>
+    <message>
+        <source>ISO (mm)</source>
+        <translation>ISO (mm)</translation>
+    </message>
+    <message>
+        <source>Japan</source>
+        <translation>Japon</translation>
+    </message>
+    <message>
+        <source>Half round</source>
+        <translation>Demi-jonc</translation>
+    </message>
+    <message>
+        <source>Comfort fit</source>
+        <translation>Confort</translation>
+    </message>
+    <message>
+        <source>Flat</source>
+        <translation>Plat</translation>
+    </message>
+    <message>
+        <source>Flat, comfort fit</source>
+        <translation>Plat, confort</translation>
+    </message>
+    <message>
+        <source>Knife edge</source>
+        <translation>Couteau</translation>
+    </message>
+    <message>
+        <source>Court</source>
+        <translation>Jonc</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>Échelle</translation>
+    </message>
+    <message>
+        <source>Ring size</source>
+        <translation>Tour de doigt</translation>
+    </message>
+    <message>
+        <source>Profile</source>
+        <translation>Profil</translation>
+    </message>
+    <message>
+        <source>Width</source>
+        <translation>Largeur</translation>
+    </message>
+    <message>
+        <source>Thickness</source>
+        <translation>Épaisseur</translation>
+    </message>
+    <message>
+        <source>Top width</source>
+        <translation>Largeur en haut</translation>
+    </message>
+    <message>
+        <source>Different at the top</source>
+        <translation>Différent en haut</translation>
+    </message>
+    <message>
+        <source>Top thickness</source>
+        <translation>Épaisseur en haut</translation>
+    </message>
+</context>
+<context>
     <name>lilivy::ui::CommandPanel</name>
     <message>
         <source>&apos;%1&apos; is a gem, which keeps the shape of its cut and is never metal: deselect it first</source>
@@ -4433,6 +4508,21 @@
     <message>
         <source>Maximize</source>
         <translation>Agrandir</translation>
+    </message>
+</context>
+<context>
+    <name>lilivy::ui::ToolPanel</name>
+    <message>
+        <source> mm</source>
+        <translation> mm</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Créer</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
     </message>
 </context>
 <context>

@@ -4,6 +4,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
@@ -37,6 +38,8 @@
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/ui/command_catalogue.hpp"
+#include "lilivy/ui/command_form.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/language.hpp"
@@ -45,6 +48,7 @@
 #include "lilivy/ui/properties_panel.hpp"
 #include "lilivy/ui/render_panel.hpp"
 #include "lilivy/ui/title_bar.hpp"
+#include "lilivy/ui/tool_panel.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 #include "window_steps.hpp"
@@ -305,6 +309,36 @@ private Q_SLOTS:
         const auto* const heading = window.findChild<QLabel*>(u"properties_heading"_s);
         QVERIFY(heading != nullptr);
         QVERIFY(heading->toolTip().contains(name.toHtmlEscaped()));
+    }
+
+    // Every form a button opens, all of it shown, takes no more room than the
+    // properties did.
+    void the_forms_fit_data() { every_language(); }
+    void the_forms_fit() {
+        use_language();
+        DocumentController document;
+        MainWindow window(document);
+        QVERIFY(open(window));
+        // As it opened: on Windows the first window of a process can open
+        // higher than asked.
+        const QSize whole = window.size();
+        const QSize views = window.viewports().size();
+        const auto& tool = only<ToolPanel>(window);
+        for (const CommandForm& form : command_forms()) {
+            window.findChild<QAction*>(action_name(form.command))->trigger();
+            for (auto* const tick : tool.findChildren<QCheckBox*>()) {
+                tick->setChecked(true);
+            }
+            // The longest a scale is called, and a refusal under it all.
+            for (auto* const list : tool.findChildren<QComboBox*>()) {
+                list->setCurrentIndex(1);
+            }
+            lay_out();
+            QTRY_COMPARE(cut_in(*tool.widget()), QString{});
+            QTRY_VERIFY(tool.widget()->width() <= tool.viewport()->width());
+            QCOMPARE(window.viewports().size(), views);
+            QCOMPARE(window.size(), whole);
+        }
     }
 
     void the_render_dock_fits_data() { every_language(); }
