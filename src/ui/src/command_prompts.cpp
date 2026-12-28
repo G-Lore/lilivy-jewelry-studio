@@ -300,6 +300,7 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
     // edit: refused here, before the command runs or asks for anything.
     if (document_->busy() && changes_document(command.name)) {
         report(busy_refusal(document_->jobs().title()));
+        settle(false);
         return;
     }
     Q_EMIT this->command_started(QString::fromStdString(command.name));
@@ -307,8 +308,7 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
     const auto required = static_cast<std::size_t>(std::ranges::count_if(
         spec->get().arguments, [](const ArgumentSpec& argument) { return !argument.optional; }));
     if (command.arguments.size() >= required) {
-        const WaitCursor busy;
-        std::invoke(handlers_.at(command.handler.value()), this, command);
+        execute(command);
         return;
     }
     prompt_ = ArgumentPrompt{
@@ -372,8 +372,32 @@ void CommandPanel::run_prompted() {
     // The wait ends before the command runs: the edit it pushes must not
     // cancel it, and it may start a wait of its own (a fillet's edges).
     end_prompt();
-    const WaitCursor busy;
-    std::invoke(handlers_.at(command.handler.value()), this, command);
+    execute(command);
+}
+
+void CommandPanel::execute(const core::ParsedCommand& command) {
+    begin_outcome();
+    const bool others_job = own_job_;
+    {
+        const WaitCursor busy;
+        std::invoke(handlers_.at(command.handler.value()), this, command);
+    }
+    if (prompt_ || (own_job_ && !others_job)) {
+        return;  // It goes on, and settles when it ends.
+    }
+    settle(changes_document(command.name) ? changed_ : !refused_);
+}
+
+void CommandPanel::begin_outcome() {
+    last_report_.clear();
+    changed_ = false;
+    refused_ = false;
+}
+
+void CommandPanel::settle(bool done) {
+    // A copy: whoever hears it may run another command.
+    const QString text = last_report_;
+    Q_EMIT this->settled(text, done);
 }
 
 void CommandPanel::answer(const QString& line) {
@@ -777,6 +801,7 @@ void CommandPanel::finish_edge_prompt() {
     if (count == 0) {
         end_prompt();
         report(tr("No edge was picked: nothing changed"));
+        settle(false);
         return;
     }
     const WaitCursor busy;  // The kernel rounds or bevels on this thread.
@@ -804,7 +829,7 @@ void CommandPanel::finish_edge_prompt() {
     // The wait ends before the edit is pushed: the change the edit makes
     // must not cancel it.
     end_prompt();
-    push(*std::move(edit), done);
+    settle(push(*std::move(edit), done));
 }
 
 void CommandPanel::start_surface_prompt(const ParsedCommand& command, SurfaceHandler handler) {
@@ -845,11 +870,13 @@ void CommandPanel::finish_surface_prompt() {
     const std::size_t placed = placing->placed;
     end_prompt();
     report(placed == 1 ? tr("Finished: 1 placed") : tr("Finished: %1 placed").arg(placed));
+    settle(placed > 0);
 }
 
 void CommandPanel::cancel_prompt(const QString& why) {
     end_prompt();
     report(why);
+    settle(false);
 }
 
 void CommandPanel::end_prompt() {
