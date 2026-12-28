@@ -35,6 +35,7 @@
 #include <utility>
 
 #include "lilivy/core/camera.hpp"
+#include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -132,6 +133,15 @@ Samples sample(Viewport& view) {
     const QImage image = view.grabFramebuffer();
     return {.centre = image.pixelColor(image.width() / 2, image.height() / 2),
             .corner = image.pixelColor(1, 1)};
+}
+
+// Turns the wheel over the middle of `view` five steps away from the scene:
+// 1.2⁵ ≈ 2.5 times as far.
+void zoom_out(Viewport& view) {
+    const QPointF centre(view.width() / 2.0, view.height() / 2.0);
+    QWheelEvent away(centre, view.mapToGlobal(centre), QPoint(), QPoint(0, -5 * 120), Qt::NoButton,
+                     Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(&view, &away);
 }
 
 // Counts the times a widget is painted whole, from its making on.
@@ -623,13 +633,59 @@ private Q_SLOTS:
         // From 100 mm, the view's height shows about 54 mm: over four
         // pixels to a millimetre in a view this size.
         QVERIFY2(top.minor_grid_shown(), qPrintable(QString::number(top.height())));
-        const QPointF centre(top.width() / 2.0, top.height() / 2.0);
-        // Five wheel steps away: 1.2⁵ ≈ 2.5 times as far.
-        QWheelEvent away(centre, top.mapToGlobal(centre), QPoint(), QPoint(0, -5 * 120),
-                         Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-        QCoreApplication::sendEvent(&top, &away);
+        zoom_out(top);
         QVERIFY2(!top.minor_grid_shown(),
                  qPrintable(QString::number(static_cast<double>(top.camera().distance()))));
+    }
+
+    // What is drawn follows `minor_grid_shown`: a 1 mm line is there from
+    // the first camera, and gone zoomed out, while a 10 mm line stays.
+    void minor_grid_lines_are_drawn_only_while_shown() {
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        grid.set_construction_grid(true);
+        Viewport& top = grid.viewport(StandardView::Top);
+        static_cast<void>(top.grabFramebuffer());
+        if (!top.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        // Whether a line is drawn at (`x`, `y`) on the Top view's plane:
+        // any pixel within one of where it falls is not the background.
+        const auto line_at = [&top](float x, float y) {
+            const QImage image = top.grabFramebuffer();
+            const auto width = static_cast<float>(image.width());
+            const auto height = static_cast<float>(image.height());
+            const core::Vec3 ndc =
+                core::transform_point(top.camera().projection(width / height) * top.camera().view(),
+                                      {.x = x, .y = y, .z = 0.0F});
+            const auto column = static_cast<int>((ndc.x + 1.0F) / 2.0F * width);
+            const auto row = static_cast<int>((1.0F - ndc.y) / 2.0F * height);
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (image.pixelColor(column + dx, row + dy) != qcolour(Token::ViewBackground)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        // Halfway between the 1 mm lines across it, (5, 4.5) is on one
+        // 1 mm line and over 4 mm from the nearest 10 mm line or axis:
+        // about ten pixels, zoomed out.
+        QVERIFY(top.minor_grid_shown());
+        QVERIFY(line_at(5.0F, 4.5F));
+        QVERIFY(line_at(10.0F, 4.5F));
+
+        zoom_out(top);
+        QVERIFY(!top.minor_grid_shown());
+        QVERIFY(!line_at(5.0F, 4.5F));
+        QVERIFY(line_at(10.0F, 4.5F));
     }
 
     // Double-clicking a view hides the other three; double-clicking it again
