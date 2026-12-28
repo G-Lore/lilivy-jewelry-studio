@@ -2,7 +2,14 @@
 #include "lilivy/geometry/surface.hpp"
 
 #include <gtest/gtest.h>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRep_Builder.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <NCollection_Array2.hxx>
+#include <Standard_Handle.hxx>
 #include <TopLoc_Location.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Dir.hxx>
@@ -196,6 +203,43 @@ TEST(SurfaceFrame, AtAConesApexTheNormalIsTheSides) {
     expect_point(apex->point, Point3{.x = 0.0, .y = 0.0, .z = 3.0}, 1e-9);
     EXPECT_NEAR(std::hypot(apex->normal.x, apex->normal.y, apex->normal.z), 1.0, 1e-12);
     EXPECT_NEAR(apex->normal.z, 0.8, 1e-3);
+}
+
+/// The flat patch between four corners, the first two the ends of one side.
+TopoDS_Face patch(const std::array<gp_Pnt, 4>& corners) {
+    NCollection_Array2<gp_Pnt> poles{1, 2, 1, 2};
+    poles.SetValue(1, 1, corners[0]);
+    poles.SetValue(2, 1, corners[1]);
+    poles.SetValue(1, 2, corners[2]);
+    poles.SetValue(2, 2, corners[3]);
+    const Handle(Geom_BezierSurface) surface = new Geom_BezierSurface{poles};
+    return BRepBuilderAPI_MakeFace{surface, 1e-7}.Face();
+}
+
+// A triangle drawn as a patch of four sides has one side all at one corner,
+// where the surface runs in one direction only and has no normal: a click
+// there is refused, and the plate a tenth of a millimetre behind it, which
+// has one, does not stand in. Beside the corner the triangle has its own.
+TEST(SurfaceFrame, WhereTheNearestFaceHasNoNormalAClickIsRefused) {
+    TopoDS_Compound both;
+    const BRep_Builder builder;
+    builder.MakeCompound(both);
+    builder.Add(both, patch({gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{4.0, 0.0, 0.0},
+                             gp_Pnt{0.0, 4.0, 0.0}}));
+    builder.Add(both, patch({gp_Pnt{-4.0, -4.0, -0.1}, gp_Pnt{4.0, -4.0, -0.1},
+                             gp_Pnt{-4.0, 4.0, -0.1}, gp_Pnt{4.0, 4.0, -0.1}}));
+    const Shape shape = detail::ShapeAccess::wrap(both);
+    const Vector3 up{.x = 0.0, .y = 0.0, .z = 1.0};
+
+    const auto beside = surface_frame(shape, Point3{.x = 1.0, .y = 1.0, .z = kOffMesh}, up);
+    ASSERT_TRUE(beside.has_value()) << beside.error().message.text();
+    expect_point(beside->point, Point3{.x = 1.0, .y = 1.0, .z = 0.0}, 1e-9);
+    expect_direction(beside->normal, up, 1e-12);
+
+    const auto corner = surface_frame(shape, Point3{.x = 0.0, .y = 0.0, .z = kOffMesh}, up);
+    ASSERT_FALSE(corner.has_value());
+    EXPECT_EQ(corner.error().kind, GeometryErrorKind::KernelFailure);
+    EXPECT_EQ(corner.error().message.text(), "the surface has no normal at the point");
 }
 
 TEST(SurfaceFrame, RefusesACurveABadPointOrNoEye) {
