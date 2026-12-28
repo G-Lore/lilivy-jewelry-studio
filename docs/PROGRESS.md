@@ -4,9 +4,11 @@
 > milestone, in the same change as the work. No other document may carry
 > percentages, test counts, LOC or status dates — they link here instead.
 >
-> Snapshot: **2026-12-27** — M5, the render studio, has landed: pictures of
-> the design made with Blender, one at a time or in unattended batches.
-> Before it came M4, interchange: Rhino `.3dm` files read and written,
+> Snapshot: **2026-12-27** — The interface is dressed for a first release:
+> five colour themes, a window frame of its own, and five languages, error
+> messages among them. Before that came M5, the render studio: pictures of
+> the design made with Blender, one at a time or in unattended batches;
+> M4, interchange: Rhino `.3dm` files read and written,
 > imported meshes checked and united where they overlap, and overlapping
 > parts united for printing when asked; M3, the jewelry tools; and M2, the
 > modeling core: designs in files, metals, the gem library set on
@@ -19,7 +21,7 @@
 > openNURBS (which reads and writes Rhino `.3dm` files) from an
 > overlay port of our own,
 > and every gate (Valgrind, ASan + UBSan, MSVC ASan, clang-tidy, cppcheck)
-> runs over the three layers, the `ui` tests headless. `lilivy` opens a
+> runs over the four layers, the `ui` tests headless. `lilivy` opens a
 > main window with Layers, Properties and Command docks around four OpenGL
 > viewports, Top, Front, Right and Perspective, which draw each object's
 > faces and B-rep edges and read only the objects new to them or changed.
@@ -91,7 +93,8 @@
 > The shell has five colour themes, changed at once from the View menu,
 > each one table of colour tokens, with icons of its own; the main
 > window draws its own frame, the menus and the title in one bar. It is in
-> English, Spanish, French and both Portugueses, by the system's language or by choice. Every command is also a button, on a ribbon and
+> English, Spanish, French and both Portugueses, by the system's language
+> or by choice. Every command is also a button, on a ribbon and
 > a Quick Commands dock, run through the command line (ADR019). A tab bar
 > under the views and five `view` commands choose the layout, each view has
 > a title menu, the Properties dock reads the selection and moves it between
@@ -106,9 +109,12 @@
 > the dock's Batch part, write many pictures to a folder unattended: views
 > by metals, or all the way round the design.
 > Next: M6, a first release (the open bugs, the checks still to be made by
-> hand, and packages for Windows and Linux). One of those checks is left
-> from M4: a real `.3dm` file imported in the application, and an exported
-> one opened in Rhino (#167).
+> hand, and packages for Windows and Linux). Among those checks are a real
+> `.3dm` file imported in the application, and an exported one opened in
+> Rhino (#167); the window's frame on Windows and on a Linux desktop (#203,
+> #206); French and both Portugueses, which no native speaker has read
+> (#211); and the owner's look at the themes and at the latest Spanish
+> (#214).
 
 ## How to read this
 
@@ -499,8 +505,9 @@ and stable in real use).
       buttons) and the docks' title bars, and the Osnap toggles as chips
 - [x] The window's own frame on Windows (ADR030): one bar with the icon, the
       menus, the design's name and the window's buttons, in the theme's
-      colours, with the system's resizing borders, shadow, snapping, snap
-      layouts and system menu kept; `window/frame` brings the system's
+      colours, with the system's resizing borders, shadow and system menu
+      kept, and snapping and snap layouts left to it, both still to be
+      checked by hand (#203); `window/frame` brings the system's
       frame back; Lilivy's icon on the window and in `lilivy.exe`
 - [x] The same frame on Linux, the window moved and resized by the window
       manager when asked, and given the system's frame back where it does

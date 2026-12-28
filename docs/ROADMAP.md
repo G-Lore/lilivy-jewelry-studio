@@ -38,8 +38,8 @@ a design comes last, once what it would drive is fit to release.
 - **M6 — First release.** The open
   [bugs](https://github.com/G-Lore/lilivy-jewelry-studio/labels/bug), the
   release build among them (#147); the checks still to be made by hand
-  (#58, #100, #103, #167); packages for Windows and Linux. Depends on M4
-  and M5.
+  (#58, #100, #103, #167, #203, #206, #211, #214); packages for Windows and
+  Linux. Depends on M4 and M5.
 - **M7 — An assistant's way in.** An MCP server through which an AI
   assistant reads an open design, runs commands on it and checks the result
   (#174); its reach and its safety are for an ADR to settle first. Depends
@@ -51,8 +51,21 @@ a design comes last, once what it would drive is fit to release.
 ## Current position
 
 As of [PROGRESS's snapshot](PROGRESS.md), the only dated status: M0, M1,
-M2, M3, M4 and M5 have landed. M5, the render studio, makes pictures of a
-design with Blender's Cycles, which the user installs and Lilivy runs as a
+M2, M3, M4 and M5 have landed. Next is M6, a first release.
+
+Six pull requests after M5, on no rung of the ladder, made the interface
+ready to be shown. It has five colour themes, changed at once from the View
+menu (ADR029); the main window draws its own frame, with the menus and the
+title in one bar, on Windows and Linux (ADR030); and its texts, error
+messages among them, are in English, Spanish, French and the Portuguese of
+Brazil and of Portugal, while typed commands stay the same in all (ADR031).
+Tests check that each translation is whole and fits a window 1280 pixels
+wide as it first opens. What they cannot see is left for the first release:
+the frame on real desktops (#203, #206), native readers (#211), and the
+owner's look at the themes and at the latest Spanish (#214).
+
+M5, the render studio, makes pictures of a design with Blender's Cycles,
+which the user installs and Lilivy runs as a
 separate program (ADR028). Every gem material has its dispersion and its
 colour by depth, every alloy its colour, each with its source or marked as
 the project's choice ([rendering.md](rendering.md)). The `render` command
@@ -60,7 +73,7 @@ and the Render dock show the picture as it forms while the design can go on
 being edited, and save it as PNG, or its scene as `.blend`. `batch` and
 `turntable` write many pictures to a folder with nobody there: views by
 metals, or all the way round the design. The owner looked at the pictures
-of a whole ring and accepted them. Next is M6, a first release.
+of a whole ring and accepted them.
 
 M4, interchange, brought openNURBS in through a vcpkg port of our own
 (ADR026) and, on it, a reader and a writer of Rhino `.3dm` files. Imported
@@ -102,6 +115,9 @@ grid with a status bar of modeling aids.
 
 ### Path history
 
+- **2026-12-25** — Gave the interface its themes, its own window frame and
+  its languages before the first release (M6), not after it, since they
+  are what a newcomer meets first (ADR029, ADR030, ADR031).
 - **2026-12-25** — Put a first release (M6) after the render studio and
   before the MCP server (M7) and pieces made from a description (M8), since
   an assistant would run the same commands a person does, and meet the same
