@@ -301,8 +301,8 @@ lilivy_qt_runtime(lilivy_ui_tests)
 
 # One CTest test per suite, or per shard of it, each running the executable
 # with `--suite` and `--shard` (ui/main.cpp). Under Valgrind a process runs on
-# one core, and a main window costs tens of seconds in it, most of it styling
-# widgets and rendering icons: in one process the suites ran one after the
+# one core, and a main window costs tens of seconds in it, the largest
+# part of it styling widgets: in one process the suites ran one after the
 # other, while apart `ctest -j` runs them side by side.
 # Each test's COST follows its suite's place in the list, longest first:
 # CTest starts the costliest tests first, so the longest never starts last.
