@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "lilivy/core/units.hpp"
 
@@ -115,5 +117,30 @@ private:
 /// `uk N1/2`, `iso 54`, `jp 14`). Numbers are plain decimals.
 [[nodiscard]] std::expected<RingSize, RingSizeError> parse_ring_size(std::string_view scale,
                                                                      std::string_view value);
+
+/// A scale ring sizes are written in (`RingSize` says where each comes from).
+enum class RingScale : std::uint8_t { Us, Uk, Iso, Jp };
+
+/// Every scale, in enum order.
+inline constexpr std::array kRingScales{RingScale::Us, RingScale::Uk, RingScale::Iso,
+                                        RingScale::Jp};
+
+/// The word `parse_ring_size` takes for `scale`: `us`, `uk`, `iso`, `jp`.
+[[nodiscard]] std::string_view ring_scale_key(RingScale scale) noexcept;
+
+/// The sizes `scale` is marked in, smallest first, as `parse_ring_size` reads
+/// them: US quarters (`7.25`), UK halves (`N1/2`), and whole ISO and Japanese
+/// sizes. A US or an ISO size may be typed between them; the others may not.
+[[nodiscard]] std::vector<std::string> ring_sizes(RingScale scale);
+
+/// The size of `ring_sizes(to)` that is the ring `value` names in the scale
+/// `from`, as a jeweller's table has it. Where several sizes are that one size
+/// of `from`, a whole one goes before a half, and a half before a quarter: ISO
+/// 54 is US 7, at 54.4 mm, and not US 6 3/4, at 53.8 mm, which is nearer.
+/// Where none is, the nearest, the smaller of two as near: the first or the
+/// last for a ring beyond the ends of `to`.
+[[nodiscard]] std::expected<std::string, RingSizeError> convert_ring_size(RingScale from,
+                                                                          std::string_view value,
+                                                                          RingScale to);
 
 }  // namespace lilivy::core

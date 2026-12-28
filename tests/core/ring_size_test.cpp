@@ -3,12 +3,16 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
 #include <expected>
 #include <initializer_list>
 #include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace lilivy::core {
 namespace {
@@ -231,6 +235,61 @@ TEST(ParseRingSize, RefusesWhatItCannotRead) {
     expect_refused(parse_ring_size("uk", "7"), RingSizeError::Malformed);
     expect_refused(parse_ring_size("iso", "20"), RingSizeError::OutOfRange);
     expect_refused(parse_ring_size("jp", "13.5"), RingSizeError::NotOnScale);
+}
+
+TEST(RingSizes, ListsEverySizeOfEachScaleInOrder) {
+    const std::array<std::size_t, kRingScales.size()> counts{65, 52, 45, 30};
+    const std::array<std::string, kRingScales.size()> smallest{"0", "A", "36", "1"};
+    const std::array<std::string, kRingScales.size()> largest{"16", "Z1/2", "80", "30"};
+    for (std::size_t index = 0; index < kRingScales.size(); ++index) {
+        const std::string_view key = ring_scale_key(kRingScales.at(index));
+        SCOPED_TRACE(key);
+        const std::vector<std::string> sizes = ring_sizes(kRingScales.at(index));
+        ASSERT_EQ(sizes.size(), counts.at(index));
+        EXPECT_EQ(sizes.front(), smallest.at(index));
+        EXPECT_EQ(sizes.back(), largest.at(index));
+        double before = 0.0;
+        for (const std::string& each : sizes) {
+            const auto size = parse_ring_size(key, each);
+            ASSERT_TRUE(size.has_value()) << each;
+            EXPECT_GT(size->circumference().value(), before) << each;
+            before = size->circumference().value();
+        }
+    }
+}
+
+TEST(RingSizes, SaysTheSameRingInAnotherScale) {
+    const auto converted = [](RingScale from, std::string_view value, RingScale to) {
+        return convert_ring_size(from, value, to).value_or("none");
+    };
+    EXPECT_EQ(converted(RingScale::Us, "7", RingScale::Us), "7");
+    EXPECT_EQ(converted(RingScale::Us, "7", RingScale::Uk), "N1/2");
+    EXPECT_EQ(converted(RingScale::Us, "7", RingScale::Iso), "54");
+    EXPECT_EQ(converted(RingScale::Us, "7", RingScale::Jp), "14");
+    // US 6.75 is nearer to 54 mm, but both are ISO 54, and 7 is a whole size.
+    EXPECT_EQ(converted(RingScale::Iso, "54", RingScale::Us), "7");
+    // One typed between the sizes listed.
+    EXPECT_EQ(converted(RingScale::Us, "7.1", RingScale::Iso), "55");
+    // A ring beyond a scale's ends has its last size, or its first.
+    EXPECT_EQ(converted(RingScale::Iso, "80", RingScale::Us), "16");
+    EXPECT_EQ(converted(RingScale::Iso, "80", RingScale::Uk), "Z1/2");
+    EXPECT_EQ(converted(RingScale::Iso, "36", RingScale::Uk), "A");
+    EXPECT_EQ(converted(RingScale::Iso, "36", RingScale::Jp), "1");
+    const auto refused = convert_ring_size(RingScale::Iso, "N", RingScale::Us);
+    ASSERT_FALSE(refused.has_value());
+    EXPECT_EQ(refused.error(), RingSizeError::Malformed);
+}
+
+TEST(RingSizes, GoesToIsoAndBack) {
+    // An ISO size holds one or two US sizes, never a whole and a half.
+    for (const std::string& size : ring_sizes(RingScale::Us)) {
+        if (size.ends_with(".25") || size.ends_with(".75")) {
+            continue;  // A quarter, which may give way to its neighbour.
+        }
+        const auto iso = convert_ring_size(RingScale::Us, size, RingScale::Iso);
+        ASSERT_TRUE(iso.has_value()) << size;
+        EXPECT_EQ(convert_ring_size(RingScale::Iso, *iso, RingScale::Us).value_or("none"), size);
+    }
 }
 }  // namespace
 }  // namespace lilivy::core
