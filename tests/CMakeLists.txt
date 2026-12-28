@@ -19,7 +19,7 @@ include(GoogleTest)
 # exactly one shard. Under Valgrind a process runs on one core: as one
 # process the geometry tests took 2,826 s on CI's runner, the longest test
 # of the memcheck run, while as shards `ctest -j` runs them side by side
-# (ADR020). `ctest -R <executable>` still selects every shard.
+# (ADR023). `ctest -R <executable>` still selects every shard.
 #
 # A shard index out of range makes GoogleTest exit with a failure. A shard
 # that runs no test case, which more shards than cases would give, passes
@@ -168,8 +168,9 @@ set_source_files_properties(geometry/native_test.cpp PROPERTIES COMPILE_DEFINITI
 # 49346188977), the longest test of the memcheck run, and as six shards up
 # to 1,201 s: with the ui suites split too, the longest again. Its longest
 # case alone (MakeHead's pear) is most of what a shard now takes, so more
-# than twelve buy little. They start first.
-lilivy_add_sharded_test(lilivy_geometry_tests 12 22)
+# than twelve buy little. They start first: their cost is above the number of
+# ui suites, the highest cost of one (below).
+lilivy_add_sharded_test(lilivy_geometry_tests 12 24)
 
 # The native reader's fuzz target (ADR021), with Clang and AddressSanitizer
 # only: libFuzzer comes with Clang, and MSVC's has no place in the gates.
@@ -244,10 +245,10 @@ lilivy_set_warnings(lilivy_fake_blender)
 # lilivy_ui_tests.<suite>.<i>, each a share of its test functions
 # (`--shard`, ui/main.cpp).
 set(lilivy_ui_suites
-    settings:3
     main_window:3
-    language_fit:3
+    settings:3
     language
+    language_fit:3
     settings_end_to_end
     command_panel:3
     gumball
@@ -259,12 +260,12 @@ set(lilivy_ui_suites
     render_studio
     layers_panel
     properties_panel
+    window_frame
     render_run
     view_area
     theme
-    recent_commands_panel
-    window_frame
     render_order
+    recent_commands_panel
     icons
     make_child)
 list(TRANSFORM lilivy_ui_suites REPLACE "^([a-z_]+)(:[0-9]+)?$" "ui/\\1_test.cpp"
