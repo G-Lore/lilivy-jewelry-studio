@@ -14,9 +14,10 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Added
 
-- **Lilivy opens a main window.** The `lilivy` program shows an empty central
-  area surrounded by three dockable panels, Layers, Properties and Command;
-  **View** closes a panel, and reopens a closed one where it was.
+- **Lilivy opens a main window.** The `lilivy` program shows the design in a
+  central area surrounded by dockable panels: Quick Commands, Recent, Layers,
+  Properties, Command and, once opened, Render. **View** closes a panel, and
+  reopens a closed one where it was.
 - **Four viewports.** The central area shows the model from the Top, Front,
   Right and in Perspective, shaded with the edges of its shapes drawn. Lilivy
   starts with an empty document. Drag with the middle mouse button
@@ -147,8 +148,7 @@ Headings within a section, in this order, omitting any that are empty:
   keeps the metal whichever object was picked first, and takes the name
   and layer of the metal one, so a part united into a shank is still the
   shank. Uniting two alloys is refused, naming both. Moving, filleting or
-  saving keeps the metal. Files saved now are format version 2;
-  older files still open, their objects plain.
+  saving keeps the metal.
 - **Gems.** `gem <cut> <size> [material] [depth] [angle]` sets round
   brilliants (`gem round 6.5`), the oval, pear, marquise, cushion and
   heart brilliants (`gem oval 7x5`), the emerald, asscher, baguette and
@@ -291,7 +291,7 @@ Headings within a section, in this order, omitting any that are empty:
   other objects; Esc cancels, and letting go of the button makes it one
   step that Ctrl+Z undoes.
 - **A look and icons of its own.** The whole window is in Lilivy's colours,
-  a dark green, the same on Linux and Windows, with the viewports close to a
+  the same on Linux and Windows, with the viewports close to a
   neutral grey so that gold, white metal and gem colours read true. The
   Layers panel and the panels' title bars use Lilivy's own icons, and the
   Osnap buttons are toggles that show when they are on.
@@ -314,9 +314,9 @@ Headings within a section, in this order, omitting any that are empty:
 - **A design named on the command line is opened:** `lilivy ring.lilivy`.
 - **One bar at the top of the window, on Windows.** The menus, the design's
   name and the window's buttons share one bar in the theme's colours, in
-  place of the system's title bar over a menu bar. The window still moves,
-  resizes, snaps to the screen's edges and shows Windows 11's snap layouts
-  as before. To have the system's title bar back, set the text value
+  place of the system's title bar over a menu bar. Moving, resizing and
+  snapping the window, Windows 11's snap layouts included, are still left to
+  Windows. To have the system's title bar back, set the text value
   `frame` to `system` under
   `HKEY_CURRENT_USER\Software\Lilivy\Lilivy Jewelry Studio\window` in the
   registry, and start Lilivy again. The dialogs' title bars take the theme's
@@ -331,7 +331,8 @@ Headings within a section, in this order, omitting any that are empty:
 - **Lilivy has its icon**, on its windows and on `lilivy.exe`.
 - **A ribbon and Quick Commands.** Every modeling command is also a button,
   with an icon of its own. The ribbon at the top groups them under Curve,
-  Surface, Solid, Transform and View tabs, and remembers the tab last shown;
+  Surface, Solid, Transform, Gems, Rings, Settings, Render and View tabs,
+  and remembers the tab last shown;
   in a narrow window the buttons that do not fit are listed under a chevron
   (»). The Quick Commands panel, on the left, holds 25 of the most used,
   undo, redo and the selection ones included. A button runs its command
