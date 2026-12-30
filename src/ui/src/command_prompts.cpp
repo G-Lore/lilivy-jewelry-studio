@@ -662,6 +662,7 @@ bool CommandPanel::take_click(const PickRequest& request) {
     }
     if (surface_prompt() != nullptr) {
         take_surface_click(request);
+        say_surface_answer();
         return true;
     }
     EdgePrompt* picking = edge_prompt();
@@ -859,6 +860,15 @@ void CommandPanel::answer_surface(const geometry::SurfacePoint& at) {
     answering_ = false;
     if (SurfacePrompt* still = surface_prompt(); still != nullptr && placed) {
         ++still->placed;
+    }
+}
+
+void CommandPanel::say_surface_answer() {
+    if (const SurfacePrompt* placing = surface_prompt()) {
+        // Copies: whoever hears it may end the wait.
+        const QString text = last_report_;
+        const std::size_t placed = placing->placed;
+        Q_EMIT this->surface_answered(text, placed);
     }
 }
 

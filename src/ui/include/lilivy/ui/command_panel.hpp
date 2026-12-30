@@ -396,6 +396,11 @@ Q_SIGNALS:
     /// goes on settles before it, the document busy still.
     void settled(const QString& text, bool done);
 
+    /// The command that waits for points on surfaces was given one, clicked
+    /// or typed: `text`, the last line it logged, says what came of it, and
+    /// `placed` how many it has placed so far, one more only if it took this.
+    void surface_answered(const QString& text, std::size_t placed);
+
     /// `render` was run: a picture is wanted, made as `settings` says, and
     /// written to `file` if that is not empty.
     void render_requested(const lilivy::ui::StudioSettings& settings, const QString& file);
@@ -668,6 +673,8 @@ private:
     /// Hands `at` to the command that waits for points on surfaces, which
     /// goes on waiting: its edit does not cancel it (`answering_`).
     void answer_surface(const geometry::SurfacePoint& at);
+    /// Says what came of the point just given (`surface_answered`).
+    void say_surface_answer();
     /// Ends the wait for points on surfaces, keeping what it placed, and
     /// logs how many.
     void finish_surface_prompt();
