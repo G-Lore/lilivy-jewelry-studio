@@ -34,7 +34,8 @@ inline constexpr std::array kRibbonTabs{RibbonTab::Curve,     RibbonTab::Surface
                                         RibbonTab::Settings,  RibbonTab::Render,  RibbonTab::View};
 
 /// What a command's button needs before it is enabled: nothing, something
-/// selected, something to undo or something to redo.
+/// selected, something to undo or something to redo. One that opens a form
+/// needs nothing: the form says what to select.
 enum class Needs : std::uint8_t { Nothing, Selection, Undo, Redo };
 
 /// Whether running a command may change the document (`Document`: an edit,
@@ -379,7 +380,7 @@ inline constexpr std::array kCommands{
         .group = 2,
         .quick = false,
         .changes = Changes::Document,
-        .needs = Needs::Selection},
+        .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "cut gems",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Cut Gems"),
@@ -390,7 +391,7 @@ inline constexpr std::array kCommands{
         .group = 2,
         .quick = false,
         .changes = Changes::Document,
-        .needs = Needs::Selection},
+        .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "ring shank",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Shank"),
@@ -435,7 +436,7 @@ inline constexpr std::array kCommands{
         .group = 1,
         .quick = false,
         .changes = Changes::Document,
-        .needs = Needs::Selection},
+        .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "halo",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Halo"),
@@ -447,7 +448,7 @@ inline constexpr std::array kCommands{
         .group = 1,
         .quick = false,
         .changes = Changes::Document,
-        .needs = Needs::Selection},
+        .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "pave",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Pavé"),

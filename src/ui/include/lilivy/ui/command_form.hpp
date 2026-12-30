@@ -48,7 +48,8 @@ struct FormField {
     FieldKind kind;
     /// What it holds the first time, as the command line writes it.
     std::string_view first;
-    /// Of a number; from `core`, which refuses what is outside it.
+    /// Of a number; from `core`, which refuses what is outside it, or, where
+    /// `core` sets no bound, wider than any jewel needs.
     FormRange range = {};
     /// Of a `Choice`: the list, from `core`, given what the fields before it
     /// hold.
@@ -60,14 +61,32 @@ struct FormField {
     /// Whether the command does without it.
     bool optional = false;
     /// The text of a tick box over this field, of an optional one only: while
-    /// it is off, this field and those after it are left out.
+    /// it is off, this field and those after it are left out, their own tick
+    /// boxes too.
     const char* tick = nullptr;
 };
 
-/// The form of one command: its fields, in the order of its arguments.
+/// What a slot of a form takes (`suits`, `form_slots.hpp`).
+enum class SlotKind : std::uint8_t {
+    Solid,  ///< A solid that is no gem.
+    Gem,
+};
+
+/// Something a command needs selected, which its form asks for: a row that
+/// names what was picked, or says to click it.
+struct FormSlot {
+    const char* title;
+    SlotKind kind;
+    /// Whether it takes any number of them, one at least.
+    bool several;
+};
+
+/// The form of one command: its fields, in the order of its arguments, and
+/// what it needs selected, in the order it takes them.
 struct CommandForm {
     std::string_view command;
     std::span<const FormField> fields;
+    std::span<const FormSlot> slots;
 };
 
 /// The form of the command named `command`, in full; null where a command
@@ -77,7 +96,7 @@ struct CommandForm {
 /// Every form there is.
 [[nodiscard]] std::span<const CommandForm> command_forms();
 
-/// A field's or a tick box's text, translated.
+/// A field's, a slot's or a tick box's text, translated.
 [[nodiscard]] QString form_text(const char* text);
 
 /// The line a person would type for `form` holding `values`: the command's

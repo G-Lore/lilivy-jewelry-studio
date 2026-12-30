@@ -408,8 +408,11 @@ MainWindow::MainWindow(DocumentController& document)
                 const auto ids = document_->selection().ids();
                 before_click_.assign(ids.begin(), ids.end());
                 const geometry::Document& current = document_->document();
-                document_->select(pick(current.model(), current.layers(), request),
-                                  select_mode(modifiers));
+                const auto picked = pick(current.model(), current.layers(), request);
+                const SelectMode mode = select_mode(modifiers);
+                if (!tool_->take_pick(picked, mode)) {
+                    document_->select(picked, mode);
+                }
             });
     // The first click of a double-click has changed the selection by then;
     // a double-click maximises or restores a view, and selects nothing.
@@ -1166,11 +1169,17 @@ void MainWindow::command_triggered() {
 }
 
 void MainWindow::add_form(PropertiesPanel& properties, const CommandActions& actions) {
-    tool_ = &make_child<ToolPanel>(*properties.parentWidget(), *commands_, actions);
+    tool_ = &make_child<ToolPanel>(*properties.parentWidget(), *commands_, actions, *document_);
     // Hidden rather than on a stack of pages, which would keep the dock as
     // wide and as high as the larger of the two asks for.
     tool_->hide();
     connect(&actions, &CommandActions::form_asked, this, &MainWindow::open_form);
+    // Out of sight for good it would go on taking the clicks in the views.
+    connect(properties_.get(), &DockWidget::isOpenChanged, tool_, [this](bool open) {
+        if (!open) {
+            tool_->close_form();
+        }
+    });
     connect(tool_, &ToolPanel::opened, &properties, [this, &properties] {
         properties.hide();
         tool_->show();
@@ -1178,7 +1187,8 @@ void MainWindow::add_form(PropertiesPanel& properties, const CommandActions& act
     connect(tool_, &ToolPanel::closed, &properties, [this, &properties] {
         // The focus goes where a typed command leaves it, not to whatever
         // comes after a field that hides.
-        const bool focused = tool_->isAncestorOf(QApplication::focusWidget());
+        const QWidget* const focus = QApplication::focusWidget();
+        const bool focused = focus == tool_ || tool_->isAncestorOf(focus);
         tool_->hide();
         properties.show();
         if (focused) {

@@ -309,7 +309,7 @@ private:
     /// and gives its line the focus.
     void command_triggered();
     /// Makes the form the buttons open, beside `properties` in its dock: one
-    /// of the two shows.
+    /// of the two shows. A form that is open closes with the dock.
     void add_form(PropertiesPanel& properties, const CommandActions& actions);
     /// Esc: ends the command that waits or the job that runs, else closes the
     /// form that is open, else selects nothing.
