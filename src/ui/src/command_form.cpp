@@ -18,9 +18,13 @@
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
+#include "lilivy/core/pave.hpp"
 #include "lilivy/core/ring_profile.hpp"
 #include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/setting.hpp"
+#include "lilivy/ui/gem_titles.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -121,6 +125,27 @@ std::vector<FormChoice> profile_choices(const FormValues& /*values*/) {
     return choices;
 }
 
+std::vector<FormChoice> cut_choices(const FormValues& /*values*/) {
+    std::vector<FormChoice> choices;
+    choices.reserve(core::kCuts.size());
+    std::ranges::transform(core::kCuts, std::back_inserter(choices),
+                           [](const core::CutFacts& each) -> FormChoice {
+                               return {.word = qstring(each.key), .title = cut_title(each.cut)};
+                           });
+    return choices;
+}
+
+std::vector<FormChoice> material_choices(const FormValues& /*values*/) {
+    std::vector<FormChoice> choices;
+    choices.reserve(core::kGemMaterials.size());
+    std::ranges::transform(core::kGemMaterials, std::back_inserter(choices),
+                           [](const core::GemMaterialFacts& each) -> FormChoice {
+                               return {.word = qstring(each.key),
+                                       .title = gem_material_title(each.material)};
+                           });
+    return choices;
+}
+
 constexpr FormRange kWidths{.least = core::kProfileWidths.least, .most = core::kProfileWidths.most};
 constexpr FormRange kThicknesses{.least = core::kProfileThicknesses.least,
                                  .most = core::kProfileThicknesses.most};
@@ -204,15 +229,70 @@ constexpr FormField kHaloGap{.key = "gap",
                              .range = {.least = 0.0, .most = core::HaloSpec::kGapMaximum},
                              .optional = true};
 
+constexpr FormField kCut{.key = "cut",
+                         .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Cut"),
+                         .kind = FieldKind::Choice,
+                         .first = "round",
+                         .choices = cut_choices};
+constexpr FormField kMaterial{.key = "material",
+                              .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Stone"),
+                              .kind = FieldKind::Choice,
+                              .first = "diamond",
+                              .choices = material_choices,
+                              .optional = true};
+// `core` bounds neither how far apart stones stand in a row nor how deep one
+// is set: the largest stone is far enough for both.
+constexpr FormRange kRowGaps{.least = 0.0, .most = core::GemSize::kMaximum};
+constexpr FormRange kDepths{.least = -core::GemSize::kMaximum, .most = core::GemSize::kMaximum};
+constexpr FormField kDepth{.key = "depth",
+                           .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Depth"),
+                           .kind = FieldKind::Length,
+                           .first = "0",
+                           .range = kDepths,
+                           .optional = true};
+constexpr FormField kRowSize{
+    .key = "size",
+    .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Diameter"),
+    .kind = FieldKind::GemSize,
+    .first = "1.5",
+    .range = {.least = core::GemSize::kMinimum, .most = core::GemSize::kMaximum}};
+constexpr FormField kRowGap{.key = "gap",
+                            .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Gap"),
+                            .kind = FieldKind::Length,
+                            .first = "0.2",
+                            .range = kRowGaps};
+constexpr FormField kPaveSize{
+    .key = "size",
+    .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Diameter"),
+    .kind = FieldKind::GemSize,
+    .first = "1",
+    .range = {.least = core::PaveSpec::kStoneMinimum, .most = core::PaveSpec::kStoneMaximum}};
+constexpr FormField kPaveGap{.key = "gap",
+                             .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Gap"),
+                             .kind = FieldKind::Length,
+                             .first = "0.15",
+                             .range = {.least = 0.0, .most = core::PaveSpec::kGapMaximum}};
+
+constexpr std::array kAlongFields{kCut, kRowSize, kRowGap, kMaterial, kDepth};
+constexpr std::array kPaveFields{kCut, kPaveSize, kPaveGap, kMaterial};
 constexpr std::array kHeadFields{kProngs, kWire};
 constexpr std::array kHaloFields{kHaloStone, kHaloGap};
 
 constexpr FormSlot kMetal{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Metal"),
                           .kind = SlotKind::Solid,
                           .several = false};
+constexpr FormSlot kObject{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Object"),
+                           .kind = SlotKind::Body,
+                           .several = false};
+constexpr FormSlot kCurve{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Curve"),
+                          .kind = SlotKind::Curve,
+                          .several = false};
+constexpr FormSlot kRegion{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Region"),
+                           .kind = SlotKind::FlatClosedCurve,
+                           .several = false};
 constexpr FormSlot kOneGem{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Gem"),
                            .kind = SlotKind::Gem,
-                          .several = false};
+                           .several = false};
 constexpr FormSlot kGems{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Gems"),
                          .kind = SlotKind::Gem,
                          .several = true};
@@ -220,15 +300,19 @@ constexpr FormSlot kGems{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "
 constexpr std::array kGemsAlone{kGems};
 constexpr std::array kGemAlone{kOneGem};
 constexpr std::array kMetalAndGems{kMetal, kGems};
+constexpr std::array kObjectAndCurve{kObject, kCurve};
+constexpr std::array kMetalAndRegion{kMetal, kRegion};
 
 constexpr std::array kForms{
     CommandForm{.command = "ring shank", .fields = kShankFields, .slots = {}},
     CommandForm{.command = "ring rail", .fields = kRailFields, .slots = {}},
     CommandForm{.command = "ring profile", .fields = kProfileFields, .slots = {}},
+    CommandForm{.command = "gems along", .fields = kAlongFields, .slots = kObjectAndCurve},
     CommandForm{.command = "cutter", .fields = {}, .slots = kGemsAlone},
     CommandForm{.command = "cut gems", .fields = {}, .slots = kMetalAndGems},
     CommandForm{.command = "head", .fields = kHeadFields, .slots = kGemsAlone},
-    CommandForm{.command = "halo", .fields = kHaloFields, .slots = kGemAlone}};
+    CommandForm{.command = "halo", .fields = kHaloFields, .slots = kGemAlone},
+    CommandForm{.command = "pave", .fields = kPaveFields, .slots = kMetalAndRegion}};
 
 }  // namespace
 

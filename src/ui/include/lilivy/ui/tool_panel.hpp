@@ -40,7 +40,10 @@ class DocumentController;
 /// box (`tool_<field>_on`) stands over the fields that may be left out, which
 /// show while it is on. A list that hangs on a field before it (a ring's size
 /// on its scale) is filled again when that one changes, with what says the
-/// same.
+/// same. A stone's size is its diameter, or for a cut that takes two numbers
+/// its length and under it its width (`tool_<field>_width`), which follows
+/// the length in the ratio it had, at first the cut's standard one, within
+/// what `core` makes.
 ///
 /// Over the fields is a row for each slot (`FormSlot`), named `tool_slot_<n>`
 /// from 0: the name of what is picked for it, or how many are, or what to
@@ -111,6 +114,9 @@ private:
         QComboBox* list;
         DecimalSpinBox* number;
         QCheckBox* tick;
+        /// Of a `GemSize`: its width, and what its first number is called.
+        DecimalSpinBox* width;
+        QLabel* label;
     };
 
     /// What the form is at.
@@ -138,6 +144,12 @@ private:
     void say(const QString& text);
     /// Goes to `stage`, and shows the buttons it has.
     void enter(Stage stage);
+    /// Makes the two numbers of the `GemSize` `row`, holding `kept`, or its
+    /// first value if that is no size.
+    void add_size(Row& row, const QString& kept);
+    /// Has the numbers of the `GemSize` `row` be those its cut takes, its
+    /// width the length over `ratio_`.
+    void fit_size(const Row& row);
     /// Fills the list of `row` with what the fields before it leave to choose
     /// from, and chooses `word`, or else what is nearest to what the field
     /// says in `before`, or else its first value.
@@ -168,6 +180,9 @@ private:
     QPushButton* create_ = nullptr;
     QPushButton* end_ = nullptr;
     QLabel* message_ = nullptr;
+    /// The length of a stone over its width, as last typed or as its cut has
+    /// it.
+    double ratio_ = 1.0;
     /// What the fields held when one that hangs on another was last chosen by
     /// hand: a scale changed and changed back gives the same size.
     FormValues meant_;

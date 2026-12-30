@@ -42,8 +42,10 @@
 #include <vector>
 
 #include "lilivy/core/command_line.hpp"
+#include "lilivy/core/gem.hpp"
 #include "lilivy/core/message.hpp"
 #include "lilivy/core/ring_size.hpp"
+#include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -159,6 +161,7 @@ struct Rig {
 core::ArgumentKind argument_kind(FieldKind kind) {
     switch (kind) {
         case FieldKind::Choice:
+        case FieldKind::GemSize:
             return core::ArgumentKind::Text;
         case FieldKind::Length:
             return core::ArgumentKind::Length;
@@ -249,6 +252,8 @@ private Q_SLOTS:
         QVERIFY(form_of("ring shank") != nullptr);
         QVERIFY(form_of("ring rail") != nullptr);
         QVERIFY(form_of("ring profile") != nullptr);
+        QVERIFY(form_of("gems along") != nullptr);
+        QVERIFY(form_of("pave") != nullptr);
         QVERIFY(form_of("cutter") != nullptr);
         QVERIFY(form_of("cut gems") != nullptr);
         QVERIFY(form_of("head") != nullptr);
@@ -599,26 +604,40 @@ private Q_SLOTS:
         QCOMPARE(rig.selected(), (std::vector{line, box}));
     }
 
-    // Each form that works on gems runs the line a person would type, and
+    // Each form that sets stones runs the line a person would type, and
     // makes the same objects.
     void a_setting_is_the_one_typed_data() {
         QTest::addColumn<QString>("command");
         QTest::addColumn<QString>("line");
-        QTest::newRow("cutter") << u"cutter"_s << u"cutter"_s;
-        QTest::newRow("cut gems") << u"cut gems"_s << u"cut gems"_s;
-        QTest::newRow("head") << u"head"_s << u"head"_s;
+        QTest::addColumn<QStringList>("picks");  // As the command takes them.
+        const QString box = u"box 10 10 2"_s;
+        const QString gem = u"gem"_s;
+        QTest::newRow("cutter") << u"cutter"_s << u"cutter"_s << QStringList{gem};
+        QTest::newRow("cut gems") << u"cut gems"_s << u"cut gems"_s << QStringList{box, gem};
+        QTest::newRow("head") << u"head"_s << u"head"_s << QStringList{gem};
+        QTest::newRow("gems along") << u"gems along"_s << u"gems along round 1.5 0.2 diamond 0"_s
+                                    << QStringList{box, u"line 1,1,2 4.5,1,2"_s};
+        QTest::newRow("pave") << u"pave"_s << u"pave round 1 0.15 diamond"_s
+                              << QStringList{box, u"circle 5,5,2 1.3"_s};
     }
     void a_setting_is_the_one_typed() {
         QFETCH(QString, command);
         QFETCH(QString, line);
-        const auto made_by = [](Rig& rig, const auto& run) {
-            const auto metal = rig.add(u"box 10 10 1"_s);
-            const auto gem = rig.add_gem(u"1"_s, 5);  // The fewest stones about it.
-            // Picked in the other order than `cut gems` takes them.
-            rig.document.set_selection(std::array{gem, metal});
-            run(rig, metal, gem);
-            if (!wait_for_job(rig.document)) {
-                qFatal("The job does not end");
+        QFETCH(QStringList, picks);
+        // The objects there are once the job of `run` has ended, by name and
+        // volume, everything `picks` says made and selected the wrong way
+        // round before it.
+        const auto made_by = [&picks](Rig& rig, const auto& run) {
+            std::vector<geometry::ObjectId> ids;
+            for (const QString& each : picks) {
+                ids.push_back(each == u"gem" ? rig.add_gem(u"1"_s, 5) : rig.add(each));
+            }
+            std::ranges::reverse(ids);
+            rig.document.set_selection(ids);
+            std::ranges::reverse(ids);
+            run(rig, ids);
+            if (!rig.document.busy() || !wait_for_job(rig.document)) {
+                qFatal("No job was run to its end");
             }
             std::vector<std::pair<std::string, double>> made;
             for (const geometry::Object& object : rig.objects()) {
@@ -627,26 +646,149 @@ private Q_SLOTS:
             return made;
         };
         Rig rig;
-        const auto by_form =
-            made_by(rig, [&command](Rig& in, geometry::ObjectId, geometry::ObjectId) {
-                in.tool.open_form(command.toStdString());
-                in.create();
-                QVERIFY(in.document.busy());
-            });
+        const auto by_form = made_by(rig, [&command](Rig& in, const auto& /*ids*/) {
+            in.tool.open_form(command.toStdString());
+            in.create();
+        });
         QCOMPARE(rig.run_lines().last(), line);
         QVERIFY2(!rig.tool.is_open(), qPrintable(rig.message()));
         Rig typed;
-        const auto by_line = made_by(
-            typed, [&command, &line](Rig& in, geometry::ObjectId metal, geometry::ObjectId gem) {
-                if (command == u"cut gems") {
-                    in.document.set_selection(std::array{metal, gem});
-                } else {
-                    in.document.set_selection(std::array{gem});
-                }
-                in.commands.run(line);
-            });
+        const auto by_line = made_by(typed, [&line](Rig& in, const auto& ids) {
+            in.document.set_selection(ids);
+            in.commands.run(line);
+        });
         QCOMPARE(by_form, by_line);
-        QCOMPARE(by_form.size(), command == u"cut gems" ? 2U : 3U);
+        QVERIFY(command == u"cut gems" || by_form.size() > static_cast<std::size_t>(picks.size()));
+    }
+
+    // A stone's size is what its cut takes: one number for a round, two for
+    // an oval, the width following the length in a ratio that typing it sets.
+    void a_size_follows_its_cut() {
+        Rig rig;
+        rig.tool.open_form("gems along");
+        QComboBox& cut = rig.list(u"cut"_s);
+        DecimalSpinBox& length = rig.number(u"size"_s);
+        DecimalSpinBox& width = rig.number(u"size_width"_s);
+        const auto label = [&rig, &length] {
+            const auto labels = rig.tool.findChildren<QLabel*>();
+            const auto found = std::ranges::find(labels, &length, &QLabel::buddy);
+            return found == labels.end() ? QString{} : (*found)->text();
+        };
+        QVERIFY(width.isHidden());
+        QCOMPARE(label(), u"Diameter"_s);
+        length.setValue(2.9);
+        choose(cut, u"oval"_s);
+        QVERIFY(!width.isHidden());
+        QCOMPARE(label(), u"Length"_s);
+        QCOMPARE(length.value(), 2.9);
+        QCOMPARE(width.value(), 2.0);  // The oval's standard ratio, 1.45.
+        length.setValue(5.8);
+        QCOMPARE(width.value(), 4.0);
+        // Typed, it makes the ratio, which another length keeps.
+        width.setValue(2.9);
+        length.setValue(4.0);
+        QCOMPARE(width.value(), 2.0);
+        // Too short for the ratio, the stone is as narrow as one can be, and
+        // the ratio is not forgotten.
+        length.setValue(0.6);
+        QCOMPARE(width.value(), 0.5);
+        length.setValue(4.0);
+        QCOMPARE(width.value(), 2.0);
+        // Another cut has its own.
+        choose(cut, u"marquise"_s);
+        width.setValue(3.9);
+        choose(cut, u"pear"_s);
+        QCOMPARE(width.value(), 2.5);
+        choose(cut, u"round-cabochon"_s);
+        QVERIFY(width.isHidden());
+        QCOMPARE(label(), u"Diameter"_s);
+    }
+
+    // Whatever the cut and the length, the field goes from the narrowest to
+    // the widest stone `core` makes, and what it says at either end is one.
+    void every_size_shown_can_be_made() {
+        Rig rig;
+        rig.tool.open_form("gems along");
+        const CommandForm& form = *form_of("gems along");
+        DecimalSpinBox& length = rig.number(u"size"_s);
+        DecimalSpinBox& width = rig.number(u"size_width"_s);
+        rig.document.set_selection(
+            std::array{rig.add(u"box 1 1 1"_s), rig.add(u"line 9,9,9 9,9,9.1"_s)});
+        for (const FormChoice& cut : form.fields.front().choices({})) {
+            choose(rig.list(u"cut"_s), cut.word);
+            for (const double each : {0.5, 0.53, 1.11, 7.0, 29.99, 30.0}) {
+                length.setValue(each);
+                for (const double end : {width.minimum(), width.maximum()}) {
+                    width.setValue(end);
+                    // Taken by the command, which only then finds that the
+                    // curve is too short for a stone.
+                    rig.create();
+                    QVERIFY2(rig.document.busy(),
+                             qPrintable(rig.run_lines().last() + u": "_s + rig.message()));
+                    QVERIFY(wait_for_job(rig.document));
+                }
+                const auto least = core::gem_widths(
+                    core::parse_cut(cut.word.toStdString()).value_or(core::Cut::Oval),
+                    core::Millimetres{each});
+                QVERIFY(width.minimum() - least.least.value() < 0.01);
+            }
+        }
+        QCOMPARE(rig.objects().size(), 2U);
+    }
+
+    // A size is kept as it is typed, width and all, and one its command does
+    // not take is not used.
+    void a_size_is_kept() {
+        QSettings settings;
+        settings.setValue(u"tool/gems_along/cut"_s, u"oval"_s);
+        settings.setValue(u"tool/gems_along/size"_s, u"7x5"_s);
+        settings.setValue(u"tool/pave/cut"_s, u"oval"_s);
+        settings.setValue(u"tool/pave/size"_s, u"7x5"_s);  // Pavé stones are 5 mm at most.
+        settings.sync();
+        Rig rig;
+        rig.tool.open_form("gems along");
+        QCOMPARE(rig.number(u"size"_s).value(), 7.0);
+        QCOMPARE(rig.number(u"size_width"_s).value(), 5.0);
+        QVERIFY(!rig.number(u"size_width"_s).isHidden());
+        rig.number(u"size"_s).setValue(14.0);
+        QCOMPARE(rig.number(u"size_width"_s).value(), 10.0);
+        rig.tool.open_form("pave");
+        QCOMPARE(rig.number(u"size"_s).value(), 1.0);
+        QCOMPARE(rig.number(u"size_width"_s).value(), 0.69);
+    }
+
+    // A row of gems wants an object that is no gem and a curve, a pavé a
+    // solid and a flat closed curve: anything else is refused by name.
+    void a_slot_takes_only_its_kind() {
+        Rig rig;
+        const auto box = rig.add(u"box 5 5 5"_s);
+        const auto line = rig.add(u"line 0,0,5 5,5,5"_s);
+        const auto circle = rig.add(u"circle 2,2,5 1"_s);
+        const auto gem = rig.add_gem(u"1"_s, 20);
+        rig.document.set_selection(std::array{line});
+        rig.commands.run(u"extrude 0,0,3"_s);
+        const auto wall = rig.objects().back().id;  // A surface.
+        rig.document.select_none();
+        const auto refused = [&rig](geometry::ObjectId id) {
+            const std::vector<geometry::ObjectId> before = rig.selected();
+            rig.tool.take_pick(id, SelectMode::Replace);
+            return rig.selected() == before ? rig.message() : QString{};
+        };
+        rig.tool.open_form("gems along");
+        QVERIFY(refused(gem).endsWith(u"click a solid or a surface, not a gem"));
+        QCOMPARE(refused(wall), QString{});
+        QCOMPARE(refused(box), QString{});  // In the wall's place.
+        QCOMPARE(rig.selected(), std::vector{box});
+        QVERIFY(refused(gem).endsWith(u"does not go here: click a curve"));
+        QCOMPARE(refused(line), QString{});
+        rig.tool.close_form();
+        rig.document.select_none();
+        rig.tool.open_form("pave");
+        QVERIFY(refused(wall).endsWith(u"click a solid that is not a gem"));
+        QCOMPARE(refused(box), QString{});
+        QVERIFY(refused(line).endsWith(u"click a closed curve that lies flat"));
+        QCOMPARE(refused(circle), QString{});
+        QCOMPARE(rig.selected(), (std::vector{box, circle}));
     }
 
     // A head's prongs are the stone's own until they are chosen, and its wire

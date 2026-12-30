@@ -15,11 +15,12 @@ namespace lilivy::ui {
 
 /// What a field of a form holds.
 enum class FieldKind : std::uint8_t {
-    Choice,  ///< One of a list, each a word the command line reads.
-    Length,  ///< Millimetres.
-    Count,   ///< A whole number.
-    Angle,   ///< Degrees.
-    Number,  ///< A number with no unit.
+    Choice,   ///< One of a list, each a word the command line reads.
+    Length,   ///< Millimetres.
+    Count,    ///< A whole number.
+    Angle,    ///< Degrees.
+    Number,   ///< A number with no unit.
+    GemSize,  ///< A stone's diameter (`6.5`), or its length and width (`7x5`).
 };
 
 /// What a form's fields hold, by the fields' keys: each value as the command
@@ -44,12 +45,15 @@ struct FormRange {
 struct FormField {
     /// The argument's own name in the command's spec (`top width`).
     std::string_view key;
+    /// Of a `GemSize`, what its one number is called; one with two calls them
+    /// the length and the width.
     const char* title;
     FieldKind kind;
     /// What it holds the first time, as the command line writes it.
     std::string_view first;
-    /// Of a number; from `core`, which refuses what is outside it, or, where
-    /// `core` sets no bound, wider than any jewel needs.
+    /// Of a number, or of a `GemSize`'s length, whose width follows from the
+    /// cut the field `cut` before it holds (`core::gem_widths`); from `core`, which refuses what is
+    /// outside it, or, where `core` sets no bound, wider than any jewel needs.
     FormRange range = {};
     /// Of a `Choice`: the list, from `core`, given what the fields before it
     /// hold.
@@ -68,8 +72,11 @@ struct FormField {
 
 /// What a slot of a form takes (`suits`, `form_slots.hpp`).
 enum class SlotKind : std::uint8_t {
-    Solid,  ///< A solid that is no gem.
-    Gem,
+    Body,             ///< A solid or a surface that is no gem.
+    Solid,            ///< A solid that is no gem.
+    Curve,            ///< Any curve.
+    FlatClosedCurve,  ///< A closed curve that lies flat.
+    Gem,              ///< A gem.
 };
 
 /// Something a command needs selected, which its form asks for: a row that

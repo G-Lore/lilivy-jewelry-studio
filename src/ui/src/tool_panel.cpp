@@ -23,6 +23,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -32,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/command_actions.hpp"
@@ -82,13 +85,37 @@ std::optional<double> number_in(const QString& word, const FormField& field) {
     return std::nullopt;
 }
 
+/// The places after the point a length is given to.
+constexpr int kLengthDecimals = 2;
+
+/// `length` rounded up to what a field can show, so that it is no less.
+double rounded_up(double length) {
+    constexpr double kSteps = 100.0;    // `kLengthDecimals` places.
+    constexpr double kRounding = 1e-9;  // What a product of doubles may be over.
+    return std::ceil((length * kSteps) - kRounding) / kSteps;
+}
+
+/// `number` as the command line writes it.
+QString word_of(double number) {
+    return QString::number(number, 'f', QLocale::FloatingPointShortest);
+}
+
+/// The cut `values` names; a round where it names none.
+core::Cut cut_in(const FormValues& values) {
+    const auto named = values.find("cut");
+    return named == values.end()
+               ? core::Cut::RoundBrilliant
+               : core::parse_cut(named->second.toStdString()).value_or(core::Cut::RoundBrilliant);
+}
+
 /// Has `box` show a number of `kind` as a person writes it.
 void show_as(DecimalSpinBox& box, FieldKind kind) {
     constexpr double kLengthStep = 0.1;
     constexpr double kAngleStep = 5.0;
     switch (kind) {
         case FieldKind::Length:
-            box.setDecimals(2);
+        case FieldKind::GemSize:
+            box.setDecimals(kLengthDecimals);
             box.setSingleStep(kLengthStep);
             box.setSuffix(ToolPanel::tr(" mm"));
             break;
@@ -141,6 +168,14 @@ std::vector<geometry::ObjectId> joined(const FilledSlots& filled) {
 QString wrong_kind(const geometry::Object& object, SlotKind kind) {
     const QString name = QString::fromStdString(object.name);
     switch (kind) {
+        case SlotKind::Body:
+            return ToolPanel::tr("'%1' does not go here: click a solid or a surface, not a gem")
+                .arg(name);
+        case SlotKind::Curve:
+            return ToolPanel::tr("'%1' does not go here: click a curve").arg(name);
+        case SlotKind::FlatClosedCurve:
+            return ToolPanel::tr("'%1' does not go here: click a closed curve that lies flat")
+                .arg(name);
         case SlotKind::Solid:
             return ToolPanel::tr("'%1' does not go here: click a solid that is not a gem")
                 .arg(name);
@@ -384,6 +419,9 @@ void ToolPanel::show_rows() {
             shown = shown && row.tick->isChecked();
         }
         layout_->setRowVisible(field_of(row), shown);
+        if (row.width != nullptr) {
+            layout_->setRowVisible(row.width, shown && !core::takes_one_diameter(cut_in(values())));
+        }
     }
 }
 
@@ -392,7 +430,12 @@ void ToolPanel::add_row(const FormField& field) {
     QWidget& holder = *asked_;
     const QString name = u"tool_"_s + underscored(field.key);
     const QString kept = settings.value(setting_of(*form_, field)).toString();
-    Row row{.field = &field, .list = nullptr, .number = nullptr, .tick = nullptr};
+    Row row{.field = &field,
+            .list = nullptr,
+            .number = nullptr,
+            .tick = nullptr,
+            .width = nullptr,
+            .label = nullptr};
     if (field.tick != nullptr) {
         const QString text = form_text(field.tick);
         row.tick = &make_child<QCheckBox>(holder, text);
@@ -415,7 +458,11 @@ void ToolPanel::add_row(const FormField& field) {
         row.number = &make_child<DecimalSpinBox>(holder);
         show_as(*row.number, field.kind);
         row.number->setRange(field.range.least, field.range.most);
-        row.number->setValue(number_in(kept, field).value_or(qstring(field.first).toDouble()));
+        if (field.kind == FieldKind::GemSize) {
+            add_size(row, kept);
+        } else {
+            row.number->setValue(number_in(kept, field).value_or(qstring(field.first).toDouble()));
+        }
     }
     QWidget* const shown = field_of(row);
     shown->setObjectName(name);
@@ -424,7 +471,61 @@ void ToolPanel::add_row(const FormField& field) {
     auto& label = make_child<QLabel>(holder, title);
     label.setBuddy(shown);
     layout_->addRow(&label, shown);
+    if (row.width != nullptr) {
+        row.label = &label;
+        row.width->setObjectName(name + u"_width"_s);
+        keep_from_wheel(*row.width);
+        const QString width = form_text(QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Width"));
+        auto& under = make_child<QLabel>(holder, width);
+        under.setBuddy(row.width);
+        layout_->addRow(&under, row.width);
+    }
     rows_.push_back(row);
+    if (row.width != nullptr) {
+        fit_size(row);
+    }
+}
+
+void ToolPanel::add_size(Row& row, const QString& kept) {
+    const auto size_in = [&row](const QString& word) -> std::optional<core::GemSize> {
+        const auto size = core::parse_gem_size(word.toStdString());
+        const FormRange& range = row.field->range;
+        if (!size || size->length().value() < range.least || size->length().value() > range.most) {
+            return std::nullopt;
+        }
+        return *size;
+    };
+    row.width = &make_child<DecimalSpinBox>(*asked_);
+    show_as(*row.width, row.field->kind);
+    ratio_ = core::standard_ratio(cut_in(values()));
+    std::optional<core::GemSize> size = size_in(kept);
+    if (!size) {
+        size = size_in(qstring(row.field->first));
+    }
+    if (size) {
+        row.number->setValue(size->length().value());
+        if (!size->is_diameter()) {
+            ratio_ = size->length().value() / size->width().value();
+        }
+    }
+    connect(row.number, &DecimalSpinBox::valueChanged, this,
+            [this, index = rows_.size()] { fit_size(rows_.at(index)); });
+    connect(row.width, &DecimalSpinBox::valueChanged, this,
+            [this, index = rows_.size()](double width) {
+                ratio_ = rows_.at(index).number->value() / width;
+            });
+}
+
+void ToolPanel::fit_size(const Row& row) {
+    const core::Cut cut = cut_in(values());
+    row.label->setText(form_text(core::takes_one_diameter(cut)
+                                     ? row.field->title
+                                     : QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Length")));
+    const double length = row.number->value();
+    const core::GemWidths widths = core::gem_widths(cut, core::Millimetres{length});
+    const QSignalBlocker quiet(row.width);  // The ratio is not typed anew.
+    row.width->setRange(rounded_up(widths.least.value()), widths.most.value());
+    row.width->setValue(length / ratio_);
 }
 
 void ToolPanel::fill(const Row& row, const QString& word, const FormValues& before) {
@@ -449,8 +550,13 @@ void ToolPanel::chosen(std::size_t index) {
         meant_ = values();
     }
     for (std::size_t after = index + 1; after < rows_.size(); ++after) {
-        if (const Row& row = rows_.at(after); row.field->nearest != nullptr) {
+        const Row& row = rows_.at(after);
+        if (row.field->nearest != nullptr) {
             fill(row, {}, meant_);
+        } else if (row.width != nullptr) {
+            ratio_ = core::standard_ratio(cut_in(values()));
+            fit_size(row);
+            show_rows();
         }
     }
 }
@@ -461,10 +567,12 @@ FormValues ToolPanel::values() const {
         if (row.tick != nullptr && !row.tick->isChecked()) {
             break;
         }
-        values.emplace(row.field->key, row.list != nullptr
-                                           ? row.list->currentData().toString()
-                                           : QString::number(row.number->value(), 'f',
-                                                             QLocale::FloatingPointShortest));
+        QString word =
+            row.list != nullptr ? row.list->currentData().toString() : word_of(row.number->value());
+        if (row.width != nullptr && !core::takes_one_diameter(cut_in(values))) {
+            word += u'x' + word_of(row.width->value());
+        }
+        values.emplace(row.field->key, std::move(word));
     }
     return values;
 }
