@@ -275,12 +275,13 @@ private Q_SLOTS:
         panel.run(u"render no-such-word"_s);
         QVERIFY(expect(false));
 
-        // One that waits says so when the wait ends, and one cut short by
-        // another line leaves it to that line.
+        // One that waits says so when the wait ends, cut short by another
+        // line included.
         panel.run(u"ring rail"_s);
         QVERIFY(settled.empty());
         panel.run(u"ring rail us"_s);
-        QVERIFY(settled.empty());
+        QCOMPARE(settled, (std::vector{std::pair{u"Cancelled"_s, false}}));
+        settled.clear();
         type_line(panel, u"7"_s);
         QVERIFY(expect(true));
         panel.run(u"box"_s);
@@ -303,6 +304,12 @@ private Q_SLOTS:
         panel.run(u"gem round 2"_s);
         QTest::keyClick(&input_of(panel), Qt::Key_Return);
         QVERIFY(expect(false));
+        // Cut short, it keeps the gem it placed, and is done.
+        panel.run(u"gem round 2"_s);
+        type_line(panel, u"0,0,30"_s);
+        panel.run(u"zoom extents"_s);
+        QCOMPARE(settled.size(), 2U);
+        QCOMPARE(settled.front(), (std::pair{u"Finished: 1 placed"_s, true}));
     }
 
     // A command that starts a job says what came of it when the job lands or

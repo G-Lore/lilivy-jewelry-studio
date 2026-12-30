@@ -879,6 +879,19 @@ void CommandPanel::cancel_prompt(const QString& why) {
     settle(false);
 }
 
+bool CommandPanel::end_wait() {
+    if (!prompt_) {
+        return false;
+    }
+    // What a wait for points on surfaces placed stays placed.
+    if (surface_prompt() != nullptr) {
+        finish_surface_prompt();
+    } else {
+        cancel_prompt(tr("Cancelled"));
+    }
+    return true;
+}
+
 void CommandPanel::end_prompt() {
     const bool was_waiting = prompt_.has_value();
     prompt_.reset();

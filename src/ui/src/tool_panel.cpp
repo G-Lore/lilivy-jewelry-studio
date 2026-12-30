@@ -309,6 +309,10 @@ void ToolPanel::create() {
         return;
     }
     message_->setVisible(false);
+    // One that waits ends here, before the form listens for its own line.
+    if (commands_->waiting()) {
+        commands_->escape();
+    }
     sent_ = values();
     commands_->run(compose_line(*form_, *sent_));
 }

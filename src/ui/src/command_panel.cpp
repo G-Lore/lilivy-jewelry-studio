@@ -720,12 +720,7 @@ void CommandPanel::entered() {
 
 void CommandPanel::run(const QString& line) {
     ran_by_click_.reset();
-    if (prompt_) {
-        // Not `cancel_prompt`, which would settle: whoever listens waits for
-        // what comes of `line`.
-        end_prompt();
-        report(tr("Cancelled"));
-    }
+    end_wait();
     submit(QString(line).replace(u'\t', u' '), false);
 }
 
@@ -734,13 +729,7 @@ bool CommandPanel::escape() {
         input_->clear();
         draft_.clear();
         recalled_ = history_.size();
-        // What a wait for points on surfaces placed stays placed.
-        if (surface_prompt() != nullptr) {
-            finish_surface_prompt();
-        } else {
-            cancel_prompt(tr("Cancelled"));
-        }
-        return true;
+        return end_wait();
     }
     if (document_->busy()) {
         // The job says so when it ends (`GeometryJobs::failed`).
