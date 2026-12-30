@@ -688,12 +688,11 @@ void CommandPanel::entered() {
             line.toStdString(), ArgumentSpec{.name = "point", .kind = ArgumentKind::Point});
         if (!given) {
             report_error(given.error().column, translated(given.error().message));
-            return;
-        }
-        // A point argument parses to a point.
-        if (const auto* typed = std::get_if<core::Point3>(&given->value)) {
+        } else if (const auto* typed = std::get_if<core::Point3>(&given->value)) {
+            // A point argument parses to a point.
             answer_surface(geometry::SurfacePoint{.point = *typed, .normal = kUp});
         }
+        say_surface_answer();
         return;
     }
     if (prompt_) {

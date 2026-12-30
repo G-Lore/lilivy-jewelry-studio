@@ -312,6 +312,41 @@ private Q_SLOTS:
         QCOMPARE(settled.front(), (std::pair{u"Finished: 1 placed"_s, true}));
     }
 
+    // A wait for points on surfaces says what came of each: how many are
+    // placed, and why one was not.
+    void a_surface_wait_counts_what_it_places() {
+        DocumentController document;
+        ViewportGrid grid;
+        CommandPanel panel(document, grid);
+        std::vector<std::pair<QString, std::size_t>> answers;
+        connect(&panel, &CommandPanel::surface_answered, &panel,
+                [&answers](const QString& text, std::size_t placed) {
+                    answers.emplace_back(text, placed);
+                });
+        panel.run(u"box 10 10 10"_s);
+        panel.run(u"gem round 2"_s);
+        QVERIFY(answers.empty());
+        QVERIFY(panel.take_click(top_click(50.0F, 50.0F)));  // Off the box.
+        QCOMPARE(answers.size(), 1U);
+        QCOMPARE(answers.back().second, 0U);
+        QVERIFY2(answers.back().first.startsWith(u"No surface is there"),
+                 qPrintable(answers.back().first));
+        PickRequest on_top = top_click(5.0F, 5.0F);
+        on_top.ray.origin.z = 50.0F;
+        QVERIFY(panel.take_click(on_top));
+        type_line(panel, u"0,0,30"_s);
+        type_line(panel, u"nowhere"_s);
+        QCOMPARE(answers.size(), 4U);
+        QCOMPARE(answers.at(1).second, 1U);
+        QVERIFY2(answers.at(1).first.startsWith(u"Added Round"), qPrintable(answers.at(1).first));
+        QCOMPARE(answers.at(2).second, 2U);
+        QCOMPARE(answers.at(3), (std::pair{log_of(panel).last(), std::size_t{2}}));
+        // Not said of any other wait's clicks.
+        panel.run(u"line"_s);
+        QVERIFY(panel.take_click(top_click(1.0F, 1.0F)));
+        QCOMPARE(answers.size(), 4U);
+    }
+
     // A command that starts a job says what came of it when the job lands or
     // fails, and one refused while it runs says so at once.
     void a_job_settles_when_it_ends() {
