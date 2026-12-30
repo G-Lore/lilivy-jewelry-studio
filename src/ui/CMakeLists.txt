@@ -13,6 +13,7 @@ add_library(lilivy_ui STATIC
     include/lilivy/ui/command_panel.hpp
     include/lilivy/ui/decimal_spin_box.hpp
     include/lilivy/ui/document_controller.hpp
+    include/lilivy/ui/form_slots.hpp
     include/lilivy/ui/gem_titles.hpp
     include/lilivy/ui/geometry_jobs.hpp
     include/lilivy/ui/file_path.hpp
@@ -66,6 +67,7 @@ add_library(lilivy_ui STATIC
     src/dock_views.cpp
     src/dock_views.hpp
     src/document_controller.cpp
+    src/form_slots.cpp
     src/gem_titles.cpp
     src/geometry_jobs.cpp
     src/gumball.cpp

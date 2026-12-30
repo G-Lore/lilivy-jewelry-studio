@@ -2279,6 +2279,42 @@
         <source>Top thickness</source>
         <translation>Épaisseur en haut</translation>
     </message>
+    <message>
+        <source>Prongs</source>
+        <translation>Griffes</translation>
+    </message>
+    <message>
+        <source>Choose the prongs</source>
+        <translation>Choisir les griffes</translation>
+    </message>
+    <message>
+        <source>Prong wire</source>
+        <translation>Fil</translation>
+    </message>
+    <message>
+        <source>Choose the wire</source>
+        <translation>Choisir le fil</translation>
+    </message>
+    <message>
+        <source>Gap</source>
+        <translation>Écart</translation>
+    </message>
+    <message>
+        <source>Metal</source>
+        <translation>Métal</translation>
+    </message>
+    <message>
+        <source>Gem</source>
+        <translation>Gemme</translation>
+    </message>
+    <message>
+        <source>Gems</source>
+        <translation>Gemmes</translation>
+    </message>
+    <message>
+        <source>Stone diameter</source>
+        <translation>Diamètre des pierres</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::CommandPanel</name>
@@ -4523,6 +4559,38 @@
     <message>
         <source>Close</source>
         <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; does not go here: click a solid that is not a gem</source>
+        <translation>« %1 » ne va pas ici : cliquez sur un solide qui ne soit pas une gemme</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; does not go here: click a gem</source>
+        <translation>« %1 » ne va pas ici : cliquez sur une gemme</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; is picked already: Ctrl+click lets it go</source>
+        <translation>« %1 » est déjà dans la sélection : Ctrl+clic pour l&apos;enlever</translation>
+    </message>
+    <message>
+        <source>Click one or more</source>
+        <translation>Choisir en un ou plusieurs clics</translation>
+    </message>
+    <message>
+        <source>Click one</source>
+        <translation>Choisir d&apos;un clic</translation>
+    </message>
+    <message>
+        <source>%1 picked</source>
+        <translation>Sélection : %1</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Arrêter</translation>
+    </message>
+    <message>
+        <source>%1…</source>
+        <translation>%1…</translation>
     </message>
 </context>
 <context>

@@ -47,6 +47,24 @@ and makes no edit.
   for the next time; refused, it stays with the reason under it.
 - **Esc** ends the command that waits, then the job, then the form, then the
   selection, one at each press.
+- **What a command needs selected is a row of its form too** (added
+  2026-12-30), `ui::FormSlot`: `cut gems` asks for the metal and the gems,
+  and its row names what was picked or says to click it. The slots are read
+  from the selection, which stays the one input of every command: while the
+  form is open the selection is what fills them, in the order the command
+  takes, whatever the order picked. So a form may be of slots alone, and no
+  button of one is dead with nothing selected.
+- **While a form with slots is open, a click in a view is the form's**
+  (`ToolPanel::take_pick`). A plain click adds, where it would have replaced
+  the selection: to pick a metal and then a curve, a person clicks one and
+  then the other, and never needs Shift. An object of the wrong kind is
+  refused in the panel rather than taken and refused by the command; one more
+  for a slot that is full takes the place of the one there; a click on
+  nothing lets nothing go. Ctrl+click removes as ever. The gumball, whose
+  handles would take some of those clicks, stands aside while any form is
+  open.
+- **A command that starts a job keeps its form until the job lands**: the
+  fields closed, and Stop in the place of Create.
 
 This amends what ADR019 says a button does: a button whose command has no form
 runs it by name as before. The rest of that record stands, and so does its
@@ -63,6 +81,13 @@ Rejected:
 - **Making the form from the command's registration alone.** The registry
   knows that `kind` is a word, not which words there are, what a person calls
   them or what range a width has.
+- **A plain click that adds only while a slot is empty, and replaces the
+  selection once all are full.** The same click would do two things, by what
+  the panel holds and not by what the person did, and the second would empty
+  every slot to change one.
+- **Slots that hold their own objects, apart from the selection.** The views,
+  the undo and the locked layers would each have to know of a second set of
+  picked objects, and the line composed would not be one a person could type.
 - **Errors under the field at fault.** `settled` carries the text and not the
   argument. The sentence names what is wrong, and a form is a few rows long.
 
@@ -76,6 +101,10 @@ Rejected:
 - A refusal is found when Create is pressed, not as a value is changed: a band
   more than twice as thick as it is wide is refused by the command, and the
   form does not know the rule.
-- A command run while the job of a form goes on settles before it, and
-  `settled` does not say which command it speaks of. The forms so far start no
-  job; the first that does has to tell the two apart.
+- `settled` does not say which command it speaks of. A form tells its own by
+  when it comes: a line settles as it is run, or when its wait ends, before
+  any other can, or when its job lands, and anything run beside the job
+  settles while the document is still busy.
+- With a form that has slots open, nothing else can be selected with the
+  mouse: a person who meant to select closes the form first (Esc). What was
+  selected and suits no slot is let go as the form opens.

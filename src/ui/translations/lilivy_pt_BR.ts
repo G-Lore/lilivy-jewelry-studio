@@ -2279,6 +2279,42 @@
         <source>Top thickness</source>
         <translation>Espessura em cima</translation>
     </message>
+    <message>
+        <source>Prongs</source>
+        <translation>Garras</translation>
+    </message>
+    <message>
+        <source>Choose the prongs</source>
+        <translation>Escolher as garras</translation>
+    </message>
+    <message>
+        <source>Prong wire</source>
+        <translation>Fio</translation>
+    </message>
+    <message>
+        <source>Choose the wire</source>
+        <translation>Escolher o fio</translation>
+    </message>
+    <message>
+        <source>Gap</source>
+        <translation>Espaçamento</translation>
+    </message>
+    <message>
+        <source>Metal</source>
+        <translation>Metal</translation>
+    </message>
+    <message>
+        <source>Gem</source>
+        <translation>Gema</translation>
+    </message>
+    <message>
+        <source>Gems</source>
+        <translation>Gemas</translation>
+    </message>
+    <message>
+        <source>Stone diameter</source>
+        <translation>Diâmetro das pedras</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::CommandPanel</name>
@@ -4523,6 +4559,38 @@
     <message>
         <source>Close</source>
         <translation>Fechar</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; does not go here: click a solid that is not a gem</source>
+        <translation>“%1” não vai aqui: clique em um sólido que não seja uma gema</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; does not go here: click a gem</source>
+        <translation>“%1” não vai aqui: clique em uma gema</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; is picked already: Ctrl+click lets it go</source>
+        <translation>“%1” já está na seleção: Ctrl+clique para tirar</translation>
+    </message>
+    <message>
+        <source>Click one or more</source>
+        <translation>Escolha com um ou mais cliques</translation>
+    </message>
+    <message>
+        <source>Click one</source>
+        <translation>Escolha com um clique</translation>
+    </message>
+    <message>
+        <source>%1 picked</source>
+        <translation>Seleção: %1</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Parar</translation>
+    </message>
+    <message>
+        <source>%1…</source>
+        <translation>%1…</translation>
     </message>
 </context>
 <context>

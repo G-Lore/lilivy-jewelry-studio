@@ -28,10 +28,12 @@
 #include <QtLogging>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <expected>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,6 +57,7 @@
 #include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/properties_panel.hpp"
+#include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
 #include "wait_for_job.hpp"
@@ -94,7 +97,7 @@ struct Rig {
     CommandPanel commands{document, grid};
     IconSet icons;
     CommandActions actions{commands, document, icons};
-    ToolPanel tool{commands, actions};
+    ToolPanel tool{commands, actions, document};
 
     [[nodiscard]] QComboBox& list(const QString& field) const {
         return child<QComboBox>(tool, u"tool_"_s + field);
@@ -103,7 +106,41 @@ struct Rig {
         return child<DecimalSpinBox>(tool, u"tool_"_s + field);
     }
     [[nodiscard]] QCheckBox& top() const { return child<QCheckBox>(tool, u"tool_top_width_on"_s); }
-    void create() const { child<QPushButton>(tool, u"tool_create"_s).click(); }
+    [[nodiscard]] QPushButton& button(const QString& name) const {
+        return child<QPushButton>(tool, u"tool_"_s + name);
+    }
+    [[nodiscard]] QString slot(int index) const {
+        return child<QLabel>(tool, u"tool_slot_%1"_s.arg(index)).text();
+    }
+    [[nodiscard]] QString message() const {
+        const auto& label = child<QLabel>(tool, u"tool_message"_s);
+        return label.isHidden() ? QString{} : label.text();
+    }
+    void create() const { button(u"create"_s).click(); }
+
+    [[nodiscard]] std::span<const geometry::Object> objects() const {
+        return document.document().model().objects();
+    }
+    /// Runs `line`, which adds an object, and gives its id.
+    geometry::ObjectId add(const QString& line) {
+        const std::size_t before = objects().size();
+        commands.run(line);
+        if (objects().size() != before + 1) {
+            qFatal("%s added no object", qUtf8Printable(line));
+        }
+        return objects().back().id;
+    }
+    /// A round diamond `size` mm across at (`x`, 0, 0), its table up.
+    geometry::ObjectId add_gem(const QString& size, int x) {
+        commands.run(u"gem round "_s + size);
+        type_line(commands, u"%1,0,0"_s.arg(x));
+        commands.escape();
+        return objects().back().id;
+    }
+    [[nodiscard]] std::vector<geometry::ObjectId> selected() const {
+        const auto ids = document.selection().ids();
+        return {ids.begin(), ids.end()};
+    }
 
     /// The lines the log echoed, without the mark before them.
     [[nodiscard]] QStringList run_lines() const {
@@ -212,6 +249,10 @@ private Q_SLOTS:
         QVERIFY(form_of("ring shank") != nullptr);
         QVERIFY(form_of("ring rail") != nullptr);
         QVERIFY(form_of("ring profile") != nullptr);
+        QVERIFY(form_of("cutter") != nullptr);
+        QVERIFY(form_of("cut gems") != nullptr);
+        QVERIFY(form_of("head") != nullptr);
+        QVERIFY(form_of("halo") != nullptr);
         QVERIFY(form_of("ring") == nullptr);
         QVERIFY(form_of("box") == nullptr);
         QVERIFY(rig.commands.arguments_of("ring").empty());
@@ -445,6 +486,276 @@ private Q_SLOTS:
         QCOMPARE(rig.run_lines(), QStringList{u"ring shank iso 54 comfort 3 1.8"_s});
     }
 
+    // No button that opens a form is dead with nothing selected: the form
+    // says what to pick. A form without fields asks for that alone.
+    void a_form_opens_with_nothing_selected() {
+        Rig rig;
+        for (const CommandForm& form : command_forms()) {
+            const QAction* const action = rig.actions.action(form.command);
+            QVERIFY(action != nullptr);
+            QVERIFY2(action->isEnabled(), qPrintable(action->text()));
+            rig.tool.open_form(form.command);
+            QCOMPARE(rig.button(u"create"_s).isEnabled(), form.slots.empty());
+        }
+        rig.tool.open_form("cut gems");
+        QCOMPARE(rig.slot(0), u"Click one"_s);
+        QCOMPARE(rig.slot(1), u"Click one or more"_s);
+        QTest::keyClick(&rig.tool, Qt::Key_Return);
+        QVERIFY(rig.tool.is_open());
+        QVERIFY(rig.run_lines().isEmpty());
+    }
+
+    // Plain clicks fill the slots, whichever is picked first, and the
+    // selection is what they hold in the order the command takes.
+    void clicks_fill_the_slots() {
+        Rig rig;
+        const auto box = rig.add(u"box 10 10 10"_s);
+        const auto other = rig.add(u"sphere 20,0,0 3"_s);
+        const auto line = rig.add(u"line 0,0,0 5,5,5"_s);
+        const auto gem = rig.add_gem(u"2"_s, 5);
+        const auto second = rig.add_gem(u"3"_s, 15);
+        rig.tool.open_form("cut gems");
+        const auto pick = [&rig](geometry::ObjectId id, SelectMode mode = SelectMode::Replace) {
+            return rig.tool.take_pick(id, mode);
+        };
+        QVERIFY(pick(gem));
+        QCOMPARE(rig.selected(), std::vector{gem});
+        QCOMPARE(rig.slot(0), u"Click one"_s);
+        QVERIFY(rig.slot(1).startsWith(u"Round 2.00 mm"));
+        QVERIFY(!rig.button(u"create"_s).isEnabled());
+        QVERIFY(pick(box));
+        QCOMPARE(rig.selected(), (std::vector{box, gem}));
+        QCOMPARE(rig.slot(0), u"Box"_s);
+        QVERIFY(rig.button(u"create"_s).isEnabled());
+        QVERIFY(pick(second, SelectMode::Add));
+        QCOMPARE(rig.selected(), (std::vector{box, gem, second}));
+        QCOMPARE(rig.slot(1), u"2 picked"_s);
+        QCOMPARE(rig.message(), QString{});
+
+        // A curve goes nowhere, a gem picked already stays, and a click on
+        // nothing lets nothing go: each but the last is said.
+        QVERIFY(pick(line));
+        QCOMPARE(rig.message(), u"'Line' does not go here: click a gem"_s);
+        QVERIFY(pick(gem));
+        QVERIFY2(rig.message().endsWith(u"is picked already: Ctrl+click lets it go"),
+                 qPrintable(rig.message()));
+        QVERIFY(rig.tool.take_pick(std::nullopt, SelectMode::Replace));
+        QCOMPARE(rig.selected(), (std::vector{box, gem, second}));
+
+        // Another solid takes the place of the first, and keeps its order.
+        QVERIFY(pick(other));
+        QCOMPARE(rig.selected(), (std::vector{other, gem, second}));
+        QCOMPARE(rig.message(), QString{});
+
+        // A click that removes is the selection's, and empties the slot,
+        // which is then what a refusal speaks of.
+        QVERIFY(!pick(other, SelectMode::Remove));
+        rig.document.select(other, SelectMode::Remove);
+        QCOMPARE(rig.slot(0), u"Click one"_s);
+        QVERIFY(!rig.button(u"create"_s).isEnabled());
+        QVERIFY(pick(line));
+        QCOMPARE(rig.message(), u"'Line' does not go here: click a solid that is not a gem"_s);
+    }
+
+    // With no form open, or one that needs nothing selected, a click is the
+    // selection's.
+    void a_click_is_the_selections_without_slots() {
+        Rig rig;
+        const auto box = rig.add(u"box 1 1 1"_s);
+        QVERIFY(!rig.tool.take_pick(box, SelectMode::Replace));
+        rig.tool.open_form("ring shank");
+        QVERIFY(!rig.tool.take_pick(box, SelectMode::Replace));
+        rig.tool.open_form("cutter");
+        QVERIFY(rig.tool.take_pick(box, SelectMode::Replace));
+        rig.tool.close_form();
+        QVERIFY(!rig.tool.take_pick(box, SelectMode::Replace));
+    }
+
+    // What is selected before the button fills the slots it suits; the rest
+    // is let go, then and whenever the selection changes.
+    void a_selection_fills_the_slots() {
+        Rig rig;
+        const auto gem = rig.add_gem(u"2"_s, 5);
+        const auto line = rig.add(u"line 0,0,0 5,5,5"_s);
+        const auto box = rig.add(u"box 10 10 10"_s);
+        const auto second = rig.add_gem(u"3"_s, 15);
+        rig.document.set_selection(std::array{second, line, box, gem});
+        rig.tool.open_form("cut gems");
+        QCOMPARE(rig.selected(), (std::vector{box, second, gem}));
+        QVERIFY(rig.button(u"create"_s).isEnabled());
+        rig.tool.open_form("halo");
+        QCOMPARE(rig.selected(), std::vector{second});
+        rig.tool.open_form("cutter");
+        rig.document.select_all();
+        QCOMPARE(rig.selected(), (std::vector{second, gem}));
+        // One that leaves the design leaves its slot.
+        rig.document.set_selection(std::array{second});
+        rig.document.undo();
+        QCOMPARE(rig.slot(0), u"Click one or more"_s);
+        QVERIFY(!rig.button(u"create"_s).isEnabled());
+        // Closed, the form lets the selection be.
+        rig.tool.close_form();
+        rig.document.set_selection(std::array{line, box});
+        QCOMPARE(rig.selected(), (std::vector{line, box}));
+    }
+
+    // Each form that works on gems runs the line a person would type, and
+    // makes the same objects.
+    void a_setting_is_the_one_typed_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<QString>("line");
+        QTest::newRow("cutter") << u"cutter"_s << u"cutter"_s;
+        QTest::newRow("cut gems") << u"cut gems"_s << u"cut gems"_s;
+        QTest::newRow("head") << u"head"_s << u"head"_s;
+    }
+    void a_setting_is_the_one_typed() {
+        QFETCH(QString, command);
+        QFETCH(QString, line);
+        const auto made_by = [](Rig& rig, const auto& run) {
+            const auto metal = rig.add(u"box 10 10 1"_s);
+            const auto gem = rig.add_gem(u"1"_s, 5);  // The fewest stones about it.
+            // Picked in the other order than `cut gems` takes them.
+            rig.document.set_selection(std::array{gem, metal});
+            run(rig, metal, gem);
+            if (!wait_for_job(rig.document)) {
+                qFatal("The job does not end");
+            }
+            std::vector<std::pair<std::string, double>> made;
+            for (const geometry::Object& object : rig.objects()) {
+                made.emplace_back(object.name, geometry::volume(object.shape).value_or(-1.0));
+            }
+            return made;
+        };
+        Rig rig;
+        const auto by_form =
+            made_by(rig, [&command](Rig& in, geometry::ObjectId, geometry::ObjectId) {
+                in.tool.open_form(command.toStdString());
+                in.create();
+                QVERIFY(in.document.busy());
+            });
+        QCOMPARE(rig.run_lines().last(), line);
+        QVERIFY2(!rig.tool.is_open(), qPrintable(rig.message()));
+        Rig typed;
+        const auto by_line = made_by(
+            typed, [&command, &line](Rig& in, geometry::ObjectId metal, geometry::ObjectId gem) {
+                if (command == u"cut gems") {
+                    in.document.set_selection(std::array{metal, gem});
+                } else {
+                    in.document.set_selection(std::array{gem});
+                }
+                in.commands.run(line);
+            });
+        QCOMPARE(by_form, by_line);
+        QCOMPARE(by_form.size(), command == u"cut gems" ? 2U : 3U);
+    }
+
+    // A head's prongs are the stone's own until they are chosen, and its wire
+    // the prongs' until that is too: each box shows what it opens.
+    void a_head_takes_what_is_ticked() {
+        Rig rig;
+        rig.document.set_selection(std::array{rig.add_gem(u"2"_s, 0)});
+        rig.tool.open_form("head");
+        auto& prongs = child<QCheckBox>(rig.tool, u"tool_prongs_on"_s);
+        auto& wire = child<QCheckBox>(rig.tool, u"tool_wire_on"_s);
+        QVERIFY(wire.isHidden());
+        QVERIFY(rig.number(u"prongs"_s).isHidden());
+        prongs.click();
+        QVERIFY(!wire.isHidden());
+        QVERIFY(!rig.number(u"prongs"_s).isHidden());
+        QVERIFY(rig.number(u"wire"_s).isHidden());
+        rig.number(u"prongs"_s).setValue(3);
+        wire.click();
+        QVERIFY(!rig.number(u"wire"_s).isHidden());
+        rig.create();
+        QVERIFY(wait_for_job(rig.document));
+        QCOMPARE(rig.run_lines().last(), u"head 3 0.8"_s);
+        QVERIFY(!rig.tool.is_open());
+        // Without the first box, neither is said, and the second is kept.
+        rig.tool.open_form("head");
+        child<QCheckBox>(rig.tool, u"tool_prongs_on"_s).click();
+        QVERIFY(child<QCheckBox>(rig.tool, u"tool_wire_on"_s).isHidden());
+        QVERIFY(rig.number(u"wire"_s).isHidden());
+        rig.create();
+        QVERIFY(wait_for_job(rig.document));
+        QCOMPARE(rig.run_lines().last(), u"head"_s);
+        rig.tool.open_form("head");
+        child<QCheckBox>(rig.tool, u"tool_prongs_on"_s).click();
+        QVERIFY(child<QCheckBox>(rig.tool, u"tool_wire_on"_s).isChecked());
+    }
+
+    // While its job runs the form has Stop in the place of Create, which
+    // leaves the design as it was and the form as filled in; another command
+    // run meanwhile is not taken for its own.
+    void stop_ends_the_job() {
+        Rig rig;
+        const auto small = rig.add_gem(u"1"_s, 20);
+        rig.document.set_selection(std::array{rig.add_gem(u"6.5"_s, 0)});
+        rig.tool.open_form("halo");
+        rig.number(u"gap"_s).setValue(0.1);
+        QVERIFY(rig.button(u"end"_s).isHidden());
+        rig.create();
+        QCOMPARE(rig.run_lines().last(), u"halo 1.3 0.1"_s);
+        QVERIFY(rig.document.busy());
+        QVERIFY(rig.button(u"create"_s).isHidden());
+        QCOMPARE(rig.button(u"end"_s).text(), u"Stop"_s);
+        QVERIFY(!rig.button(u"end"_s).isHidden());
+        QVERIFY(!rig.number(u"size"_s).isEnabled());
+        QCOMPARE(rig.message(), u"Halo…"_s);
+        rig.commands.run(u"zoom extents"_s);
+        rig.commands.run(u"box 1 1 1"_s);  // Refused: busy.
+        QVERIFY(rig.tool.is_open());
+        QVERIFY(rig.button(u"create"_s).isHidden());
+        // Nor do clicks change what it is made about, or what it says.
+        const std::vector<geometry::ObjectId> picked = rig.selected();
+        QVERIFY(rig.tool.take_pick(small, SelectMode::Replace));
+        QVERIFY(rig.tool.take_pick(picked.front(), SelectMode::Remove));
+        QCOMPARE(rig.selected(), picked);
+        QCOMPARE(rig.message(), u"Halo…"_s);
+
+        rig.button(u"end"_s).click();
+        QVERIFY(wait_for_job(rig.document));
+        QVERIFY(rig.tool.is_open());
+        QCOMPARE(rig.objects().size(), 2U);
+        QCOMPARE(rig.message(), u"Cancelled"_s);
+        QVERIFY(!rig.button(u"create"_s).isHidden());
+        QVERIFY(rig.button(u"end"_s).isHidden());
+        QVERIFY(rig.number(u"size"_s).isEnabled());
+        QCOMPARE(rig.number(u"gap"_s).value(), 0.1);
+        QVERIFY2(rig.slot(0).startsWith(u"Round 6.50"), qPrintable(rig.slot(0)));
+        // And one can be made after all: about the small one, which is quick.
+        QVERIFY(rig.tool.take_pick(small, SelectMode::Replace));
+        QCOMPARE(rig.message(), QString{});
+        rig.create();
+        // A second Enter is neither Create again nor Stop: the job lands.
+        QTest::keyClick(&rig.tool, Qt::Key_Return);
+        QVERIFY(wait_for_job(rig.document));
+        QVERIFY2(!rig.tool.is_open(), qPrintable(rig.message()));
+        QVERIFY(rig.objects().size() > 5U);
+        QCOMPARE(rig.run_lines().count(u"halo 1.3 0.1"_s), 2);
+    }
+
+    // Closed while its job runs, the job goes on, and what comes of it is no
+    // other form's.
+    void a_form_closed_leaves_its_job() {
+        Rig rig;
+        rig.document.set_selection(std::array{rig.add_gem(u"2"_s, 0)});
+        rig.tool.open_form("cutter");
+        rig.create();
+        QVERIFY(rig.document.busy());
+        rig.button(u"close"_s).click();
+        QVERIFY(!rig.tool.is_open());
+        rig.tool.open_form("halo");
+        QVERIFY(rig.button(u"end"_s).isHidden());
+        // Refused as a typed one is, and nothing lost.
+        rig.create();
+        QVERIFY2(rig.message().startsWith(u"Busy: Cutters"), qPrintable(rig.message()));
+        QVERIFY(rig.tool.is_open());
+        QVERIFY(wait_for_job(rig.document));
+        QCOMPARE(rig.objects().size(), 2U);
+        QVERIFY(rig.tool.is_open());
+        QVERIFY(!rig.button(u"create"_s).isHidden());
+    }
+
     // The wheel, turned to scroll past, changes no field.
     void the_wheel_changes_nothing() {
         Rig rig;
@@ -511,6 +822,51 @@ private Q_SLOTS:
         QCOMPARE(shown.document.document().model().objects().size(), 1U);
     }
 
+    // In a window, with a form that has slots open, a click in a view fills
+    // one and a double-click takes that back; with none open a click selects
+    // as ever. Made, the command line has the focus again.
+    void a_click_in_a_view_fills_a_slot() {
+        Shown shown;
+        QVERIFY(shown.open());
+        shown.commands.run(u"box 10 10 1"_s);
+        const auto box = shown.document.document().model().objects().front().id;
+        for (const QString& at : {u"5,5,5"_s, u"-5,-5,5"_s}) {
+            shown.commands.run(u"gem round 2"_s);
+            type_line(shown.commands, at);
+            shown.commands.escape();
+        }
+        const auto ids = [&shown] {
+            const auto held = shown.document.selection().ids();
+            return std::vector<geometry::ObjectId>{held.begin(), held.end()};
+        };
+        const auto click = [&shown](float x, float y) {
+            Q_EMIT shown.window.viewports().clicked(click_from_above(x, y), Qt::NoModifier);
+        };
+        const auto objects = shown.document.document().model().objects();
+        const geometry::ObjectId gem = objects[1].id;
+        const geometry::ObjectId second = objects[2].id;
+        click(2.0F, 2.0F);
+        QCOMPARE(ids(), std::vector{box});
+        shown.press(u"cmd_cutter"_s);
+        QVERIFY(ids().empty());
+        QCOMPARE(QApplication::focusWidget(), &shown.tool);
+        click(5.0F, 5.0F);
+        click(2.0F, 2.0F);  // The box: refused.
+        click(-5.0F, -5.0F);
+        QCOMPARE(ids(), (std::vector{gem, second}));
+        Q_EMIT shown.window.viewports().click_withdrawn();
+        QCOMPARE(ids(), std::vector{gem});
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QVERIFY(shown.document.busy());
+        QVERIFY(wait_for_job(shown.document));
+        QVERIFY(!shown.tool.is_open());
+        QCOMPARE(last_logged(shown.commands), u"Added 1 cutter"_s);
+        QCOMPARE(QApplication::focusWidget(),
+                 &child<QLineEdit>(shown.commands, u"command_input"_s));
+        click(-5.0F, -5.0F);
+        QCOMPARE(ids(), std::vector{second});
+    }
+
     // With the Properties dock closed, the button opens it; and typed, the
     // same command still asks for its arguments one at a time.
     void a_closed_dock_opens_for_the_form() {
@@ -527,6 +883,39 @@ private Q_SLOTS:
         type_line(shown.commands, u"ring rail"_s);
         QVERIFY(shown.commands.waiting());
         QCOMPARE(last_logged(shown.commands), u"Scale:"_s);
+    }
+
+    // The form closes with its dock: it would go on taking the clicks in the
+    // views with nothing on the screen to say so. Behind another dock's tab,
+    // or floated, it stays.
+    void a_form_closes_with_its_dock() {
+        Shown shown;
+        QVERIFY(shown.open());
+        auto* const dock = shown.window.findChild<Shown::DockWidget*>(u"properties"_s);
+        QVERIFY(dock != nullptr);
+        shown.commands.run(u"box 10 10 2"_s);
+        shown.press(u"cmd_cutter"_s);
+        dock->setFloating(true);
+        QTest::qWait(50);
+        QVERIFY(shown.tool.is_open());
+        dock->setFloating(false);
+        QTest::qWait(50);
+        QVERIFY(shown.tool.is_open());
+        auto* const layers = shown.window.findChild<Shown::DockWidget*>(u"layers"_s);
+        QVERIFY(layers != nullptr);
+        dock->addDockWidgetAsTab(layers);
+        layers->setAsCurrentTab();
+        QTest::qWait(50);
+        QVERIFY(!shown.tool.isVisible());
+        QVERIFY(shown.tool.is_open());
+
+        dock->close();
+        QVERIFY(!shown.tool.is_open());
+        Q_EMIT shown.window.viewports().clicked(click_from_above(5.0F, 5.0F), Qt::NoModifier);
+        QCOMPARE(shown.document.selection().ids().size(), 1U);
+        // Opened again, the dock has the properties.
+        dock->open();
+        QTRY_VERIFY(shown.properties.isVisible());
     }
 
     // Esc ends one thing at a time: the command that waits, the job, the

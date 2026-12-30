@@ -422,12 +422,18 @@ from a `.lilivy` file.
   the commands stays in `core` (`CommandRegistry`).
 - **Forms (ADR033):** `form_of` (`command_form.hpp`) gives the form of a
   command that takes values: a field for each argument, in order, its ranges
-  and lists read from `core`. So far `ring shank`, `ring rail` and
-  `ring profile` have one. `ToolPanel` shows it in the Properties dock, in the
+  and lists read from `core`, and a slot for each thing it needs selected
+  (`FormSlot`). The commands of the Rings and Settings tabs, `cutter` and
+  `cut gems` have one. `ToolPanel` shows it in the Properties dock, in the
   place of `PropertiesPanel`, and its Create hands the line `compose_line`
   writes to `CommandPanel::run`: a form makes no edit of its own.
   `CommandPanel::settled` says what came of the line, on which the form closes
-  and keeps its values (`tool/…` in the settings), or stays with the reason.
+  and keeps its values (`tool/…` in the settings), or stays with the reason;
+  for a command that starts a job that is when the job lands, and Stop is in
+  the place of Create until then. While a form with slots is open, the
+  selection is what fills them (`fill_slots`, `form_slots.hpp`), in the order
+  the command takes. A form closes with its dock, since it would go on taking
+  clicks unseen.
 - **The viewport:** `Viewport` is a `QOpenGLWidget` on an OpenGL 4.5 core
   context, drawing `SceneItem`s — an object's id and revision, references to
   its `core::Mesh` and `core::Wireframe`, and a colour — with its own shaders
@@ -452,8 +458,8 @@ from a `.lilivy` file.
   emits `hovered`, in the terms of a click, and `set_marker` puts a small
   square and a word on a model point: where a click would put a point, and
   what it would snap to.
-- **The gumball:** while something is selected and no command waits,
-  every view draws a manipulator at the selection's bounds centre (three
+- **The gumball:** while something is selected, no command waits and no form
+  is open, every view draws a manipulator at the selection's bounds centre (three
   arrows, three rings, three scale squares, a constant size in pixels).
   `ui::Gumball` turns a drag of a handle into a `core::Transform` and
   **previews outside the document**: each view draws the selected objects
@@ -467,7 +473,9 @@ from a `.lilivy` file.
   a `PickRequest` (the camera's ray through the cursor, and the cursor on the
   screen); the main window hands it to `ui::pick`, which runs `core`'s
   arithmetic over the model's meshes and edges, and the result changes the
-  controller's `Selection` (plain click replaces, Shift adds, Ctrl removes).
+  controller's `Selection` (plain click replaces, Shift adds, Ctrl removes),
+  unless a form with slots is open: the click is then offered to it
+  (`ToolPanel::take_pick`), and adds what a slot takes.
   It picks only what the view shows: the ray starts on the near clip plane,
   an edge counts only beyond it, and a locked object, drawn but not
   selectable, hides what is behind it. A double-click, whose first click Qt

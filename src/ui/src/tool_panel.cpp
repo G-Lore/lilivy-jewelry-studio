@@ -2,6 +2,7 @@
 #include "lilivy/ui/tool_panel.hpp"
 
 #include <QAction>
+#include <QApplication>
 #include <QByteArrayView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -23,19 +24,28 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "lilivy/geometry/document.hpp"
+#include "lilivy/geometry/model.hpp"
 #include "lilivy/ui/command_actions.hpp"
 #include "lilivy/ui/command_form.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/decimal_spin_box.hpp"
+#include "lilivy/ui/document_controller.hpp"
+#include "lilivy/ui/form_slots.hpp"
+#include "lilivy/ui/geometry_jobs.hpp"
 #include "lilivy/ui/icons.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/panel_text.hpp"
 #include "lilivy/ui/scrolling_panel.hpp"
+#include "lilivy/ui/selection.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -118,12 +128,38 @@ FormValues first_values(const CommandForm& form) {
     return values;
 }
 
+/// Every object in `filled`, in the slots' order.
+std::vector<geometry::ObjectId> joined(const FilledSlots& filled) {
+    std::vector<geometry::ObjectId> all;
+    for (const std::vector<geometry::ObjectId>& held : filled) {
+        all.insert(all.end(), held.begin(), held.end());
+    }
+    return all;
+}
+
+/// That `object` is not what a slot of `kind` takes, and what is.
+QString wrong_kind(const geometry::Object& object, SlotKind kind) {
+    const QString name = QString::fromStdString(object.name);
+    switch (kind) {
+        case SlotKind::Solid:
+            return ToolPanel::tr("'%1' does not go here: click a solid that is not a gem")
+                .arg(name);
+        case SlotKind::Gem:
+            return ToolPanel::tr("'%1' does not go here: click a gem").arg(name);
+    }
+    std::unreachable();
+}
+
 }  // namespace
 
-ToolPanel::ToolPanel(CommandPanel& commands, const CommandActions& actions)
-    : commands_{&commands}, actions_{&actions} {
+ToolPanel::ToolPanel(CommandPanel& commands, const CommandActions& actions,
+                     DocumentController& document)
+    : commands_{&commands}, actions_{&actions}, document_{&document} {
     setObjectName(u"tool_panel"_s);
     connect(commands_, &CommandPanel::settled, this, &ToolPanel::settled);
+    connect(document_, &DocumentController::selection_changed, this, &ToolPanel::fit_selection);
+    // An object's name, and what it is.
+    connect(document_, &DocumentController::changed, this, &ToolPanel::fit_selection);
 }
 
 void ToolPanel::open_form(std::string_view command) {
@@ -135,11 +171,16 @@ void ToolPanel::open_form(std::string_view command) {
         build(*form);
     }
     open_ = true;
+    fit_selection();
     // First, so that the field is shown by the time it is given the focus.
     Q_EMIT this->opened();
-    const Row& first = rows_.front();
-    QWidget* const field = first.list != nullptr ? static_cast<QWidget*>(first.list) : first.number;
-    field->setFocus(Qt::OtherFocusReason);
+    // With no field, the panel has it, where Enter is Create all the same.
+    QWidget* first = this;
+    if (!rows_.empty()) {
+        const Row& row = rows_.front();
+        first = row.tick != nullptr ? row.tick : field_of(row);
+    }
+    first->setFocus(Qt::OtherFocusReason);
 }
 
 void ToolPanel::close_form() {
@@ -151,9 +192,109 @@ void ToolPanel::close_form() {
     Q_EMIT this->closed();
 }
 
+bool ToolPanel::take_pick(std::optional<geometry::ObjectId> picked, SelectMode mode) {
+    if (!open_ || form_->slots.empty()) {
+        return false;
+    }
+    if (stage_ != Stage::Asking) {
+        return true;  // The slots are closed, as the fields are.
+    }
+    if (mode == SelectMode::Remove) {
+        return false;
+    }
+    if (!picked) {
+        return true;
+    }
+    const auto object = document_->document().model().object(*picked);
+    if (!object) {
+        return true;
+    }
+    if (document_->selection().contains(*picked)) {
+        say(tr("'%1' is picked already: Ctrl+click lets it go")
+                .arg(QString::fromStdString(object->get().name)));
+        return true;
+    }
+    FilledSlots held = filled();
+    std::optional<std::size_t> into;
+    std::size_t asked = held.size() - 1;  // The slot a refusal speaks of.
+    for (std::size_t index = held.size(); index > 0; --index) {
+        const FormSlot& slot = form_->slots[index - 1];
+        const bool room = slot.several || held.at(index - 1).empty();
+        if (held.at(index - 1).empty()) {
+            asked = index - 1;
+        }
+        // The first with room, else the last there is.
+        if (suits(object->get(), slot.kind) && (room || !into)) {
+            into = index - 1;
+        }
+    }
+    if (!into) {
+        say(wrong_kind(object->get(), form_->slots[asked].kind));
+        return true;
+    }
+    std::vector<geometry::ObjectId>& slot = held.at(*into);
+    if (!form_->slots[*into].several) {
+        slot.clear();
+    }
+    slot.push_back(*picked);
+    say({});
+    document_->set_selection(joined(held));
+    return true;
+}
+
+FilledSlots ToolPanel::filled() const {
+    return fill_slots(form_->slots, document_->document().model(), document_->selection().ids());
+}
+
+void ToolPanel::fit_selection() {
+    if (!open_ || form_->slots.empty()) {
+        return;
+    }
+    const FilledSlots held = filled();
+    // Heard here again if it changes anything, and then it does not.
+    document_->set_selection(joined(held));
+    for (std::size_t index = 0; index < held.size(); ++index) {
+        const std::vector<geometry::ObjectId>& ids = held.at(index);
+        QLabel& shown = *slots_.at(index);
+        if (ids.empty()) {
+            show_text(shown,
+                      form_->slots[index].several ? tr("Click one or more") : tr("Click one"));
+        } else if (ids.size() > 1) {
+            show_text(shown, tr("%1 picked").arg(ids.size()));
+        } else if (const auto object = document_->document().model().object(ids.front())) {
+            show_name(shown, QString::fromStdString(object->get().name));
+        }
+    }
+    create_->setEnabled(std::ranges::none_of(held, &std::vector<geometry::ObjectId>::empty));
+}
+
+void ToolPanel::say(const QString& text) {
+    show_text(*message_, text);
+    message_->setVisible(!text.isEmpty());
+    if (!text.isEmpty()) {
+        // Once it has its place: a low dock may not reach down to it.
+        QTimer::singleShot(0, message_, [this] { ensureWidgetVisible(message_); });
+    }
+}
+
+void ToolPanel::enter(Stage stage) {
+    stage_ = stage;
+    const bool asking = stage != Stage::Working;
+    // Not to whatever comes after a field that closes or a button that goes,
+    // which may be Stop or Close: the next Enter would press it.
+    const QWidget* const focus = QApplication::focusWidget();
+    if (asking ? focus == end_ : isAncestorOf(focus)) {
+        setFocus(Qt::OtherFocusReason);
+    }
+    asked_->setEnabled(asking);
+    create_->setVisible(asking);
+    end_->setVisible(!asking);
+}
+
 void ToolPanel::build(const CommandForm& form) {
     form_ = &form;
     sent_.reset();
+    slots_.clear();
     rows_.clear();
     // Later: what asks for another form may be a child of the old one.
     if (QWidget* const old = takeWidget(); old != nullptr) {
@@ -181,39 +322,74 @@ void ToolPanel::build(const CommandForm& form) {
         column.addWidget(&heading);
     }
 
-    auto& holder = make_child<QWidget>(content);
-    column.addWidget(&holder);
-    auto& layout = make_child<QFormLayout>(holder);
-    holder.setLayout(&layout);
-    layout.setContentsMargins({});
-    layout.setVerticalSpacing(kGap);
-    layout.setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    asked_ = &make_child<QWidget>(content);
+    column.addWidget(asked_);
+    layout_ = &make_child<QFormLayout>(*asked_);
+    asked_->setLayout(layout_);
+    layout_->setContentsMargins({});
+    layout_->setVerticalSpacing(kGap);
+    layout_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    slots_.reserve(form.slots.size());
+    for (const FormSlot& slot : form.slots) {
+        add_slot(slot);
+    }
     rows_.reserve(form.fields.size());
     for (const FormField& field : form.fields) {
-        add_row(holder, layout, field);
+        add_row(field);
     }
     meant_ = values();
+    show_rows();
 
-    auto& buttons = make_child<QWidget>(content);
-    column.addWidget(&buttons);
-    auto& row = make_child<QHBoxLayout>(buttons);
-    buttons.setLayout(&row);
-    row.setContentsMargins({});
-    connect(&add_button(buttons, row, u"tool_create"_s, tr("Create")), &QPushButton::clicked, this,
-            &ToolPanel::create);
-    connect(&add_button(buttons, row, u"tool_close"_s, tr("Close")), &QPushButton::clicked, this,
-            &ToolPanel::close_form);
-    row.addStretch();
+    add_buttons(content);
     message_ = &panel_text(content, u"tool_message"_s);
     message_->setVisible(false);
     column.addWidget(message_);
     column.addStretch();
+    enter(Stage::Asking);
     // The scroll area owns its widget from here on.
     setWidget(&content);
 }
 
-void ToolPanel::add_row(QWidget& holder, QFormLayout& layout, const FormField& field) {
+void ToolPanel::add_buttons(QWidget& content) {
+    auto& buttons = make_child<QWidget>(content);
+    content.layout()->addWidget(&buttons);
+    auto& row = make_child<QHBoxLayout>(buttons);
+    buttons.setLayout(&row);
+    row.setContentsMargins({});
+    create_ = &add_button(buttons, row, u"tool_create"_s, tr("Create"));
+    connect(create_, &QPushButton::clicked, this, &ToolPanel::create);
+    end_ = &add_button(buttons, row, u"tool_end"_s, tr("Stop"));
+    connect(end_, &QPushButton::clicked, this, &ToolPanel::end);
+    connect(&add_button(buttons, row, u"tool_close"_s, tr("Close")), &QPushButton::clicked, this,
+            &ToolPanel::close_form);
+    row.addStretch();
+}
+
+void ToolPanel::add_slot(const FormSlot& slot) {
+    const QString title = form_text(slot.title);
+    QLabel& shown = panel_text(*asked_, u"tool_slot_%1"_s.arg(slots_.size()));
+    layout_->addRow(&make_child<QLabel>(*asked_, title), &shown);
+    slots_.push_back(&shown);
+}
+
+QWidget* ToolPanel::field_of(const Row& row) {
+    return row.list != nullptr ? static_cast<QWidget*>(row.list) : row.number;
+}
+
+void ToolPanel::show_rows() {
+    bool shown = true;
+    for (const Row& row : rows_) {
+        if (row.tick != nullptr) {
+            layout_->setRowVisible(row.tick, shown);
+            shown = shown && row.tick->isChecked();
+        }
+        layout_->setRowVisible(field_of(row), shown);
+    }
+}
+
+void ToolPanel::add_row(const FormField& field) {
     const QSettings settings;
+    QWidget& holder = *asked_;
     const QString name = u"tool_"_s + underscored(field.key);
     const QString kept = settings.value(setting_of(*form_, field)).toString();
     Row row{.field = &field, .list = nullptr, .number = nullptr, .tick = nullptr};
@@ -222,9 +398,9 @@ void ToolPanel::add_row(QWidget& holder, QFormLayout& layout, const FormField& f
         row.tick = &make_child<QCheckBox>(holder, text);
         row.tick->setObjectName(name + u"_on"_s);
         row.tick->setChecked(settings.value(tick_setting_of(*form_, field), false).toBool());
-        layout.addRow(row.tick);
+        connect(row.tick, &QCheckBox::toggled, this, &ToolPanel::show_rows);
+        layout_->addRow(row.tick);
     }
-    QWidget* shown = nullptr;
     if (field.kind == FieldKind::Choice) {
         row.list = &make_child<QComboBox>(holder);
         fill(row, kept, first_values(*form_));
@@ -235,31 +411,20 @@ void ToolPanel::add_row(QWidget& holder, QFormLayout& layout, const FormField& f
             connect(row.list, &QComboBox::activated, this,
                     [this, index = rows_.size()] { chosen(index); });
         }
-        shown = row.list;
     } else {
         row.number = &make_child<DecimalSpinBox>(holder);
         show_as(*row.number, field.kind);
         row.number->setRange(field.range.least, field.range.most);
         row.number->setValue(number_in(kept, field).value_or(qstring(field.first).toDouble()));
-        shown = row.number;
     }
+    QWidget* const shown = field_of(row);
     shown->setObjectName(name);
     keep_from_wheel(*shown);
     const QString title = form_text(field.title);
     auto& label = make_child<QLabel>(holder, title);
     label.setBuddy(shown);
-    layout.addRow(&label, shown);
+    layout_->addRow(&label, shown);
     rows_.push_back(row);
-
-    // Under the last tick box there is, this field shows while it is on.
-    const auto last = std::ranges::find_if(rows_.rbegin(), rows_.rend(),
-                                           [](const Row& each) { return each.tick != nullptr; });
-    if (last != rows_.rend()) {
-        const QCheckBox* const tick = last->tick;
-        layout.setRowVisible(shown, tick->isChecked());
-        connect(tick, &QCheckBox::toggled, &layout,
-                [&layout, shown](bool on) { layout.setRowVisible(shown, on); });
-    }
 }
 
 void ToolPanel::fill(const Row& row, const QString& word, const FormValues& before) {
@@ -305,33 +470,47 @@ FormValues ToolPanel::values() const {
 }
 
 void ToolPanel::create() {
-    if (!open_ || form_ == nullptr) {
+    if (!open_ || stage_ != Stage::Asking || !create_->isEnabled()) {
         return;
     }
-    message_->setVisible(false);
+    say({});
     // One that waits ends here, before the form listens for its own line.
     if (commands_->waiting()) {
         commands_->escape();
     }
     sent_ = values();
+    stage_ = Stage::Running;
     commands_->run(compose_line(*form_, *sent_));
+    if (stage_ == Stage::Running) {
+        // It has not settled: a job goes on with it.
+        enter(Stage::Working);
+        say(tr("%1…").arg(document_->jobs().title()));
+    }
+}
+
+void ToolPanel::end() {
+    if (stage_ == Stage::Working) {
+        // The job says so when it ends (`settled`).
+        document_->jobs().cancel();
+    }
 }
 
 void ToolPanel::settled(const QString& text, bool done) {
     if (!sent_) {
         return;  // A line that was typed, or another button's.
     }
+    if (stage_ == Stage::Working && document_->busy()) {
+        return;  // One run beside the job, which goes on.
+    }
     const FormValues sent = std::move(*sent_);
     sent_.reset();
+    enter(Stage::Asking);
     if (done) {
         keep(sent);
         close_form();
         return;
     }
-    show_text(*message_, text);
-    message_->setVisible(true);
-    // Once it has its place: a low dock may not reach down to it.
-    QTimer::singleShot(0, message_, [this] { ensureWidgetVisible(message_); });
+    say(text);
 }
 
 void ToolPanel::keep(const FormValues& values) const {
@@ -341,10 +520,12 @@ void ToolPanel::keep(const FormValues& values) const {
         if (row.tick != nullptr) {
             settings.setValue(tick_setting_of(*form_, *row.field), held != values.end());
         }
-        // One left out keeps the value it had before.
-        if (held != values.end()) {
-            settings.setValue(setting_of(*form_, *row.field), held->second);
+        // One left out keeps the value it had before, and those after it are
+        // left out too.
+        if (held == values.end()) {
+            break;
         }
+        settings.setValue(setting_of(*form_, *row.field), held->second);
     }
 }
 

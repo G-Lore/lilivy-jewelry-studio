@@ -20,6 +20,7 @@
 
 #include "lilivy/core/ring_profile.hpp"
 #include "lilivy/core/ring_size.hpp"
+#include "lilivy/core/setting.hpp"
 
 namespace lilivy::ui {
 namespace {
@@ -171,9 +172,63 @@ constexpr std::array kShankFields{kScale,     kSize,     kProfile,     kWidth,
 constexpr std::array kRailFields{kScale, kSize};
 constexpr std::array kProfileFields{kProfile, kWidth, kThickness};
 
-constexpr std::array kForms{CommandForm{.command = "ring shank", .fields = kShankFields},
-                            CommandForm{.command = "ring rail", .fields = kRailFields},
-                            CommandForm{.command = "ring profile", .fields = kProfileFields}};
+// What a head and a halo are made to when nothing is said is the stone's own
+// affair (`core::ProngSpec::standard`): the first values here are only where
+// a person starts from.
+constexpr FormField kProngs{
+    .key = "prongs",
+    .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Prongs"),
+    .kind = FieldKind::Count,
+    .first = "4",
+    .range = {.least = core::ProngSpec::kCountMinimum, .most = core::ProngSpec::kCountMaximum},
+    .optional = true,
+    .tick = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Choose the prongs")};
+constexpr FormField kWire{
+    .key = "wire",
+    .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Prong wire"),
+    .kind = FieldKind::Length,
+    .first = "0.8",
+    .range = {.least = core::ProngSpec::kWireMinimum, .most = core::ProngSpec::kWireMaximum},
+    .optional = true,
+    .tick = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Choose the wire")};
+constexpr FormField kHaloStone{
+    .key = "size",
+    .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Stone diameter"),
+    .kind = FieldKind::Length,
+    .first = "1.3",
+    .range = {.least = core::HaloSpec::kStoneMinimum, .most = core::HaloSpec::kStoneMaximum}};
+constexpr FormField kHaloGap{.key = "gap",
+                             .title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Gap"),
+                             .kind = FieldKind::Length,
+                             .first = "0.15",
+                             .range = {.least = 0.0, .most = core::HaloSpec::kGapMaximum},
+                             .optional = true};
+
+constexpr std::array kHeadFields{kProngs, kWire};
+constexpr std::array kHaloFields{kHaloStone, kHaloGap};
+
+constexpr FormSlot kMetal{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Metal"),
+                          .kind = SlotKind::Solid,
+                          .several = false};
+constexpr FormSlot kOneGem{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Gem"),
+                           .kind = SlotKind::Gem,
+                          .several = false};
+constexpr FormSlot kGems{.title = QT_TRANSLATE_NOOP("lilivy::ui::CommandForm", "Gems"),
+                         .kind = SlotKind::Gem,
+                         .several = true};
+
+constexpr std::array kGemsAlone{kGems};
+constexpr std::array kGemAlone{kOneGem};
+constexpr std::array kMetalAndGems{kMetal, kGems};
+
+constexpr std::array kForms{
+    CommandForm{.command = "ring shank", .fields = kShankFields, .slots = {}},
+    CommandForm{.command = "ring rail", .fields = kRailFields, .slots = {}},
+    CommandForm{.command = "ring profile", .fields = kProfileFields, .slots = {}},
+    CommandForm{.command = "cutter", .fields = {}, .slots = kGemsAlone},
+    CommandForm{.command = "cut gems", .fields = {}, .slots = kMetalAndGems},
+    CommandForm{.command = "head", .fields = kHeadFields, .slots = kGemsAlone},
+    CommandForm{.command = "halo", .fields = kHaloFields, .slots = kGemAlone}};
 
 }  // namespace
 
