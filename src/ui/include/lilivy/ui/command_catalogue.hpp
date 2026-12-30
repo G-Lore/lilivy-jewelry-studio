@@ -369,7 +369,7 @@ inline constexpr std::array kCommands{
         .group = 1,
         .quick = false,
         .changes = Changes::Document,
-        .needs = Needs::Selection},
+        .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "cutter",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Cutter"),
@@ -461,7 +461,7 @@ inline constexpr std::array kCommands{
         .group = 1,
         .quick = false,
         .changes = Changes::Document,
-        .needs = Needs::Selection},
+        .needs = Needs::Nothing},
     CommandDescriptor{
         .name = "render",
         .label = QT_TRANSLATE_NOOP("lilivy::ui::CommandActions", "Render"),

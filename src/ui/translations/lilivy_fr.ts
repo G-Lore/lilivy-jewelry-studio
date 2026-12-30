@@ -2315,6 +2315,38 @@
         <source>Stone diameter</source>
         <translation>Diamètre des pierres</translation>
     </message>
+    <message>
+        <source>Cut</source>
+        <translation>Taille</translation>
+    </message>
+    <message>
+        <source>Stone</source>
+        <translation>Pierre</translation>
+    </message>
+    <message>
+        <source>Depth</source>
+        <translation>Profondeur</translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation>Diamètre</translation>
+    </message>
+    <message>
+        <source>Object</source>
+        <translation>Objet</translation>
+    </message>
+    <message>
+        <source>Curve</source>
+        <translation>Courbe</translation>
+    </message>
+    <message>
+        <source>Region</source>
+        <translation>Région</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>Longueur</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::CommandPanel</name>
@@ -4591,6 +4623,18 @@
     <message>
         <source>%1…</source>
         <translation>%1…</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; does not go here: click a solid or a surface, not a gem</source>
+        <translation>« %1 » ne va pas ici : cliquez sur un solide ou une surface, pas sur une gemme</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; does not go here: click a curve</source>
+        <translation>« %1 » ne va pas ici : cliquez sur une courbe</translation>
+    </message>
+    <message>
+        <source>&apos;%1&apos; does not go here: click a closed curve that lies flat</source>
+        <translation>« %1 » ne va pas ici : cliquez sur une courbe fermée et plane</translation>
     </message>
 </context>
 <context>

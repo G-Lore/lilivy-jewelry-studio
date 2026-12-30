@@ -423,8 +423,8 @@ from a `.lilivy` file.
 - **Forms (ADR033):** `form_of` (`command_form.hpp`) gives the form of a
   command that takes values: a field for each argument, in order, its ranges
   and lists read from `core`, and a slot for each thing it needs selected
-  (`FormSlot`). The commands of the Rings and Settings tabs, `cutter` and
-  `cut gems` have one. `ToolPanel` shows it in the Properties dock, in the
+  (`FormSlot`). The commands of the Rings and Settings tabs, `cutter`,
+  `cut gems` and `gems along` have one. `ToolPanel` shows it in the Properties dock, in the
   place of `PropertiesPanel`, and its Create hands the line `compose_line`
   writes to `CommandPanel::run`: a form makes no edit of its own.
   `CommandPanel::settled` says what came of the line, on which the form closes

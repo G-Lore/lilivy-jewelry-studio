@@ -7,8 +7,10 @@
 #include <variant>
 
 #include "lilivy/core/gem.hpp"
+#include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/sweep.hpp"
 #include "lilivy/ui/command_form.hpp"
 
 namespace lilivy::ui {
@@ -16,8 +18,14 @@ namespace lilivy::ui {
 bool suits(const geometry::Object& object, SlotKind kind) {
     const bool gem = std::holds_alternative<core::Gem>(object.role);
     switch (kind) {
+        case SlotKind::Body:
+            return !gem && !geometry::is_curve(object.shape);
         case SlotKind::Solid:
             return !gem && geometry::is_solids(object.shape);
+        case SlotKind::Curve:
+            return geometry::is_curve(object.shape);
+        case SlotKind::FlatClosedCurve:
+            return geometry::is_flat_closed_curve(object.shape);
         case SlotKind::Gem:
             return gem;
     }
