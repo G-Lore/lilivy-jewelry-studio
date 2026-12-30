@@ -326,7 +326,7 @@ public:
 
     /// Runs `line` as if it had been typed and entered: echoed in the log,
     /// parsed, then run or, short of its arguments, asked for. A command
-    /// that waits is cancelled first, as Esc cancels it. The line is not
+    /// that waits ends first, as Esc ends it, and settles. The line is not
     /// added to the typed history, which Up recalls, and what is being typed
     /// stays. What a ribbon button does.
     void run(const QString& line);
@@ -392,8 +392,8 @@ Q_SIGNALS:
     /// nothing it was given was refused. Sent once for each line run, when it
     /// is over: as it returns, or, for one that waits, when the wait ends (a
     /// cancel is not done), or, for one that starts a job, when the job lands
-    /// or fails. A command run while that job goes on settles before it. A
-    /// wait that `run` cuts short says nothing: its own line does.
+    /// or fails, the document no longer busy. A command run while that job
+    /// goes on settles before it, the document busy still.
     void settled(const QString& text, bool done);
 
     /// `render` was run: a picture is wanted, made as `settings` says, and
@@ -673,6 +673,10 @@ private:
     void finish_surface_prompt();
     /// Ends the wait, changing nothing, and logs `why`.
     void cancel_prompt(const QString& why);
+    /// Ends the command that waits, if one does, as Esc does: a wait for
+    /// points on surfaces is finished, any other cancelled. Returns whether
+    /// one waited.
+    bool end_wait();
     /// Ends the wait: no command waits, nothing is drawn picked, and no
     /// view marks a point.
     void end_prompt();
