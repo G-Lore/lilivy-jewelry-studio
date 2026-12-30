@@ -63,12 +63,23 @@ void Gumball::set_enabled(bool enabled) {
     place();
 }
 
+void Gumball::stand_aside() {
+    aside_ = true;
+    cancel_drag();
+    place();
+}
+
+void Gumball::stand_back() {
+    aside_ = false;
+    place();
+}
+
 void Gumball::place() {
     const auto ids = document_->selection().ids();
     centre_.reset();
-    // While a command waits, a click is the command's; while a job runs,
-    // nothing moves.
-    if (enabled_ && !ids.empty() && !commands_->waiting() && !document_->busy()) {
+    // While a command waits or a form is open, a click is theirs; while a
+    // job runs, nothing moves.
+    if (enabled_ && !aside_ && !ids.empty() && !commands_->waiting() && !document_->busy()) {
         if (const auto box = bounds_of(document_->document().model(), ids)) {
             centre_ = centre_of(*box);
         }

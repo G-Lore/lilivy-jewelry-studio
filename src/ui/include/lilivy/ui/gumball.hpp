@@ -23,8 +23,8 @@ namespace lilivy::ui {
 
 /// The gumball: an on-screen manipulator that moves, turns and scales the
 /// selection, drawn by every view (`Viewport::set_gumball`) at the centre
-/// of the selected objects' bounds while something is selected and no
-/// command waits.
+/// of the selected objects' bounds while something is selected, no command
+/// waits and no form is open (`stand_aside`).
 ///
 /// A drag of a handle previews: every view draws the selected objects
 /// placed by the drag's transform (`Viewport::set_preview`, a model
@@ -59,6 +59,12 @@ public:
 
     /// Whether the gumball is shown where it belongs.
     [[nodiscard]] bool gumball_enabled() const noexcept { return enabled_; }
+
+    /// Hides the gumball, ending a drag going on, until `stand_back`: a form
+    /// is open, whose clicks in the views its handles would take. The switch
+    /// (`set_enabled`) stays as it is.
+    void stand_aside();
+    void stand_back();
 
 Q_SIGNALS:
     /// The drag's edit could not be made; `reason` is for a person to read.
@@ -96,6 +102,7 @@ private:
     std::optional<core::Point3> centre_;
     std::optional<Drag> drag_;
     bool enabled_ = true;
+    bool aside_ = false;
 };
 
 }  // namespace lilivy::ui

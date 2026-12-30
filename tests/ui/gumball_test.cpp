@@ -173,6 +173,32 @@ private Q_SLOTS:
         QVERIFY(!scene.top().gumball().has_value());
     }
 
+    // It is not over the views while a form is open, whatever is selected
+    // meanwhile, and a drag going on as one opens moves nothing; it is back
+    // once the form closes.
+    void stands_aside_for_a_form() {
+        Cube scene;
+        QVERIFY(scene.open());
+        auto* const button = scene.window.findChild<QAction*>(u"cmd_ring_shank"_s);
+        QVERIFY(button != nullptr);
+        Viewport& top = scene.top();
+        const QPoint press = scene.on_x_arrow(0.85);
+        QTest::mousePress(&top, Qt::LeftButton, Qt::NoModifier, press);
+        move_to(top, press + QPoint(40, 0), Qt::LeftButton);
+        QVERIFY(top.previewed(scene.cube));
+        button->trigger();
+        QVERIFY(!top.previewed(scene.cube));
+        QVERIFY(!top.gumball().has_value());
+        QTest::mouseRelease(&top, Qt::LeftButton, Qt::NoModifier, press + QPoint(40, 0));
+        QVERIFY(std::abs(scene.bounds().min.x) < 1e-9);
+        scene.document.select_none();
+        scene.document.set_selection(std::array{scene.cube});
+        QVERIFY(!top.gumball().has_value());
+        QTest::keyClick(&scene.window, Qt::Key_Escape);
+        QCOMPARE(scene.document.selection().ids().size(), 1U);
+        QVERIFY(top.gumball().has_value());
+    }
+
     // The handle under the cursor is the one highlighted.
     void hovering_highlights_a_handle() {
         Cube scene;

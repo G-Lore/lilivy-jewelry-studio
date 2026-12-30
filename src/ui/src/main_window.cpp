@@ -229,6 +229,8 @@ MainWindow::MainWindow(DocumentController& document)
     auto& gumball = make_child<Gumball>(*this, document, *grid_, commands);
     gumball_ = &gumball;
     connect(&gumball, &Gumball::refused, this, &MainWindow::report);
+    connect(tool_, &ToolPanel::opened, &gumball, &Gumball::stand_aside);
+    connect(tool_, &ToolPanel::closed, &gumball, &Gumball::stand_back);
     // The status bar holds the toggles, and takes them over (Qt parent
     // ownership); they apply what the settings say at once.
     add_job_status();
