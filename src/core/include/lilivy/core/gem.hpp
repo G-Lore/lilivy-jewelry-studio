@@ -324,6 +324,18 @@ private:
 /// tested at its maximum, the oval cabochon as a solid too.
 [[nodiscard]] double maximum_ratio(Cut cut) noexcept;
 
+/// The least and the most a stone's width may be.
+struct GemWidths {
+    Millimetres least;
+    Millimetres most;
+};
+
+/// The widths a `cut` stone `length` long can be made in: from the width
+/// `maximum_ratio` leaves it, or `GemSize::kMinimum` where that is more, to
+/// its length. The length must be one a `GemSize` takes. For a cut that
+/// takes one diameter both are the length.
+[[nodiscard]] GemWidths gem_widths(Cut cut, Millimetres length) noexcept;
+
 /// A gem: its cut, size, material, proportions and where it sits.
 ///
 /// Valid by construction: `make` refuses a size the cut does not take, and
