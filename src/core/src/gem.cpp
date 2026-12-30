@@ -335,6 +335,11 @@ double maximum_ratio(Cut cut) noexcept {
     std::abort();  // An enum value past the table: no factory makes one.
 }
 
+GemWidths gem_widths(Cut cut, Millimetres length) noexcept {
+    return {.least = Millimetres{std::max(length.value() / maximum_ratio(cut), GemSize::kMinimum)},
+            .most = length};
+}
+
 std::expected<Gem, GemError> Gem::make(Cut cut, const GemSize& size, GemMaterial material,
                                        const Frame& frame) noexcept {
     return make(cut, size, material, frame, standard_proportions(cut));

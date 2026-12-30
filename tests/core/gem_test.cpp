@@ -382,6 +382,28 @@ TEST(Gem, AFancyCutGivenOneSizeTakesItAsItsLength) {
               GemError::SizeOutOfRange);
 }
 
+TEST(Gem, ACutIsMadeAtEveryWidthItsLengthLeaves) {
+    const auto made = [](Cut cut, double length, double width) {
+        const auto size = GemSize::length_width(Millimetres{length}, Millimetres{width});
+        return size.has_value() &&
+               Gem::make(cut, *size, GemMaterial::Diamond, Frame::world()).has_value();
+    };
+    for (const CutFacts& each : kCuts) {
+        SCOPED_TRACE(each.key);
+        for (const double length : {GemSize::kMinimum, 0.7, 1.3, 7.0, 11.11, GemSize::kMaximum}) {
+            SCOPED_TRACE(length);
+            const GemWidths widths = gem_widths(each.cut, Millimetres{length});
+            const double least = widths.least.value();
+            EXPECT_NEAR(widths.most.value(), length, kTolerance);
+            EXPECT_LE(least, length);
+            EXPECT_TRUE(made(each.cut, length, least));
+            EXPECT_TRUE(made(each.cut, length, length));
+            // And at no less.
+            EXPECT_FALSE(made(each.cut, length, least * 0.999));
+        }
+    }
+}
+
 TEST(Gem, AFancyCutIsMadeNoLongerThanItsMaximumRatio) {
     for (const Cut cut :
          {Cut::Oval, Cut::Pear, Cut::Marquise, Cut::Cushion, Cut::Heart, Cut::Emerald, Cut::Asscher,
