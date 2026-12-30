@@ -94,6 +94,9 @@ struct CommandForm {
     std::string_view command;
     std::span<const FormField> fields;
     std::span<const FormSlot> slots;
+    /// Whether the command then waits for points on surfaces, and makes one
+    /// thing at each: the form's button places, and does not create.
+    bool places = false;
 };
 
 /// The form of the command named `command`, in full; null where a command

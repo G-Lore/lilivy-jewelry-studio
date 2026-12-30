@@ -64,7 +64,8 @@ and makes no edit.
   handles would take some of those clicks, stands aside while any form is
   open.
 - **A command that starts a job keeps its form until the job lands**: the
-  fields closed, and Stop in the place of Create.
+  fields closed, and Stop in the place of Create. One that waits for points
+  on surfaces, `gem`, keeps it until Done, and says how many it has placed.
 
 This amends what ADR019 says a button does: a button whose command has no form
 runs it by name as before. The rest of that record stands, and so does its

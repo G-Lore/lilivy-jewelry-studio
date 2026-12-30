@@ -2347,6 +2347,10 @@
         <source>Length</source>
         <translation>Largo</translation>
     </message>
+    <message>
+        <source>Angle</source>
+        <translation>Ángulo</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::CommandPanel</name>
@@ -4635,6 +4639,22 @@
     <message>
         <source>&apos;%1&apos; does not go here: click a closed curve that lies flat</source>
         <translation>“%1” no va aquí: haga clic en una curva cerrada y plana</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Listo</translation>
+    </message>
+    <message>
+        <source>Place</source>
+        <translation>Colocar</translation>
+    </message>
+    <message>
+        <source>Click a surface to place one</source>
+        <translation>Haga clic en una superficie para colocar una gema</translation>
+    </message>
+    <message>
+        <source>%1 placed</source>
+        <translation>Colocadas: %1</translation>
     </message>
 </context>
 <context>

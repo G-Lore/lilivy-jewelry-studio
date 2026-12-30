@@ -247,13 +247,13 @@ lilivy_set_warnings(lilivy_fake_blender)
 set(lilivy_ui_suites
     main_window:3
     settings:3
+    tool_panel:3
     language
     language_fit:3
     settings_end_to_end
     command_panel:3
     gumball
     ribbon
-    tool_panel
     selection
     render_panel
     geometry_jobs

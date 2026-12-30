@@ -336,8 +336,8 @@ Headings within a section, in this order, omitting any that are empty:
   in a narrow window the buttons that do not fit are listed under a chevron
   (»). The Quick Commands panel, on the left, holds 25 of the most used,
   undo, redo and the selection ones included. A button runs its command
-  just as typing its name in the command line does (the ring buttons open a
-  form, below): the command asks for
+  just as typing its name in the command line does (the gem, ring and setting
+  buttons open a form, below): the command asks for
   what it needs there, the panel reopens if it was closed, and the tooltip
   shows the name to type. The panels are laid out anew: Quick Commands on
   the left, Layers over Properties on the right, and the Command panel
@@ -353,6 +353,19 @@ Headings within a section, in this order, omitting any that are empty:
   it is made, the next one starts from the same values. **Close** or Esc
   leaves the form. The command it ran is in the Command panel's log, and can
   still be typed.
+- **Forms for the gem and setting buttons.** **Gem**, **Gems Along**,
+  **Cutter**, **Cut Gems**, **Head**, **Halo** and **Pavé** open a form too,
+  with nothing selected first: it lists what it needs, such as the metal and
+  the gems, and names each as you click it, in any order. While it is open a
+  plain click adds what was clicked, with no Shift, or says why that does not
+  go there; Ctrl+click lets one go. What was selected already is taken if it
+  suits. A stone's size is its diameter, or its length and width for a cut
+  that has both, the width following the length in the cut's usual ratio, or
+  in yours once you set it. In **Gem**,
+  press **Place**, click a surface for each stone, and **Done**: the panel
+  counts them. A head's prongs and wire are the stone's own unless you tick to
+  choose them. While a long one is made, **Stop** ends it and leaves the
+  design as it was. The gumball is out of the way while any form is open.
 - **Choosing the views.** Tabs under the viewports, Four Views, Perspective,
   Top, Front and Right, fill the area with one view or bring the four back,
   and follow a double-click; so do the `view four`, `view perspective`,
