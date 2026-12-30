@@ -66,6 +66,12 @@ class DocumentController;
 /// fields are closed and **Stop** (`tool_end`), which cancels the job, is in
 /// the place of Create. The form closed meanwhile, the job goes on.
 ///
+/// For a command that waits for points on surfaces Create reads **Place**: the
+/// fields close, each click in a view on a surface places one, and the panel
+/// says how many, or why a click placed none (`CommandPanel::surface_answered`).
+/// **Done** (`tool_end`), or Enter, ends it, and so does closing the form.
+/// What was placed stays; the form closes if anything was.
+///
 /// It shows and hides nothing but its own content: whoever holds it hears
 /// `opened` and `closed`.
 class ToolPanel final : public ScrollingPanel {
@@ -124,6 +130,7 @@ private:
         Asking,   ///< Its fields are open.
         Running,  ///< The line is being run, and has not returned.
         Working,  ///< The line started a job, which goes on.
+        Placing,  ///< The line's command waits for points on surfaces.
     };
 
     /// Makes the content anew, for `form`.
@@ -159,8 +166,10 @@ private:
     /// What the fields hold, without those left out.
     [[nodiscard]] FormValues values() const;
     void create();
-    /// Stop: ends the job.
+    /// Stop, or Done: ends the job, or the wait for points.
     void end();
+    /// A point was given to the command that waits for them.
+    void answered(const QString& text, std::size_t placed);
     /// What came of a line, which may be the one Create ran.
     void settled(const QString& text, bool done);
     /// Keeps `values` for the next time.
@@ -180,6 +189,7 @@ private:
     QPushButton* create_ = nullptr;
     QPushButton* end_ = nullptr;
     QLabel* message_ = nullptr;
+    std::size_t placed_ = 0;  // By the wait for points that goes on.
     /// The length of a stone over its width, as last typed or as its cut has
     /// it.
     double ratio_ = 1.0;

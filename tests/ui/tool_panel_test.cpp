@@ -39,6 +39,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "lilivy/core/command_line.hpp"
@@ -252,6 +253,7 @@ private Q_SLOTS:
         QVERIFY(form_of("ring shank") != nullptr);
         QVERIFY(form_of("ring rail") != nullptr);
         QVERIFY(form_of("ring profile") != nullptr);
+        QVERIFY(form_of("gem") != nullptr);
         QVERIFY(form_of("gems along") != nullptr);
         QVERIFY(form_of("pave") != nullptr);
         QVERIFY(form_of("cutter") != nullptr);
@@ -876,6 +878,92 @@ private Q_SLOTS:
         QCOMPARE(rig.run_lines().count(u"halo 1.3 0.1"_s), 2);
     }
 
+    // Place has the command wait for clicks on surfaces: the panel says how
+    // many are set, and why one was not; Done keeps them and closes the form.
+    void gems_are_placed_by_clicks() {
+        Rig rig;
+        rig.add(u"box 10 10 2"_s);
+        rig.tool.open_form("gem");
+        QCOMPARE(rig.button(u"create"_s).text(), u"Place"_s);
+        rig.number(u"size"_s).setValue(1.5);
+        rig.number(u"depth"_s).setValue(-0.25);
+        rig.number(u"angle"_s).setValue(30.0);
+        rig.create();
+        QVERIFY(rig.commands.waiting());
+        QCOMPARE(rig.run_lines().last(), u"gem round 1.5 diamond -0.25 30"_s);
+        QCOMPARE(rig.message(), u"Click a surface to place one"_s);
+        QCOMPARE(rig.button(u"end"_s).text(), u"Done"_s);
+        QVERIFY(!rig.button(u"end"_s).isHidden());
+        QVERIFY(rig.button(u"create"_s).isHidden());
+        QVERIFY(!rig.number(u"size"_s).isEnabled());
+        QVERIFY(rig.commands.take_click(click_from_above(3.0F, 3.0F)));
+        QCOMPARE(rig.message(), u"1 placed"_s);
+        QVERIFY(rig.commands.take_click(click_from_above(50.0F, 50.0F)));
+        QVERIFY2(rig.message().startsWith(u"No surface is there"), qPrintable(rig.message()));
+        QVERIFY(rig.commands.take_click(click_from_above(7.0F, 7.0F)));
+        QCOMPARE(rig.message(), u"2 placed"_s);
+        QTest::keyClick(&rig.tool, Qt::Key_Return);
+        QVERIFY(!rig.commands.waiting());
+        QVERIFY(!rig.tool.is_open());
+        QCOMPARE(rig.objects().size(), 3U);
+        const auto* const gem = std::get_if<core::Gem>(&rig.objects().back().role);
+        QVERIFY(gem != nullptr);
+        QCOMPARE(gem->size().length().value(), 1.5);
+        QCOMPARE(gem->frame().origin().z, 2.25);
+        QCOMPARE(QSettings{}.value(u"tool/gem/size"_s).toString(), u"1.5"_s);
+    }
+
+    // With none placed Done leaves the form open; closing it ends the wait
+    // and keeps what was placed, and so does another line, whose outcome is
+    // not taken for the gems'.
+    void placing_ends_with_the_form() {
+        Rig rig;
+        rig.add(u"box 10 10 2"_s);
+        rig.tool.open_form("gem");
+        rig.create();
+        rig.button(u"end"_s).click();
+        QVERIFY(!rig.commands.waiting());
+        QVERIFY(rig.tool.is_open());
+        QCOMPARE(rig.message(), u"Finished: 0 placed"_s);
+        QVERIFY(rig.number(u"size"_s).isEnabled());
+
+        QSignalSpy closed(&rig.tool, &ToolPanel::closed);
+        rig.create();
+        QVERIFY(rig.commands.take_click(click_from_above(5.0F, 5.0F)));
+        rig.button(u"close"_s).click();
+        QVERIFY(!rig.commands.waiting());
+        QVERIFY(!rig.tool.is_open());
+        QCOMPARE(closed.size(), 1);
+        QCOMPARE(rig.objects().size(), 2U);
+        QVERIFY(QSettings{}.contains(u"tool/gem/cut"_s));
+
+        // Nothing placed, closing it closes it all the same.
+        rig.tool.open_form("gem");
+        rig.create();
+        rig.tool.close_form();
+        QVERIFY(!rig.commands.waiting());
+        QVERIFY(!rig.tool.is_open());
+        QCOMPARE(closed.size(), 2);
+
+        rig.tool.open_form("gem");
+        rig.create();
+        rig.commands.run(u"box 1 1 1"_s);
+        QVERIFY(rig.tool.is_open());
+        QCOMPARE(rig.message(), u"Finished: 0 placed"_s);
+        // Undone meanwhile, the design is not what the wait began on.
+        rig.create();
+        rig.document.undo();
+        QVERIFY(rig.tool.is_open());
+        QCOMPARE(rig.message(), u"Cancelled: the document changed"_s);
+        QVERIFY(!rig.button(u"create"_s).isHidden());
+        // One typed is not the form's.
+        rig.commands.run(u"gem round 1"_s);
+        QVERIFY(rig.commands.take_click(click_from_above(2.0F, 2.0F)));
+        rig.commands.escape();
+        QVERIFY(rig.tool.is_open());
+        QCOMPARE(rig.message(), u"Cancelled: the document changed"_s);
+    }
+
     // Closed while its job runs, the job goes on, and what comes of it is no
     // other form's.
     void a_form_closed_leaves_its_job() {
@@ -962,6 +1050,48 @@ private Q_SLOTS:
         QTest::keyClick(&close, Qt::Key_Return);
         QVERIFY(!shown.tool.is_open());
         QCOMPARE(shown.document.document().model().objects().size(), 1U);
+    }
+
+    // In a window: Place, two clicks in a view and Enter set two gems, and
+    // Esc with none set leaves the form, to be closed by the next.
+    void gems_are_placed_in_a_window() {
+        Shown shown;
+        QVERIFY(shown.open());
+        shown.commands.run(u"box 10 10 2"_s);
+        shown.press(u"cmd_gem"_s);
+        child<DecimalSpinBox>(shown.tool, u"tool_size"_s).setValue(1.5);
+        const auto place = [&shown] { child<QPushButton>(shown.tool, u"tool_create"_s).click(); };
+        const auto click = [&shown](float at) {
+            Q_EMIT shown.window.viewports().clicked(click_from_above(at, at), Qt::NoModifier);
+        };
+        child<QComboBox>(shown.tool, u"tool_cut"_s).setFocus();
+        place();
+        QCOMPARE(QApplication::focusWidget(), &shown.tool);
+        click(3.0F);
+        click(7.0F);
+        QCOMPARE(shown.document.document().model().objects().size(), 3U);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QVERIFY(!shown.tool.is_open());
+        QVERIFY(shown.properties.isVisible());
+
+        // Done with none set, Enter is Place again and not Close, which is
+        // beside the button that went.
+        shown.press(u"cmd_gem"_s);
+        place();
+        auto& done = child<QPushButton>(shown.tool, u"tool_end"_s);
+        done.setFocus();
+        QTest::keyClick(&done, Qt::Key_Return);
+        QVERIFY(!shown.commands.waiting());
+        QVERIFY(shown.tool.is_open());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QVERIFY(shown.tool.is_open());
+        QVERIFY(shown.commands.waiting());
+
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QVERIFY(!shown.commands.waiting());
+        QVERIFY(shown.tool.is_open());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QVERIFY(!shown.tool.is_open());
     }
 
     // In a window, with a form that has slots open, a click in a view fills
@@ -1058,6 +1188,17 @@ private Q_SLOTS:
         // Opened again, the dock has the properties.
         dock->open();
         QTRY_VERIFY(shown.properties.isVisible());
+        // A wait for clicks ends with it too, and keeps what it placed.
+        shown.press(u"cmd_gem"_s);
+        child<QPushButton>(shown.tool, u"tool_create"_s).click();
+        QVERIFY(shown.commands.waiting());
+        dock->close();
+        QVERIFY(!shown.commands.waiting());
+        QVERIFY(!shown.tool.is_open());
+        // And the window goes in good order with a form in the middle of it.
+        shown.press(u"cmd_gem"_s);
+        child<QPushButton>(shown.tool, u"tool_create"_s).click();
+        QVERIFY(shown.commands.waiting());
     }
 
     // Esc ends one thing at a time: the command that waits, the job, the

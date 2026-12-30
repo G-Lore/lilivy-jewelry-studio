@@ -192,6 +192,7 @@ ToolPanel::ToolPanel(CommandPanel& commands, const CommandActions& actions,
     : commands_{&commands}, actions_{&actions}, document_{&document} {
     setObjectName(u"tool_panel"_s);
     connect(commands_, &CommandPanel::settled, this, &ToolPanel::settled);
+    connect(commands_, &CommandPanel::surface_answered, this, &ToolPanel::answered);
     connect(document_, &DocumentController::selection_changed, this, &ToolPanel::fit_selection);
     // An object's name, and what it is.
     connect(document_, &DocumentController::changed, this, &ToolPanel::fit_selection);
@@ -219,6 +220,9 @@ void ToolPanel::open_form(std::string_view command) {
 }
 
 void ToolPanel::close_form() {
+    if (stage_ == Stage::Placing) {
+        end();  // It settles, which closes the form if anything was placed.
+    }
     if (!open_) {
         return;
     }
@@ -314,7 +318,7 @@ void ToolPanel::say(const QString& text) {
 
 void ToolPanel::enter(Stage stage) {
     stage_ = stage;
-    const bool asking = stage != Stage::Working;
+    const bool asking = stage == Stage::Asking;
     // Not to whatever comes after a field that closes or a button that goes,
     // which may be Stop or Close: the next Enter would press it.
     const QWidget* const focus = QApplication::focusWidget();
@@ -324,6 +328,7 @@ void ToolPanel::enter(Stage stage) {
     asked_->setEnabled(asking);
     create_->setVisible(asking);
     end_->setVisible(!asking);
+    end_->setText(stage == Stage::Placing ? tr("Done") : tr("Stop"));
 }
 
 void ToolPanel::build(const CommandForm& form) {
@@ -391,7 +396,8 @@ void ToolPanel::add_buttons(QWidget& content) {
     auto& row = make_child<QHBoxLayout>(buttons);
     buttons.setLayout(&row);
     row.setContentsMargins({});
-    create_ = &add_button(buttons, row, u"tool_create"_s, tr("Create"));
+    create_ =
+        &add_button(buttons, row, u"tool_create"_s, form_->places ? tr("Place") : tr("Create"));
     connect(create_, &QPushButton::clicked, this, &ToolPanel::create);
     end_ = &add_button(buttons, row, u"tool_end"_s, tr("Stop"));
     connect(end_, &QPushButton::clicked, this, &ToolPanel::end);
@@ -589,17 +595,34 @@ void ToolPanel::create() {
     sent_ = values();
     stage_ = Stage::Running;
     commands_->run(compose_line(*form_, *sent_));
-    if (stage_ == Stage::Running) {
-        // It has not settled: a job goes on with it.
+    if (stage_ != Stage::Running) {
+        return;
+    }
+    // It has not settled: its command waits, or a job goes on with it.
+    if (commands_->waiting()) {
+        placed_ = 0;
+        enter(Stage::Placing);
+        say(tr("Click a surface to place one"));
+    } else {
         enter(Stage::Working);
         say(tr("%1…").arg(document_->jobs().title()));
     }
+}
+
+void ToolPanel::answered(const QString& text, std::size_t placed) {
+    if (stage_ != Stage::Placing) {
+        return;  // One that was typed.
+    }
+    say(placed > placed_ ? tr("%1 placed").arg(placed) : text);
+    placed_ = placed;
 }
 
 void ToolPanel::end() {
     if (stage_ == Stage::Working) {
         // The job says so when it ends (`settled`).
         document_->jobs().cancel();
+    } else if (stage_ == Stage::Placing) {
+        commands_->escape();
     }
 }
 
@@ -639,7 +662,12 @@ void ToolPanel::keep(const FormValues& values) const {
 
 void ToolPanel::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-        create();
+        // Never Stop: a second Enter would undo the first.
+        if (stage_ == Stage::Placing) {
+            end();
+        } else {
+            create();
+        }
         return;
     }
     ScrollingPanel::keyPressEvent(event);
