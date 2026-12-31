@@ -25,6 +25,7 @@
 #include "file_errors.hpp"
 #include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/file_path.hpp"
 
 namespace lilivy::geometry::detail {
 
@@ -36,7 +37,8 @@ constexpr int kLinkCap = 40;
 
 /// The file `path` leads to: itself, or what the symbolic links from it end
 /// at, whether or not there is a file there. Of links that go round, one of
-/// them.
+/// them. A link names its file in its own form, so what each leads to is put
+/// in the one a path of any length needs, and the next can be read.
 std::filesystem::path followed(const std::filesystem::path& path) {
     std::filesystem::path target = path;
     std::error_code error;
@@ -45,7 +47,8 @@ std::filesystem::path followed(const std::filesystem::path& path) {
         if (error) {
             break;
         }
-        target = target.parent_path() / next;  // `next` itself, if absolute.
+        // `next` itself, if absolute.
+        target = any_length(target.parent_path() / next);
     }
     return target;
 }

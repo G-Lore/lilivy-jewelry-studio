@@ -13,10 +13,8 @@ namespace lilivy::ui {
 /// The file a Qt file name (from a file dialog, say) names, for the
 /// `geometry` calls that read and write files. Through UTF-16, so a name in
 /// any script reaches the file system intact on every platform, whatever the
-/// locale's narrow encoding.
-[[nodiscard]] inline std::filesystem::path to_path(const QString& path) {
-    return std::filesystem::path{path.toStdU16String()};
-}
+/// locale's narrow encoding; and of any length (`geometry::any_length`).
+[[nodiscard]] std::filesystem::path to_path(const QString& path);
 
 /// The design to open that the command line `arguments` name, the program's
 /// name first: the first argument, in full, or nothing without one. Whether

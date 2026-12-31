@@ -22,6 +22,7 @@
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/file_path.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/native.hpp"
@@ -258,6 +259,51 @@ TEST_F(ReplaceFile, WritesWhereASymbolicLinkLeads) {
     EXPECT_TRUE(std::filesystem::is_symlink(file("to-new")));
     EXPECT_EQ(text_of(file("designs") / "new"), kNew);
     EXPECT_EQ(unfinished(), 0U);
+}
+
+TEST(FilePath, TakesTheFormWindowsTakesAtAnyLength) {
+    EXPECT_EQ(extended_length(uR"(C:\rings\a b.lilivy)"), uR"(\\?\C:\rings\a b.lilivy)");
+    EXPECT_EQ(extended_length(uR"(\\shop\rings\a.lilivy)"), uR"(\\?\UNC\shop\rings\a.lilivy)");
+    EXPECT_EQ(extended_length(uR"(\\?\C:\a.lilivy)"), uR"(\\?\C:\a.lilivy)");
+    EXPECT_EQ(extended_length(uR"(\\.\NUL)"), uR"(\\.\NUL)");
+    const std::filesystem::path named{u"rings/\u00F1and\u00FA.lilivy"};
+    EXPECT_EQ(any_length(named), named);
+}
+
+// On Windows a link says where it leads in the plain form, which such a
+// length does not take: one deep in folders, up and down again, and one to a
+// file as deep.
+TEST_F(ReplaceFile, WritesWhereALinkLeadsDeepInFolders) {
+    constexpr std::size_t kDeep = 245;
+    std::filesystem::path folder = file("designs");
+    while (folder.native().size() < kDeep) {
+        folder /= "dddddddddddddddddddd";
+    }
+    std::filesystem::create_directories(any_length(folder));
+    const auto design = any_length(folder / "ring");
+    write_text(design, kOld);
+    const auto up = std::filesystem::path{".."} / folder.filename() / "ring";
+    std::error_code error;
+    std::filesystem::create_symlink(up, any_length(folder / "link"), error);
+    if (error) {
+        GTEST_SKIP() << "no symbolic link can be made here: " << error.message();
+    }
+    // A link to that link, and one from outside.
+    std::filesystem::create_symlink(std::filesystem::path{".."} / folder.filename() / "link",
+                                    any_length(folder / "again"));
+    std::filesystem::create_symlink(any_length(folder / "ring"), file("to-deep"));
+
+    ASSERT_TRUE(replace_file(any_length(folder / "again"), writes(kNew)).has_value());
+    EXPECT_EQ(text_of(design), kNew);
+    EXPECT_TRUE(std::filesystem::is_symlink(any_length(folder / "again")));
+    ASSERT_TRUE(replace_file(file("to-deep"), writes(kOld)).has_value());
+    EXPECT_EQ(text_of(design), kOld);
+    EXPECT_TRUE(std::filesystem::is_symlink(any_length(folder / "link")));
+    EXPECT_TRUE(std::filesystem::is_symlink(file("to-deep")));
+    // From the deepest up: `TearDown` cannot reach them on Windows.
+    for (; folder != file("designs"); folder = folder.parent_path()) {
+        std::filesystem::remove_all(any_length(folder));
+    }
 }
 
 // Links that go round lead nowhere: the save neither hangs nor fails.
