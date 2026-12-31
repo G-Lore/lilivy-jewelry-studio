@@ -48,6 +48,7 @@ add_library(lilivy_geometry STATIC
     src/surface.cpp
     src/sweep.cpp
     src/tessellate.cpp
+    src/thin_metal.cpp
     src/transform.cpp)
 add_library(lilivy::geometry ALIAS lilivy_geometry)
 
