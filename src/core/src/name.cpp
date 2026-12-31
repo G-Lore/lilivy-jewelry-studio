@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "names.hpp"
+#include "lilivy/core/name.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,9 +11,8 @@
 #include <string_view>
 
 #include "lilivy/core/message.hpp"
-#include "lilivy/geometry/native.hpp"
 
-namespace lilivy::geometry::detail {
+namespace lilivy::core {
 
 namespace {
 
@@ -108,18 +107,18 @@ Decoded decode(std::string_view text, std::size_t at) noexcept {
 
 }  // namespace
 
-std::optional<core::Message> name_refusal(std::string_view text) {
-    if (text.size() > kNativeNameCap) {
-        return core::Message{core::marked("Message", "is longer than %1 bytes"), kNativeNameCap};
+std::optional<Message> name_refusal(std::string_view text) {
+    if (text.size() > kNameCap) {
+        return Message{marked("Message", "is longer than %1 bytes"), kNameCap};
     }
     std::size_t at = 0;
     while (at < text.size()) {
         const Decoded next = decode(text, at);
         if (!next.valid) {
-            return core::phrase("Message", "is not valid UTF-8");
+            return phrase("Message", "is not valid UTF-8");
         }
         if (is_control(next.code)) {
-            return core::phrase("Message", "holds a control character");
+            return phrase("Message", "holds a control character");
         }
         at += next.length;
     }
@@ -128,7 +127,7 @@ std::optional<core::Message> name_refusal(std::string_view text) {
 
 std::string clean_name(std::string_view text) {
     std::string cleaned;
-    cleaned.reserve(std::min(text.size(), kNativeNameCap));
+    cleaned.reserve(std::min(text.size(), kNameCap));
     std::size_t at = 0;
     while (at < text.size()) {
         const Decoded next = decode(text, at);
@@ -137,7 +136,7 @@ std::string clean_name(std::string_view text) {
         if (next.valid && is_control(next.code)) {
             continue;
         }
-        if (cleaned.size() + kept.size() > kNativeNameCap) {
+        if (cleaned.size() + kept.size() > kNameCap) {
             break;
         }
         cleaned += kept;
@@ -145,4 +144,4 @@ std::string clean_name(std::string_view text) {
     return cleaned;
 }
 
-}  // namespace lilivy::geometry::detail
+}  // namespace lilivy::core

@@ -69,6 +69,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -76,7 +77,6 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
-#include "names.hpp"
 #include "replace_file.hpp"
 #include "shape_access.hpp"
 #include "validate.hpp"
@@ -188,7 +188,7 @@ private:
 std::optional<std::string> name_of(const TDF_Label& label) {
     for (TDF_AttributeIterator each{label}; each.More(); each.Next()) {
         if (const auto* name = dynamic_cast<const TDataStd_Name*>(each.PtrValue())) {
-            std::string text = detail::clean_name(to_utf8(name->Get()));
+            std::string text = core::clean_name(to_utf8(name->Get()));
             return text.empty() ? std::nullopt : std::optional{std::move(text)};
         }
     }
@@ -270,7 +270,7 @@ Found describe(const XcafDocument& document, const TDF_Label& label, const TDF_L
         found.colour = colour_of(layer).value_or(kImportedColour);
     }
     // Cleaned once its colour is found, under the name the file gives it.
-    found.layer = detail::clean_name(found.layer);
+    found.layer = core::clean_name(found.layer);
     if (found.layer.empty()) {
         found.layer = kDefaultLayerName;
     }
@@ -615,7 +615,7 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
             return file_error(path, GeometryErrorKind::InvalidArgument,
                               core::marked("Message", "the file holds no shape"));
         }
-        const std::string stem = detail::clean_name(utf8(path.stem()));
+        const std::string stem = core::clean_name(utf8(path.stem()));
         std::vector<ImportedObject> objects;
         objects.reserve(found.size());
         for (std::size_t index = 0; index < found.size(); ++index) {

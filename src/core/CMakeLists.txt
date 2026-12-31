@@ -16,6 +16,7 @@ add_library(lilivy_core STATIC
     src/mat.cpp
     src/mesh.cpp
     src/message.cpp
+    src/name.cpp
     src/pave.cpp
     src/pick.cpp
     src/ring_profile.cpp

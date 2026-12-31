@@ -65,6 +65,7 @@ add_executable(lilivy_core_tests
     core/layer_test.cpp
     core/mesh_test.cpp
     core/message_test.cpp
+    core/name_test.cpp
     core/pave_test.cpp
     core/pick_test.cpp
     core/ring_profile_test.cpp
@@ -128,7 +129,6 @@ add_executable(lilivy_geometry_tests
     geometry/interrupt_test.cpp
     geometry/isolated_test.cpp
     geometry/mesh_import_test.cpp
-    geometry/names_test.cpp
     geometry/native_test.cpp
     geometry/primitives_test.cpp
     geometry/print_test.cpp

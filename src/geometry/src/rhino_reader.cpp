@@ -32,6 +32,7 @@
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
@@ -40,7 +41,6 @@
 #include "lilivy/geometry/rhino.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
-#include "names.hpp"
 #include "rhino_brep.hpp"
 #include "rhino_include.hpp"
 #include "shape_access.hpp"
@@ -72,7 +72,7 @@ constexpr double kSingular = 1e-12;
 /// How many lines of what was left out a refusal of the whole file quotes.
 constexpr std::size_t kQuotedLeftOut = 3;
 
-using detail::clean_name;
+using core::clean_name;
 
 std::unexpected<GeometryError> model_error(std::string_view source, GeometryErrorKind kind,
                                            const core::Message& what) {
