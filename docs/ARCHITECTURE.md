@@ -729,7 +729,8 @@ check what the file says as they check an edit in the editor. The
 document then forgets those edits (`Document::clear_history`) and is
 marked clean (`mark_clean`, which `is_clean` compares with the undo
 stack's position, so an undo back to a saved state is clean again).
-Saving writes beside the file and renames over it (ADR021).
+Saving writes beside the file, flushes that to the disk and renames it over
+the file (`detail::replace_file`, ADR021), as every export does.
 
 The model is edited directly, with no feature history (ADR013): an
 operation makes new shapes from the shapes it is given, a sub-shape id is

@@ -60,6 +60,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "make_handle.hpp"
 #include "shape_access.hpp"
+#include "unfinished.hpp"
 
 namespace lilivy::geometry {
 namespace {
@@ -413,7 +414,7 @@ TEST_F(Native, RoundTripKeepsLayersAndObjects) {
     const auto path = file("ring.lilivy");
     const auto saved = save_document(path, written);
     ASSERT_TRUE(saved.has_value()) << saved.error().message.text();
-    EXPECT_FALSE(std::filesystem::exists(file("ring.lilivy.tmp")));
+    EXPECT_EQ(unfinished_in(path.parent_path()), 0U);
 
     const auto read = load_document(path, kDeflection);
     ASSERT_TRUE(read.has_value()) << read.error().message.text();
@@ -687,16 +688,18 @@ TEST_F(Native, DISABLED_WriteTheGoldenFileOfThisVersion) {
     ASSERT_TRUE(saved.has_value()) << saved.error().message.text();
 }
 
-// A save that fails leaves the file that was there whole: here the
-// temporary file cannot be made, as a directory holds its name.
-TEST_F(Native, AFailedSaveLeavesTheOldFile) {
+// A save that is refused leaves the file that was there as it was. One that
+// fails while it is written does too: `ReplaceFile`.
+TEST_F(Native, ARefusedSaveLeavesTheOldFile) {
     const auto path = file("kept.lilivy");
     ASSERT_TRUE(save_document(path, design()).has_value());
     const std::string before = bytes_of(path);
-    std::filesystem::create_directory(file("kept.lilivy.tmp"));
 
-    const auto saved = save_document(path, Document{});
-    ASSERT_FALSE(saved.has_value());
+    Document unsaveable;
+    for (std::size_t index = 0; index < kNativeLayerCap; ++index) {
+        ASSERT_TRUE(unsaveable.push(Edit::add_layer(std::format("L{}", index), kRuby)));
+    }
+    ASSERT_FALSE(save_document(path, unsaveable).has_value());
     EXPECT_EQ(bytes_of(path), before);
 }
 

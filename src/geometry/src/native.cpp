@@ -56,6 +56,7 @@
 #include "lilivy/geometry/tolerance.hpp"
 #include "names.hpp"
 #include "native_reader.hpp"
+#include "replace_file.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -1303,8 +1304,8 @@ void write_bytes(std::ostream& out, std::span<const char> bytes) {
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }
 
-/// Writes a document file of `manifest` and `blobs` to `out`, and closes
-/// it; returns whether all of it was written.
+/// Writes a document file of `manifest` and `blobs` to `out`; returns whether
+/// it took all of it.
 bool write_file(std::ofstream& out, const std::string& manifest,
                 std::span<const std::string> blobs) {
     write_bytes(out, kMagic);
@@ -1316,8 +1317,7 @@ bool write_file(std::ofstream& out, const std::string& manifest,
         write_bytes(out, little_endian<kLengthBytes>(blob.size()));
         write_bytes(out, blob);
     }
-    out.close();
-    return !out.fail();
+    return static_cast<bool>(out.flush());
 }
 
 // --- Files --------------------------------------------------------------------
@@ -1499,31 +1499,9 @@ std::expected<void, GeometryError> save_document(const std::filesystem::path& pa
             }
         }
 
-        // Written beside the file, then renamed over it: a failure on the
-        // way leaves the file that was there whole.
-        std::filesystem::path written = path;
-        written += ".tmp";
-        std::ofstream out{written, std::ios::binary | std::ios::trunc};
-        if (!out) {
-            // Nothing was made, so nothing is removed: what holds the name
-            // is not ours.
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              core::marked("Message", "the file cannot be written"));
-        }
-        std::error_code ignored;
-        if (!write_file(out, *manifest, blobs)) {
-            std::filesystem::remove(written, ignored);
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              core::marked("Message", "the file cannot be written"));
-        }
-        std::error_code error;
-        std::filesystem::rename(written, path, error);
-        if (error) {
-            std::filesystem::remove(written, ignored);
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              core::marked("Message", "the file cannot be replaced"));
-        }
-        return {};
+        return detail::replace_file(path, detail::through_stream([&](std::ofstream& out) {
+                                        return write_file(out, *manifest, blobs);
+                                    }));
     });
 }
 

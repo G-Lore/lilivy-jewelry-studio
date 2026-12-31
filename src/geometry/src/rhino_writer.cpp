@@ -15,7 +15,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -29,6 +28,7 @@
 #include "lilivy/geometry/rhino.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "names.hpp"
+#include "replace_file.hpp"
 #include "rhino_include.hpp"
 #include "rhino_out.hpp"
 #include "shape_access.hpp"
@@ -239,39 +239,6 @@ std::expected<std::optional<core::Message>, GeometryError> add_object(
     });
 }
 
-/// `bytes` written beside `path`, then renamed over it: a failure on the
-/// way leaves the file that was there whole.
-std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
-                                              std::span<const char> bytes) {
-    std::filesystem::path written = path;
-    written += ".tmp";
-    std::error_code ignored;
-    {
-        std::ofstream out{written, std::ios::binary | std::ios::trunc};
-        if (!out) {
-            return detail::file_error(path, GeometryErrorKind::InvalidArgument,
-                                      core::marked("Message", "the file cannot be written"));
-        }
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        // Closed here, and checked: the last bytes can fail to reach the
-        // disk at the close, after the write said nothing.
-        out.close();
-        if (!out) {
-            std::filesystem::remove(written, ignored);
-            return detail::file_error(path, GeometryErrorKind::InvalidArgument,
-                                      core::marked("Message", "the file cannot be written"));
-        }
-    }
-    std::error_code error;
-    std::filesystem::rename(written, path, error);
-    if (error) {
-        std::filesystem::remove(written, ignored);
-        return detail::file_error(path, GeometryErrorKind::InvalidArgument,
-                                  core::marked("Message", "the file cannot be replaced"));
-    }
-    return {};
-}
-
 /// `objects` added to `model`, each on its layer, polling `interrupt`
 /// before each: one stage each of `objects.size() + 1`, writing the file
 /// the last. The first refusal, naming its object, or `Cancelled`.
@@ -356,8 +323,12 @@ std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
                 path, GeometryErrorKind::KernelFailure,
                 core::marked("Message", "the model could not be put in .3dm form: %1"), account);
         }
-        return write_file(
-            path, std::span{static_cast<const char*>(archive.Buffer()), archive.SizeOfArchive()});
+        const std::span bytes{static_cast<const char*>(archive.Buffer()), archive.SizeOfArchive()};
+        return detail::replace_file(
+            path, detail::through_stream([bytes](std::ofstream& out) {
+                return static_cast<bool>(
+                    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())));
+            }));
     });
 }
 

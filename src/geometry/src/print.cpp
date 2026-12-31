@@ -30,7 +30,6 @@
 #include <numeric>
 #include <span>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -47,6 +46,7 @@
 #include "manifold_mesh.hpp"
 #include "print_checks.hpp"
 #include "progress.hpp"
+#include "replace_file.hpp"
 #include "shape_access.hpp"
 #include "topology.hpp"
 #include "triangulate.hpp"
@@ -79,7 +79,6 @@ constexpr std::size_t kTriangleBytes = 50;
 /// (relative), as `volume` measures (shape.cpp).
 constexpr double kVolumePrecision = 1e-9;
 
-using detail::file_error;
 using detail::PrintCheck;
 
 /// What an export polls for a stop, and the probe it tells each place it
@@ -634,39 +633,14 @@ bool write_ascii(std::ofstream& out, const std::vector<Shell>& shells, double sc
     return static_cast<bool>(out.flush());
 }
 
-/// Writes the file beside `path`, then renames it over it: a failure on
-/// the way leaves the file that was there whole.
+/// Writes the file at `path`, in place of any there.
 std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
                                               const std::vector<Shell>& shells,
                                               std::size_t triangles, double scale, bool binary) {
-    std::filesystem::path written = path;
-    written += ".tmp";
-    std::error_code ignored;
-    {
-        std::ofstream out{written, std::ios::binary | std::ios::trunc};
-        if (!out) {
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              core::marked("Message", "the file cannot be written"));
-        }
-        const bool written_out =
-            binary ? write_binary(out, shells, triangles, scale) : write_ascii(out, shells, scale);
-        // Closed here, and checked: the last bytes can fail to reach the
-        // disk at the close, after the flush said nothing.
-        out.close();
-        if (!written_out || !out) {
-            std::filesystem::remove(written, ignored);
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              core::marked("Message", "the file cannot be written"));
-        }
-    }
-    std::error_code error;
-    std::filesystem::rename(written, path, error);
-    if (error) {
-        std::filesystem::remove(written, ignored);
-        return file_error(path, GeometryErrorKind::InvalidArgument,
-                          core::marked("Message", "the file cannot be replaced"));
-    }
-    return {};
+    return detail::replace_file(path, detail::through_stream([&](std::ofstream& out) {
+                                    return binary ? write_binary(out, shells, triangles, scale)
+                                                  : write_ascii(out, shells, scale);
+                                }));
 }
 
 }  // namespace
