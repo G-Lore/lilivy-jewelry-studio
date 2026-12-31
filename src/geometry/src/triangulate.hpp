@@ -13,6 +13,7 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 
 namespace lilivy::geometry::detail {
 
@@ -47,11 +48,12 @@ inline constexpr std::size_t kTriangleCap = 20'000'000;
 /// triangles, with the guarantees `tessellate` documents. The kernel keeps
 /// the triangulation on the shape's faces, and the polygons of their edges
 /// on it with them. More than `kTriangleCap` triangles are refused, counted
-/// before they are gathered.
+/// before they are gathered. `Cancelled` once `interrupt` is stopped, which
+/// the kernel polls between faces and inside them, and reports to.
 ///
 /// It calls the kernel unguarded: run it inside `detail::guarded`.
 [[nodiscard]] std::expected<core::Mesh, GeometryError> triangulate(
     const TopoDS_Shape& shape, core::Millimetres deflection,
-    double angular = kKernelAngularDeflection);
+    double angular = kKernelAngularDeflection, const Interrupt& interrupt = Interrupt::never());
 
 }  // namespace lilivy::geometry::detail

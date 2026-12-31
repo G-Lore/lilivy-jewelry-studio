@@ -33,6 +33,7 @@
 #include <numbers>
 #include <random>
 #include <sstream>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -55,6 +56,7 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -419,6 +421,21 @@ TEST_F(Native, RoundTripKeepsLayersAndObjects) {
     const auto read = load_document(path, kDeflection);
     ASSERT_TRUE(read.has_value()) << read.error().message.text();
     expect_design(*read);
+}
+
+TEST_F(Native, LoadingStopsWhenAskedTo) {
+    const auto path = file("ring.lilivy");
+    ASSERT_TRUE(save_document(path, design()).has_value());
+    std::stop_source source;
+    const Interrupt interrupt{source.get_token()};
+    const auto read = load_document(path, kDeflection, interrupt);
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    EXPECT_GE(interrupt.fraction(), 0.5);  // The shapes are read and some meshed.
+    source.request_stop();
+    const auto stopped = load_document(path, kDeflection, interrupt);
+    ASSERT_FALSE(stopped.has_value());
+    EXPECT_EQ(stopped.error().kind, GeometryErrorKind::Cancelled);
+    EXPECT_EQ(stopped.error().message.text(), "the opening of ring.lilivy was cancelled");
 }
 
 // A locked layer refuses objects added to it: the reader adds them before

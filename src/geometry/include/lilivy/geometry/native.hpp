@@ -10,6 +10,7 @@
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 
 namespace lilivy::geometry {
 
@@ -80,14 +81,23 @@ inline constexpr std::size_t kNativeNameCap = core::kNameCap;
 /// its manifest is not JSON, holds a key this version does not know, lacks
 /// one, or states a value of the wrong kind or out of range; if it holds
 /// more layers or objects than the caps, or a name `save_document` would
-/// refuse; if a shape cannot be read, is one the kernel finds invalid, or
+/// refuse; if a shape cannot be read, names its parts so often that no walk
+/// of it would end soon, is one the kernel finds invalid, or
 /// reaches further than `kImportReach` from 0 (as a STEP part is checked);
 /// if it states a gem of a cut or a material this version does not know, a
 /// gem `core::Gem::make` refuses, or one whose solid is not its solid
 /// (`is_solid_of`); or if the layer table refuses its layers (two of
 /// one name). A gem keeps the solid the file holds, checked, not one made
 /// again (ADR022). The document
-/// is returned only when all of the file has been read.
+/// is returned only when all of the file has been read. `Cancelled` once
+/// `interrupt` is stopped, which is polled between the shapes as they are read,
+/// and while each is meshed.
+[[nodiscard]] std::expected<Document, GeometryError> load_document(
+    const std::filesystem::path& path, core::Millimetres deflection,
+    const Interrupt& interrupt) noexcept;
+
+/// `load_document(path, deflection, interrupt)`, with an interrupt that never
+/// stops.
 [[nodiscard]] std::expected<Document, GeometryError> load_document(
     const std::filesystem::path& path, core::Millimetres deflection) noexcept;
 

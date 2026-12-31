@@ -219,6 +219,17 @@ std::optional<PrintExport> printed_to(MainWindow& window, DocumentController& do
     return printed;
 }
 
+// Runs File > Open of `path` to its end: whether its design is the open one.
+bool opened_from(MainWindow& window, DocumentController& document, const QString& path) {
+    if (!window.open_from(path)) {
+        return false;
+    }
+    if (!wait_for_job(document)) {
+        qFatal("The opening never ended");
+    }
+    return window.statusBar()->currentMessage() == u"Opened %1"_s.arg(QFileInfo(path).fileName());
+}
+
 // Runs File > Import of `path` to its end: whether its job started. Once it
 // has, its landing has run, and the status bar says what it added or why
 // it added nothing.
@@ -1395,7 +1406,7 @@ private Q_SLOTS:
         QVERIFY(new_action != nullptr);
         new_action->trigger();  // Saved: nothing to ask.
         QVERIFY(objects().empty());
-        QVERIFY(window.open_from(design));
+        QVERIFY(opened_from(window, document, design));
         QVERIFY(named_roles(document) == made);
         QCOMPARE(document.document().layers().layers().size(), layers);
         QVERIFY(document.document().layers().id_of(kGemsLayer).has_value());
@@ -1463,7 +1474,7 @@ private Q_SLOTS:
         QCOMPARE(properties_text(window, u"properties_volume"_s),
                  u"%1 mm³"_s.arg(locale.toString(8.0, 'f', 3)));
 
-        QVERIFY(window.open_from(path));
+        QVERIFY(opened_from(window, document, path));
         QCOMPARE(window.statusBar()->currentMessage(), u"Opened ball.lilivy"_s);
         QCOMPARE(window.file_path(), path);
         QCOMPARE(shown_title(window), u"ball.lilivy — Lilivy"_s);
@@ -1490,7 +1501,7 @@ private Q_SLOTS:
         for (const auto* name : {"v1.lilivy", "v2.lilivy", "v3.lilivy"}) {
             const QString path =
                 QString::fromUtf8(LILIVY_TEST_DATA_DIR "/native/") + QString::fromUtf8(name);
-            QVERIFY2(window.open_from(path), name);
+            QVERIFY2(opened_from(window, document, path), name);
             QVERIFY2(!document.document().model().objects().empty(), name);
         }
         const auto objects = document.document().model().objects();
@@ -1511,6 +1522,62 @@ private Q_SLOTS:
                  u"%1 ct"_s.arg(QLocale().toString(core::estimate_carat(gem).value(), 'f', 3)));
     }
 
+    // The open design stays until the new one is read whole, and for good if
+    // Esc cancels; no command is left waiting meanwhile (#216).
+    void an_opening_can_be_cancelled() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"beads.lilivy"_s);
+        DocumentController document;
+        MainWindow window(document);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        add_beads(document, 10);
+        QVERIFY(window.save_to(path));
+        QAction* const new_action = menu_action(window, u"file"_s, u"new"_s);
+        QVERIFY(new_action != nullptr);
+        new_action->trigger();
+        add_cube(document, 1.0);
+
+        panel->run(u"box"_s);  // Waits for its arguments.
+        QVERIFY(window.open_from(path));
+        QVERIFY(!panel->waiting());
+        QVERIFY(document.busy());
+        QCOMPARE(window.statusBar()->currentMessage(), u"Opening beads.lilivy… (Esc cancels)"_s);
+        QCOMPARE(document.document().model().objects().size(), 1U);
+        QVERIFY(!window.open_from(path));  // One job at a time.
+        QVERIFY(panel->escape());
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(last_logged(*panel), u"Cancelled"_s);
+        QCOMPARE(document.document().model().objects().size(), 1U);
+        QVERIFY(window.file_path().isEmpty());
+        QVERIFY(!document.document().is_clean());
+
+        QVERIFY(opened_from(window, document, path));
+        QCOMPARE(document.document().model().objects().size(), 10U);
+        QCOMPARE(window.file_path(), path);
+    }
+
+    // The design that lands takes the open one's place under any dialog: Save
+    // As would then write it over the file chosen for the other. So neither
+    // dialog opens meanwhile.
+    void no_dialog_writes_a_design_while_another_opens() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(u"beads.lilivy"_s);
+        DocumentController document;
+        MainWindow window(document);
+        add_beads(document, 10);
+        QVERIFY(window.save_to(path));
+        for (const QString& name : {u"save_as"_s, u"export_for_printing"_s}) {
+            QVERIFY(window.open_from(path));
+            QAction* const action = menu_action(window, u"file"_s, name);
+            QVERIFY2(!opens_a_dialog([action] { action->trigger(); }), qPrintable(name));
+            QCOMPARE(window.statusBar()->currentMessage(), busy_refusal(u"Open"_s));
+            QVERIFY(wait_for_job(document));
+        }
+    }
+
     // A file that cannot be opened is reported, and the open document stays.
     void refused_open_keeps_the_document() {
         QTemporaryDir directory;
@@ -1518,12 +1585,12 @@ private Q_SLOTS:
         DocumentController document;
         MainWindow window(document);
         add_cube(document, 1.0);
-        QVERIFY(!window.open_from(directory.filePath(u"missing.lilivy"_s)));
+        QVERIFY(!opened_from(window, document, directory.filePath(u"missing.lilivy"_s)));
         QVERIFY(window.statusBar()->currentMessage().contains(u"missing.lilivy"_s));
         // A design under another name: Save could never write it back.
         const QString other = directory.filePath(u"ring.bak"_s);
         QVERIFY(geometry::save_document(to_path(other), geometry::Document{}).has_value());
-        QVERIFY(!window.open_from(other));
+        QVERIFY(!opened_from(window, document, other));
         QCOMPARE(window.statusBar()->currentMessage(), u"ring.bak: a design is a .lilivy file"_s);
         QCOMPARE(document.document().model().objects().size(), 1U);
         QVERIFY(window.file_path().isEmpty());
@@ -1663,7 +1730,7 @@ private Q_SLOTS:
         add_cube(document, 3.0);
         QVERIFY(window.save_to(path));
 
-        QVERIFY(window.open_from(path));
+        QVERIFY(opened_from(window, document, path));
         const geometry::Document& read = document.document();
         QVERIFY(read.is_clean());
         QVERIFY(!read.can_undo());
@@ -1699,7 +1766,8 @@ private Q_SLOTS:
 
             const QString design = folder + u"/ring.lilivy"_s;
             QVERIFY2(window.save_to(design), qPrintable(window.statusBar()->currentMessage()));
-            QVERIFY2(window.open_from(design), qPrintable(window.statusBar()->currentMessage()));
+            QVERIFY2(opened_from(window, document, design),
+                     qPrintable(window.statusBar()->currentMessage()));
             QCOMPARE(document.document().model().objects().size(), 1U);
             QVERIFY(
                 printed_to(window, document, folder + u"/print.stl"_s, geometry::PrintOptions{}));

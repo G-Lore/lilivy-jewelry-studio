@@ -302,7 +302,7 @@ from a `.lilivy` file.
   Today: `MainWindow`, a KDDockWidgets main window showing one document,
   with the Quick Commands, Recent, Layers, Properties, Command and Render docks and a
   ribbon, a File menu with New, Open, Save and Save As (`.lilivy` files,
-  through `geometry::save_document` and `load_document`), Import, Export
+  through `geometry::save_document` and, in a job, `load_document`), Import, Export
   Selected, Export All and Export for Printing, and an Edit menu with Undo,
   Redo, Select All, Select None and Delete; `import_file`, `export_file`,
   `print_order` and `print_shapes` (`interchange.hpp`), what the File menu
@@ -718,7 +718,8 @@ runs as the job "Export", on isolated copies of the shapes
 (`ui::export_objects`), into a folder beside the file that the landing
 moves into place, so that a cancel leaves the file that was there.
 
-Reading a `.lilivy` file (`geometry::load_document`) takes the edit path
+Reading a `.lilivy` file (`geometry::load_document`, in the job "Open", whose
+landing puts the document in the open one's place) takes the edit path
 too, on a new `Document`: the reader checks the container and the
 manifest, reads and checks every shape, and only then pushes edits, in an
 order a locked layer cannot refuse — layer 0 renamed and recoloured, the

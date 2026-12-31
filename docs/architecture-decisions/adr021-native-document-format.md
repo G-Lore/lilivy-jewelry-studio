@@ -114,7 +114,13 @@ holds it.
   ask for a hundred thousand meshes of one detailed shape), and bytes left
   after a shape inside its blob or after the last shape;
 - every shape is read inside `guarded`, then checked as a STEP part is
-  (`import_refusal`): valid for the kernel, and within `kImportReach`.
+  (`import_refusal`): at most 64 levels deep, and of at most twenty million
+  corners, or as many as it takes bytes, each part counted as often as it is
+  named; valid for the kernel; and within `kImportReach`. Its mesh has at
+  most twenty million triangles. Both limits are each shape's: nothing limits
+  what a design may hold in all, so a limit on the file would refuse one that
+  was saved. A file made of many such shapes can still ask for more memory
+  than there is; opening it can be cancelled.
 
 A libFuzzer target runs the reader (`tests/fuzz/native_reader_fuzz.cpp`,
 built with the asan preset only, not MSVC). CTest runs it on its seed corpus,

@@ -174,6 +174,25 @@ New, Open and Save stay there.
   what they would write is the document without the edit about to land.
   `.3dm` export joins the job list when it is written (I5).
 
+## Amendment: File > Open is a job, and a STEP import can be stopped (2026-12-31)
+
+*Amended 2026-12-31, for #216 and #43:* File > Open, and the design named on
+the command line, run as the job "Open". New and Save stay on the UI thread.
+
+- **Why.** A design is read, checked and meshed for display whole, which for
+  a large one is a wait the window did not answer in, and for a file made on
+  purpose could be one without end.
+- **What the job is given.** Nothing of the open document. It makes a
+  `Document` of its own, whose every kernel object it made, and the landing
+  hands that whole to `DocumentController::replace_document`. The open design
+  stays until then: a refusal or a cancel leaves it as it was, its unsaved
+  changes too.
+- **What a cancel stops.** The reading, between two shapes; the meshing,
+  inside a shape too, since the kernel polls the interrupt there.
+- **The STEP reader, too,** takes the interrupt since then, through the
+  kernel's progress: a cancel stops it while it makes the shapes, where the
+  amendment above says it waits. Parsing the file is still one step.
+
 ## Amendment: `.3dm` export is a job (2026-12-21)
 
 *Amended 2026-12-21 (track `m4-interchange`, I5), as the amendment above

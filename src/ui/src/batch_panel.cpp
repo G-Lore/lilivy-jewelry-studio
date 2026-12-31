@@ -253,6 +253,11 @@ void BatchPanel::choose_folder() {
 }
 
 void BatchPanel::start() {
+    // Before the question: another design may open under it, whose files are
+    // not those it names.
+    if (studio_->refuses_a_job()) {
+        return;
+    }
     QString line = kind() == BatchKind::Views ? u"batch"_s : u"turntable"_s;
     const std::vector<BatchPicture> made = pictures();
     if (const QStringList there = files_there(made, settings_.folder); !there.isEmpty()) {

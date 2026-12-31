@@ -48,12 +48,14 @@
 
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/native.hpp"
+#include "lilivy/geometry/primitives.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/file_path.hpp"
@@ -655,13 +657,15 @@ private Q_SLOTS:
 
         const QString design = directory.filePath(u"ring.lilivy"_s);
         QVERIFY(write_bytes(design, "ring"));
-        QVERIFY(!window.open_from(design));
+        QVERIFY(window.open_from(design));
+        QVERIFY(wait_for_job(document));
         QCOMPARE(window.statusBar()->currentMessage(),
                  u"ring.lilivy: el archivo no es un documento de Lilivy"_s);
         QVERIFY(geometry::save_document(to_path(design), geometry::Document{}).has_value());
         constexpr qint64 kMidHeader = 10;  // Past what names the format: in its version.
         QVERIFY(QFile::resize(design, kMidHeader));
-        QVERIFY(!window.open_from(design));
+        QVERIFY(window.open_from(design));
+        QVERIFY(wait_for_job(document));
         QCOMPARE(window.statusBar()->currentMessage(),
                  u"ring.lilivy: no se puede leer el archivo: the file's header is cut short"_s);
     }
@@ -761,6 +765,39 @@ private Q_SLOTS:
         QVERIFY(wait_for_job(document));
         QTRY_COMPARE(asked.count(), 1);
         QVERIFY(!window.isVisible());
+    }
+
+    // Closing cancels the opening: what starts again opens that design, not the
+    // one before it.
+    void a_restart_opens_the_design_that_was_opening() {
+        const QTemporaryDir directory;
+        const QString path = directory.filePath(u"ring.lilivy"_s);
+        {
+            // Enough of them that the question is answered before they are read.
+            constexpr int kBalls = 200;
+            const auto ball =
+                geometry::make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, core::Millimetres{5.0});
+            QVERIFY(ball.has_value());
+            geometry::Document balls;
+            for (int index = 0; index < kBalls; ++index) {
+                auto add = geometry::Edit::add_object("Ball", core::LayerTable::kDefaultLayer,
+                                                      *ball, core::Millimetres{1.0});
+                QVERIFY(add.has_value());
+                QVERIFY(balls.push(*std::move(add)).has_value());
+            }
+            QVERIFY(geometry::save_document(to_path(path), balls).has_value());
+        }
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QSignalSpy asked(&window, &MainWindow::restart_asked);
+        QVERIFY(window.open_from(path));
+        const Answers answers({restart(true)});
+        window.findChild<QAction*>(u"language_es"_s)->trigger();
+        QVERIFY(answers.all_asked());
+        QTRY_COMPARE(asked.count(), 1);
+        QCOMPARE(asked.first().first().toString(), path);
     }
 
     // Nor does closing the window later, for another reason.

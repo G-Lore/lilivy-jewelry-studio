@@ -52,6 +52,7 @@
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/gem.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -960,6 +961,13 @@ std::optional<std::string> index_refusal(const Manifest& manifest, std::uint64_t
 
 // --- The document -----------------------------------------------------------
 
+/// Reading and checking the shapes is one half of the progress, meshing them
+/// for display the other.
+constexpr std::size_t kHalves = 2;
+
+/// What a step says that found the interrupt stopped; nobody reads it.
+constexpr std::string_view kStopped = "is not read on";
+
 /// Why the layer table or the model refused an edit the reader made.
 std::string_view edit_refusal(const EditError& error) {
     if (const auto* layer = std::get_if<LayerError>(&error)) {
@@ -976,7 +984,7 @@ std::string_view edit_refusal(const EditError& error) {
 }
 
 /// The role `object` states: metal of its alloy, or plain.
-core::BodyRole role_of(const ManifestObject& object) {
+core::ObjectRole body_role_of(const ManifestObject& object) {
     if (object.metal) {
         return core::Metal{.alloy = *object.metal};
     }
@@ -1039,15 +1047,15 @@ std::expected<core::Gem, std::string> gem_of(const ManifestGem& stated) {
     return *std::move(gem);
 }
 
-/// The edit that adds `object`, which states a gem, with `shape` as its
-/// solid, once the gem is made again from what the file states and `shape`
-/// is found to be its solid (`is_solid_of`: the corners of its facets and
-/// their volume): a file whose solid and gem disagree, edited by hand or by
-/// another program, cannot carry a false carat or a gem away from its
-/// stone. The solid is the file's, not made again (ADR022).
-std::expected<Edit, std::string> gem_edit(const ManifestObject& object, const ManifestGem& stated,
-                                          core::LayerId layer, const Shape& shape,
-                                          core::Millimetres deflection) {
+/// The gem `object` states, `stated`, once it is made again from what the
+/// file states and `shape` is found to be its solid (`is_solid_of`: the
+/// corners of its facets and their volume): a file whose solid and gem
+/// disagree, edited by hand or by another program, cannot carry a false carat
+/// or a gem away from its stone. The solid is the file's, not made again
+/// (ADR022). Why not, for a sentence about it.
+std::expected<core::ObjectRole, std::string> gem_role(const ManifestObject& object,
+                                                      const ManifestGem& stated,
+                                                      const Shape& shape) {
     if (object.metal) {
         return std::unexpected(std::string{" is both metal and a gem"});
     }
@@ -1058,7 +1066,22 @@ std::expected<Edit, std::string> gem_edit(const ManifestObject& object, const Ma
     if (const auto fits = is_solid_of(shape, *gem); !fits || !*fits) {
         return std::unexpected(std::string{"'s shape is not the solid of its gem"});
     }
-    auto drawn = display(shape, deflection);
+    return *std::move(gem);
+}
+
+/// The edit that adds `object`, with `shape` as its shape, on `layer`; or
+/// why not, for a sentence about it. The mesher polls `interrupt`.
+std::expected<Edit, std::string> object_edit(const ManifestObject& object, core::LayerId layer,
+                                             const Shape& shape, core::Millimetres deflection,
+                                             const Interrupt& interrupt) {
+    std::expected<core::ObjectRole, std::string> role = body_role_of(object);
+    if (object.gem) {
+        role = gem_role(object, *object.gem, shape);
+    }
+    if (!role) {
+        return std::unexpected(std::move(role).error());
+    }
+    auto drawn = display(shape, deflection, interrupt);
     if (!drawn) {
         return std::unexpected(std::format(" cannot be drawn: {}", drawn.error().message.text()));
     }
@@ -1068,42 +1091,25 @@ std::expected<Edit, std::string> gem_edit(const ManifestObject& object, const Ma
                                                     .mesh = std::move(drawn->mesh),
                                                     .edges = std::move(drawn->edges),
                                                     .snaps = std::move(drawn->snaps),
-                                                    .role = *std::move(gem),
+                                                    .role = *std::move(role),
                                                     .id = std::nullopt});
 }
 
-/// The edit that adds `object`, with `shape` as its shape, on `layer`; or
-/// why not, for a sentence about it.
-std::expected<Edit, std::string> object_edit(const ManifestObject& object, core::LayerId layer,
-                                             const Shape& shape, core::Millimetres deflection) {
-    if (object.gem) {
-        return gem_edit(object, *object.gem, layer, shape, deflection);
+/// `edit` pushed on `document`, or why the layer table or the model refuses
+/// it, in a sentence about `what`.
+std::expected<void, std::string> push(Document& document, Edit edit, const std::string& what) {
+    if (auto pushed = document.push(std::move(edit)); !pushed) {
+        return std::unexpected(
+            std::format("{} is refused: {}", what, edit_refusal(pushed.error())));
     }
-    auto edit = Edit::add_object(object.name, layer, shape, deflection, role_of(object));
-    if (!edit) {
-        return std::unexpected(std::format(" cannot be drawn: {}", edit.error().message.text()));
-    }
-    return *std::move(edit);
+    return {};
 }
 
-/// The document `manifest` and `shapes` describe, which `index_refusal` has
-/// passed, made by pushing edits, so that the layer table and the records
-/// check it as they check an edit in the editor. Built in an order a lock
-/// cannot refuse: layers, then objects, then visibility, locks and the
-/// current layer. With no history, and clean.
-std::expected<Document, std::string> build(const Manifest& manifest, std::span<const Shape> shapes,
-                                           core::Millimetres deflection) {
-    Document document;
-    const auto push = [&document](Edit edit,
-                                  const std::string& what) -> std::expected<void, std::string> {
-        if (auto pushed = document.push(std::move(edit)); !pushed) {
-            return std::unexpected(
-                std::format("{} is refused: {}", what, edit_refusal(pushed.error())));
-        }
-        return {};
-    };
-
-    // Layer 0 is the table's own, renamed and recoloured; the rest are added.
+/// Adds the layers `manifest` states to `document`, a new one, visible and
+/// unlocked; their ids, in the manifest's order. Layer 0 is the table's own,
+/// renamed and recoloured.
+std::expected<std::vector<LayerId>, std::string> add_layers(Document& document,
+                                                            const Manifest& manifest) {
     std::vector<LayerId> ids;
     ids.reserve(manifest.layers.size());
     for (std::size_t index = 0; index < manifest.layers.size(); ++index) {
@@ -1113,34 +1119,57 @@ std::expected<Document, std::string> build(const Manifest& manifest, std::span<c
         const std::string what = std::format("layers[{}]", index);
         if (index == 0) {
             if (auto renamed =
-                    push(Edit::rename_layer(LayerTable::kDefaultLayer, layer.name), what);
+                    push(document, Edit::rename_layer(LayerTable::kDefaultLayer, layer.name), what);
                 !renamed) {
                 return std::unexpected(std::move(renamed).error());
             }
             if (auto recoloured =
-                    push(Edit::set_layer_colour(LayerTable::kDefaultLayer, colour), what);
+                    push(document, Edit::set_layer_colour(LayerTable::kDefaultLayer, colour), what);
                 !recoloured) {
                 return std::unexpected(std::move(recoloured).error());
             }
             ids.push_back(LayerTable::kDefaultLayer);
             continue;
         }
-        if (auto added = push(Edit::add_layer(layer.name, colour), what); !added) {
+        if (auto added = push(document, Edit::add_layer(layer.name, colour), what); !added) {
             return std::unexpected(std::move(added).error());
         }
         ids.push_back(document.layers().layers().back().id);
     }
+    return ids;
+}
+
+/// The document `manifest` and `shapes` describe, which `index_refusal` has
+/// passed, made by pushing edits, so that the layer table and the records
+/// check it as they check an edit in the editor. Built in an order a lock
+/// cannot refuse: layers, then objects, then visibility, locks and the
+/// current layer. With no history, and clean. Polls `interrupt` before each
+/// object, the last half of its progress: a refusal once it is stopped is a
+/// cancel's.
+std::expected<Document, std::string> build(const Manifest& manifest, std::span<const Shape> shapes,
+                                           core::Millimetres deflection,
+                                           const Interrupt& interrupt) {
+    Document document;
+    const auto added_layers = add_layers(document, manifest);
+    if (!added_layers) {
+        return std::unexpected(added_layers.error());
+    }
+    const std::vector<LayerId>& ids = *added_layers;
 
     for (std::size_t index = 0; index < manifest.objects.size(); ++index) {
+        if (interrupt.stopped()) {
+            return std::unexpected(std::string{kStopped});
+        }
+        interrupt.stage(manifest.objects.size() + index, kHalves * manifest.objects.size());
         const ManifestObject& object = manifest.objects[index];
         const std::string what = std::format("objects[{}]", index);
         const LayerId layer = ids.at(static_cast<std::size_t>(object.layer));
         const Shape& shape = shapes[static_cast<std::size_t>(object.shape)];
-        auto edit = object_edit(object, layer, shape, deflection);
+        auto edit = object_edit(object, layer, shape, deflection, interrupt);
         if (!edit) {
             return std::unexpected(std::format("{}{}", what, edit.error()));
         }
-        if (auto added = push(*std::move(edit), what); !added) {
+        if (auto added = push(document, *std::move(edit), what); !added) {
             return std::unexpected(std::move(added).error());
         }
     }
@@ -1148,15 +1177,17 @@ std::expected<Document, std::string> build(const Manifest& manifest, std::span<c
     for (std::size_t index = 0; index < manifest.layers.size(); ++index) {
         const ManifestLayer& layer = manifest.layers[index];
         const std::string what = std::format("layers[{}]", index);
-        if (auto shown = push(Edit::set_layer_visible(ids[index], layer.visible), what); !shown) {
+        if (auto shown = push(document, Edit::set_layer_visible(ids[index], layer.visible), what);
+            !shown) {
             return std::unexpected(std::move(shown).error());
         }
-        if (auto locked = push(Edit::set_layer_locked(ids[index], layer.locked), what); !locked) {
+        if (auto locked = push(document, Edit::set_layer_locked(ids[index], layer.locked), what);
+            !locked) {
             return std::unexpected(std::move(locked).error());
         }
     }
     const auto current = ids.at(static_cast<std::size_t>(manifest.current_layer));
-    if (auto made = push(Edit::set_current_layer(current), "current_layer"); !made) {
+    if (auto made = push(document, Edit::set_current_layer(current), "current_layer"); !made) {
         return std::unexpected(std::move(made).error());
     }
 
@@ -1377,9 +1408,11 @@ std::expected<Manifest, core::Message> read_manifest(std::istream& in, std::uint
 
 /// The shape table of the file `in` holds, `left` bytes of it still to
 /// read, every shape read and checked, as `manifest`'s indices name them;
-/// or what is damaged in it. The table must end the file.
+/// or what is damaged in it. The table must end the file. Polls `interrupt`
+/// before each shape, the first half of its progress, as `build` does.
 std::expected<std::vector<Shape>, std::string> read_shapes(std::istream& in, std::uintmax_t& left,
-                                                           const Manifest& manifest) {
+                                                           const Manifest& manifest,
+                                                           const Interrupt& interrupt) {
     const auto count = take_number(in, left, kLengthBytes);
     if (!count) {
         return std::unexpected("the shape table is cut short");
@@ -1393,6 +1426,10 @@ std::expected<std::vector<Shape>, std::string> read_shapes(std::istream& in, std
     std::vector<Shape> shapes;
     shapes.reserve(static_cast<std::size_t>(*count));
     for (std::uint64_t index = 0; index < *count; ++index) {
+        if (interrupt.stopped()) {
+            return std::unexpected(std::string{kStopped});
+        }
+        interrupt.stage(static_cast<std::size_t>(index), kHalves * manifest.objects.size());
         const auto length = take_number(in, left, kLengthBytes);
         if (!length) {
             return std::unexpected("the shape table is cut short");
@@ -1425,7 +1462,8 @@ namespace detail {
 
 std::expected<Document, GeometryError> read_document(std::istream& in, std::uintmax_t size,
                                                      const std::string& name,
-                                                     core::Millimetres deflection) noexcept {
+                                                     core::Millimetres deflection,
+                                                     const Interrupt& interrupt) noexcept {
     return guarded([&]() -> std::expected<Document, GeometryError> {
         const auto refuse = [&name](const core::Message& what) {
             return fail(GeometryErrorKind::InvalidArgument, core::marked("Message", "%1: %2"), name,
@@ -1444,11 +1482,22 @@ std::expected<Document, GeometryError> read_document(std::istream& in, std::uint
         if (!manifest) {
             return refuse(manifest.error());
         }
-        const auto shapes = read_shapes(in, left, *manifest);
+        // Whatever a step says once the interrupt is stopped, that is why.
+        const auto cancelled = [&name] {
+            return fail(GeometryErrorKind::Cancelled,
+                        core::marked("Message", "the opening of %1 was cancelled"), name);
+        };
+        const auto shapes = read_shapes(in, left, *manifest, interrupt);
+        if (interrupt.stopped()) {
+            return cancelled();
+        }
         if (!shapes) {
             return refuse(damaged(shapes.error()));
         }
-        auto document = build(*manifest, *shapes, deflection);
+        auto document = build(*manifest, *shapes, deflection, interrupt);
+        if (interrupt.stopped()) {
+            return cancelled();
+        }
         if (!document) {
             return refuse(damaged(document.error()));
         }
@@ -1502,6 +1551,12 @@ std::expected<void, GeometryError> save_document(const std::filesystem::path& pa
 
 std::expected<Document, GeometryError> load_document(const std::filesystem::path& path,
                                                      core::Millimetres deflection) noexcept {
+    return load_document(path, deflection, Interrupt::never());
+}
+
+std::expected<Document, GeometryError> load_document(const std::filesystem::path& path,
+                                                     core::Millimetres deflection,
+                                                     const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<Document, GeometryError> {
         std::error_code error;
         const auto status = std::filesystem::status(path, error);
@@ -1530,7 +1585,7 @@ std::expected<Document, GeometryError> load_document(const std::filesystem::path
             return file_error(path, GeometryErrorKind::InvalidArgument,
                               core::marked("Message", "the file cannot be read"));
         }
-        return detail::read_document(file, size, detail::shown_name(path), deflection);
+        return detail::read_document(file, size, detail::shown_name(path), deflection, interrupt);
     });
 }
 

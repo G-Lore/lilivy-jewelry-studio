@@ -84,6 +84,12 @@ public:
     /// `rejected` if the document now refuses it, or while busy.
     void redo();
 
+    /// Whether a job runs; if so, emits `rejected`, naming it. What is about
+    /// to ask in a dialog how to change or write the document asks this first:
+    /// a job can land under the dialog, and the answer would then be for a
+    /// document that is no longer open.
+    bool refuses_while_busy();
+
     /// Makes `document` the open document, in place of the one held (File >
     /// New and Open): empties the selection, emits `document_replaced`, then
     /// `changed`, then `selection_changed` if anything was selected. Refused
@@ -122,8 +128,6 @@ private:
     /// selected, emits `changed`, then `selection_changed` if it let go.
     void document_changed();
     [[nodiscard]] bool can_select(geometry::ObjectId id) const noexcept;
-    /// While busy: emits `rejected`, naming the job, and returns true.
-    bool refuses_while_busy();
 
     geometry::Document document_;
     Selection selection_;

@@ -35,6 +35,7 @@
 #include "lilivy/ui/viewport.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
+#include "wait_for_job.hpp"
 
 namespace lilivy::ui::test {
 namespace {
@@ -299,6 +300,25 @@ private Q_SLOTS:
         QCOMPARE(document.document().layers().layers().front().name, std::string{"Default"});
         QVERIFY(!document.document().can_undo());
         QVERIFY(!panel.selected().has_value());
+    }
+
+    // A job can land another design under the colour dialog, whose layer the
+    // colour would then go to: it does not open while one runs.
+    void no_colour_is_asked_for_while_a_job_runs() {
+        DocumentController document;
+        const IconSet icons;
+        LayersPanel panel(document, icons);
+        auto* const table = panel.findChild<QTableView*>();
+        QVERIFY(table != nullptr);
+        const QModelIndex colour = table->model()->index(0, LayerListModel::kColour);
+        const auto ask = [table, &colour] { Q_EMIT table->doubleClicked(colour); };
+        QVERIFY(opens_a_dialog(ask));
+        const QSignalSpy rejected(&document, &DocumentController::rejected);
+        QVERIFY(start_endless_job(document));
+        QVERIFY(!opens_a_dialog(ask));
+        QCOMPARE(rejected.count(), 1);
+        document.jobs().cancel();
+        QVERIFY(wait_for_job(document));
     }
 
     // A refused edit changes nothing and says why; an edit that would

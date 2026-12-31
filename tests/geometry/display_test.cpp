@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <limits>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -43,6 +44,7 @@
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tessellate.hpp"
@@ -415,6 +417,16 @@ TEST(Display, RejectsADeflectionBelowTheFloor) {
     const auto drawn = display(box, Millimetres{std::nextafter(kDeflectionFloor.value(), 0.0)});
     ASSERT_FALSE(drawn.has_value()) << "a deflection below the floor was taken";
     EXPECT_EQ(drawn.error().kind, GeometryErrorKind::InvalidArgument);
+}
+
+TEST(Display, StopsWhenAskedTo) {
+    const auto ball = make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{5.0});
+    ASSERT_TRUE(ball.has_value());
+    std::stop_source source;
+    source.request_stop();
+    const auto drawn = display(*ball, kDeflection, Interrupt{source.get_token()});
+    ASSERT_FALSE(drawn.has_value());
+    EXPECT_EQ(drawn.error().kind, GeometryErrorKind::Cancelled) << drawn.error().message.text();
 }
 
 }  // namespace

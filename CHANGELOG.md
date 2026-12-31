@@ -468,6 +468,10 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **Opening a design no longer freezes the window.** It is read in the
+  background, with its progress in the status bar, and Esc or Cancel stops
+  it. The design you had open stays until the new one is ready. Cancel stops
+  a STEP import sooner, too.
 - **A STEP file cannot freeze Lilivy by placing a part a billion times.** A
   small file can name a part twice in an assembly named twice, and so on. A
   file that places more than 10,000 parts, or nests its assemblies more than

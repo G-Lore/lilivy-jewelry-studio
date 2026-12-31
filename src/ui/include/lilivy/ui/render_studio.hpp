@@ -113,6 +113,10 @@ public:
     /// it, and nothing changes.
     bool locate(const QString& path);
 
+    /// Whether the document is busy, or else the studio; `told` says with what.
+    /// What is about to ask how a render is to go asks this first.
+    bool refuses_a_job();
+
     [[nodiscard]] Phase phase() const noexcept { return phase_; }
 
     /// Whether what is being prepared or rendered is a batch.
@@ -199,8 +203,6 @@ private:
                                      std::span<const BatchPicture> pictures);
     /// Whether the studio is busy; `told` says with what.
     bool refuses();
-    /// Whether the document is, or else the studio: what a job waits for.
-    bool refuses_a_job();
     /// Starts the job that asks for `path`, or with none looks for a Blender.
     bool check(const std::optional<QString>& path);
     /// The end of the job of a render: starts Blender on the scene.
