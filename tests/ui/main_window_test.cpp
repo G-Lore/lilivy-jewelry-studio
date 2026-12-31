@@ -693,6 +693,31 @@ private Q_SLOTS:
         }
     }
 
+    // A layer Rhino takes for another is written under a number, which the
+    // status bar and the Command log say (#163).
+    void a_rhino_export_tells_of_the_layers_it_renames() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        for (const char* const name : {"Gold", "gold"}) {
+            QVERIFY(document.push(
+                geometry::Edit::add_layer(name, core::Rgb{.red = 212, .green = 175, .blue = 55})));
+            QVERIFY(document.push(geometry::Edit::set_current_layer(
+                document.document().layers().layers().back().id)));
+            add_cube(document, 2.0);
+        }
+        QVERIFY(window.export_to(directory.filePath(u"design.3dm"_s), false));
+        QVERIFY(wait_for_job(document));
+        const QString note =
+            u"layer \"gold\" is written as \"gold 02\": Rhino does not tell "
+            "capitals from small letters in layer names"_s;
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exported to design.3dm (%1)"_s.arg(note));
+        const auto* const panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        QCOMPARE(last_logged(*panel), u"design.3dm: %1"_s.arg(note));
+    }
+
     // A cancelled .3dm export leaves the file that was there, and the
     // runner says so.
     void a_cancelled_rhino_export_leaves_the_file_there() {

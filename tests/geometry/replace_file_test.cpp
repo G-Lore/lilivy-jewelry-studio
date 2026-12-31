@@ -93,7 +93,8 @@ constexpr std::array kWriters{
            .write =
                [](const std::filesystem::path& path, const Shape& shape) {
                    return export_3dm(path, labelled(shape), RhinoExportOptions{},
-                                     Interrupt::never());
+                                     Interrupt::never())
+                       .transform([](const RhinoExportReport& /*report*/) {});
                }},
     Writer{.extension = "step",
            .write = [](const std::filesystem::path& path,

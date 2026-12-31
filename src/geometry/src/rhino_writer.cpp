@@ -153,13 +153,26 @@ public:
             }
             above = Layer{.index = made->Index(), .id = made->Id(), .colour = colour};
             made_.emplace(full, *above);
+            // openNURBS gives one Rhino would take for a sibling a number.
+            if (const std::string name = utf8_of(made->Name()); name != utf8_of(level)) {
+                constexpr core::TextFor<2> kRenamed =
+                    core::marked("Message",
+                                 "layer \"%1\" is written as \"%2\": Rhino does not tell capitals "
+                                 "from small letters in layer names");
+                renamed_.emplace_back(kRenamed, full, name);
+            }
         }
         return above;
     }
 
+    /// Each layer that openNURBS holds under another name than the one asked
+    /// for, with both.
+    [[nodiscard]] std::vector<core::Message> renamed() && { return std::move(renamed_); }
+
 private:
     ONX_Model* model_;
     std::map<std::string, Layer> made_;
+    std::vector<core::Message> renamed_;
 };
 
 /// The attributes `object` is written with, on `layer`.
@@ -242,9 +255,10 @@ std::expected<std::optional<core::Message>, GeometryError> add_object(
 /// `objects` added to `model`, each on its layer, polling `interrupt`
 /// before each: one stage each of `objects.size() + 1`, writing the file
 /// the last. The first refusal, naming its object, or `Cancelled`.
-std::expected<void, GeometryError> add_objects(ONX_Model& model, const std::filesystem::path& path,
-                                               std::span<const ExportObject> objects,
-                                               const Interrupt& interrupt) {
+std::expected<RhinoExportReport, GeometryError> add_objects(ONX_Model& model,
+                                                            const std::filesystem::path& path,
+                                                            std::span<const ExportObject> objects,
+                                                            const Interrupt& interrupt) {
     Layers layers{model};
     const std::size_t stages = objects.size() + 1;
     for (std::size_t index = 0; index < objects.size(); ++index) {
@@ -272,16 +286,16 @@ std::expected<void, GeometryError> add_objects(ONX_Model& model, const std::file
                                       core::marked("Message", "'%1' %2"), label, *why);
         }
     }
-    return {};
+    return RhinoExportReport{.renamed = std::move(layers).renamed()};
 }
 
 }  // namespace
 
-std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
-                                              std::span<const ExportObject> objects,
-                                              const RhinoExportOptions& options,
-                                              const Interrupt& interrupt) noexcept {
-    return detail::guarded([&]() -> std::expected<void, GeometryError> {
+std::expected<RhinoExportReport, GeometryError> export_3dm(const std::filesystem::path& path,
+                                                           std::span<const ExportObject> objects,
+                                                           const RhinoExportOptions& options,
+                                                           const Interrupt& interrupt) noexcept {
+    return detail::guarded([&]() -> std::expected<RhinoExportReport, GeometryError> {
         detail::rhino_session();
         if (objects.empty()) {
             return detail::file_error(path, GeometryErrorKind::InvalidArgument,
@@ -301,8 +315,9 @@ std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
         model.m_settings.m_ModelUnitsAndTolerances.m_unit_system = ON_UnitSystem::Millimeters;
         model.m_settings.m_ModelUnitsAndTolerances.m_absolute_tolerance =
             kModelingTolerance.value();
-        if (auto added = add_objects(model, path, objects, interrupt); !added) {
-            return added;
+        auto report = add_objects(model, path, objects, interrupt);
+        if (!report) {
+            return report;
         }
         // The last chance to stop: past it, the file is written.
         if (interrupt.stopped()) {
@@ -325,10 +340,11 @@ std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
         }
         const std::span bytes{static_cast<const char*>(archive.Buffer()), archive.SizeOfArchive()};
         return detail::replace_file(
-            path, detail::through_stream([bytes](std::ofstream& out) {
-                return static_cast<bool>(
-                    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())));
-            }));
+                   path, detail::through_stream([bytes](std::ofstream& out) {
+                       return static_cast<bool>(
+                           out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())));
+                   }))
+            .transform([&report] { return *std::move(report); });
     });
 }
 

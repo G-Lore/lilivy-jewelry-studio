@@ -19,6 +19,7 @@
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/print.hpp"
+#include "lilivy/geometry/rhino.hpp"
 #include "lilivy/geometry/shape.hpp"
 
 namespace lilivy::ui {
@@ -99,7 +100,7 @@ struct Import {
 /// (`geometry::export_3dm`, polling `interrupt`): what Export's job runs on
 /// the worker for a `.3dm` name. The geometry's error, nothing written, its
 /// message in words for the user; a stop is `Cancelled`.
-[[nodiscard]] std::expected<void, geometry::GeometryError> export_rhino(
+[[nodiscard]] std::expected<geometry::RhinoExportReport, geometry::GeometryError> export_rhino(
     std::span<const geometry::ExportObject> objects, const QString& path,
     const geometry::Interrupt& interrupt);
 
@@ -182,14 +183,17 @@ struct PrintOrder {
 /// for a shrinkage allowance, and the gems and the other objects left out.
 [[nodiscard]] QString print_summary(const PrintExport& print);
 
-/// How many of an import's notes the status bar quotes; the Command log
+/// How many of the notes of an import or an export the status bar quotes; the Command log
 /// lists them all.
 inline constexpr qsizetype kQuotedNotes = 3;
 
+/// `done`, a line for the status bar, then the first `kQuotedNotes` of
+/// `notes` and how many more there are ("Exported to ring.3dm (a; b; c; and
+/// 2 more in the Command log)").
+[[nodiscard]] QString with_notes(const QString& done, const QStringList& notes);
+
 /// What an import of the file named `file` added, in a line for the status
-/// bar: how many objects, then the first `kQuotedNotes` of its `notes` and
-/// how many more there are ("Imported 1 object from ring.stl (a; b; c;
-/// and 2 more in the Command log)").
+/// bar: how many objects, then its `notes` (`with_notes`).
 [[nodiscard]] QString import_summary(std::size_t objects, const QStringList& notes,
                                      const QString& file);
 

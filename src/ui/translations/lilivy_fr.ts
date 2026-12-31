@@ -1518,6 +1518,10 @@
         <source>1 instance placed by a map that is not an invertible affine one</source>
         <translation>1 instance placée par une transformation qui n&apos;est pas affine et inversible</translation>
     </message>
+    <message>
+        <source>layer &quot;%1&quot; is written as &quot;%2&quot;: Rhino does not tell capitals from small letters in layer names</source>
+        <translation>le calque « %1 » est enregistré sous le nom « %2 » : Rhino ne distingue pas les majuscules des minuscules dans les noms de calques</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>

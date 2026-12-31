@@ -347,7 +347,10 @@ once per level, under its parent, with the colour of the first object
 written on or below it. Rhino's layer names
 ignore case among siblings, and `AddModelComponent` renames a sibling
 that differs only in case: a layer "gold" beside "Gold" comes back as
-"gold 02".
+"gold 02". `export_3dm` reports each such layer with both names, and the
+status bar and the Command log say so (#163). Refusing the export would
+stop the user for something Rhino can hold, and merging the two would lose
+which object was on which.
 
 **Writing.** The model is written to memory (`ON_Write3dmBufferArchive`),
 then to a file beside the target, flushed to the disk and renamed over
