@@ -14,6 +14,7 @@ add_library(lilivy_geometry STATIC
     src/cutter.cpp
     src/display.cpp
     src/edit.cpp
+    src/file_path.cpp
     src/fillet.cpp
     src/head.cpp
     src/gem.cpp

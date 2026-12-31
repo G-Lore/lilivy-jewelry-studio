@@ -323,7 +323,7 @@ from a `.lilivy` file.
   drop what they keep by object id and revision, since a new model's ids
   and revisions start again at 0, and a waiting command or a gumball drag
   ends; `to_path` (`file_path.hpp`), the one conversion of a Qt file name
-  for `geometry`'s file calls;
+  for `geometry`'s file calls, which lets Windows take a path of any length;
   `LayersPanel`, the Layers dock's table, whose every edit is a
   `geometry::Edit`; `PropertiesPanel`, the Properties dock: what the
   selection is (kind, layer, size, volume, mesh counts) or a summary of the

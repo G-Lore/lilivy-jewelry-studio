@@ -1568,6 +1568,43 @@ private Q_SLOTS:
         QCOMPARE(shown_title(window), u"ring.lilivy — Lilivy"_s);
     }
 
+    // A design whose full path is as long as Windows takes, so that a file
+    // made beside it is longer, or longer itself: saved, exported and read
+    // back like any other (#141). Only Windows has such a limit.
+    void a_file_deep_in_folders_is_written_and_read() {
+        for (const qsizetype length : {250, 330}) {
+            QTemporaryDir directory;
+            QVERIFY(directory.isValid());
+            constexpr qsizetype kFile = 12;  // `/ring.lilivy`, the longest name.
+            QString folder = directory.path();
+            while (folder.size() + kFile < length) {
+                constexpr qsizetype kStep = 40;
+                const qsizetype left = length - kFile - folder.size() - 1;
+                folder += u'/' + QString(std::clamp<qsizetype>(left, 1, kStep), u'd');
+            }
+            QVERIFY(QDir{}.mkpath(folder));
+            DocumentController document;
+            MainWindow window(document);
+            add_cube(document, 3.0);
+
+            const QString design = folder + u"/ring.lilivy"_s;
+            QVERIFY2(window.save_to(design), qPrintable(window.statusBar()->currentMessage()));
+            QVERIFY2(window.open_from(design), qPrintable(window.statusBar()->currentMessage()));
+            QCOMPARE(document.document().model().objects().size(), 1U);
+            QVERIFY(
+                printed_to(window, document, folder + u"/print.stl"_s, geometry::PrintOptions{}));
+            for (const QString& name : {u"/ring.step"_s, u"/ring.stl"_s, u"/ring.3dm"_s}) {
+                const QString file = folder + name;
+                QVERIFY2(window.export_to(file, false),
+                         qPrintable(window.statusBar()->currentMessage()));
+                QVERIFY(wait_for_job(document));
+                QVERIFY(imported_from(window, document, file));
+                QVERIFY2(window.statusBar()->currentMessage().startsWith(u"Imported "_s),
+                         qPrintable(window.statusBar()->currentMessage()));
+            }
+        }
+    }
+
     // An edit the document refuses is reported in the status bar.
     void refused_edit_is_reported() {
         DocumentController document;

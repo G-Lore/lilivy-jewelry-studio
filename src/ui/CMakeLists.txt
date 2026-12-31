@@ -67,6 +67,7 @@ add_library(lilivy_ui STATIC
     src/dock_views.cpp
     src/dock_views.hpp
     src/document_controller.cpp
+    src/file_path.cpp
     src/form_slots.cpp
     src/gem_titles.cpp
     src/geometry_jobs.cpp

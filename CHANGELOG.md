@@ -468,6 +468,8 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **Designs and exports deep inside folders work on Windows.** A file whose
+  full path came near 260 characters could not be saved or exported.
 - **A crash or a power cut while you save cannot take your design.** Save and
   every export put the new file on the disk before it takes the old one's
   place, so what is there afterwards is the old file or the new one, whole.
