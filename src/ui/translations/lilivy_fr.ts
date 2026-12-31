@@ -596,14 +596,6 @@
         <translation>le document a plus de %1 objets, le maximum d&apos;un fichier</translation>
     </message>
     <message>
-        <source>the name of layer %1 %2</source>
-        <translation>le nom du calque %1 %2</translation>
-    </message>
-    <message>
-        <source>the name of object %1 %2</source>
-        <translation>le nom de l&apos;objet %1 %2</translation>
-    </message>
-    <message>
         <source>object %1 is on no layer</source>
         <translation>l&apos;objet %1 n&apos;est sur aucun calque</translation>
     </message>
@@ -1504,6 +1496,11 @@
     <message>
         <source>the metal could not be measured</source>
         <translation>le métal n’a pas pu être mesuré</translation>
+    </message>
+    <message>
+        <source>the object&apos;s name %1</source>
+        <extracomment>%1 is what is wrong with the name (&quot;holds a control character&quot;).</extracomment>
+        <translation>le nom de l&apos;objet %1</translation>
     </message>
 </context>
 <context>
@@ -3288,6 +3285,10 @@
     <message>
         <source>Busy: %1 — Esc cancels</source>
         <translation>Occupé : %1 — Échap annule</translation>
+    </message>
+    <message>
+        <source>That name cannot be used: it is too long, or holds a character that cannot be shown.</source>
+        <translation>Ce nom ne peut pas être utilisé : il est trop long ou contient un caractère qui ne peut pas être affiché.</translation>
     </message>
 </context>
 <context>

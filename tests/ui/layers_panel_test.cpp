@@ -314,6 +314,14 @@ private Q_SLOTS:
         QCOMPARE(rejected.count(), 1);
         QCOMPARE(model.data(model.index(0, LayerListModel::kName)).toString(), u"Default"_s);
 
+        // A name no design file holds would have every Save refused (#87).
+        QVERIFY(!model.setData(model.index(0, LayerListModel::kName), u"a\tb"_s, Qt::EditRole));
+        QCOMPARE(rejected.count(), 2);
+        QCOMPARE(rejected.last().front().toString(),
+                 u"That name cannot be used: it is too long, or holds a character that cannot be "
+                 "shown."_s);
+        QCOMPARE(model.data(model.index(0, LayerListModel::kName)).toString(), u"Default"_s);
+
         QVERIFY(model.setData(model.index(0, LayerListModel::kName), u"Default"_s, Qt::EditRole));
         QVERIFY(set_checked(model, 0, LayerListModel::kVisible, true));
         QVERIFY(!document.document().can_undo());

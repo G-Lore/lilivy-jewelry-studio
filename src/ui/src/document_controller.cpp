@@ -24,6 +24,10 @@ QString describe_one(core::LayerError error) {
             return DocumentController::tr("That layer no longer exists.");
         case core::LayerError::EmptyName:
             return DocumentController::tr("A layer needs a name.");
+        case core::LayerError::BadName:
+            return DocumentController::tr(
+                "That name cannot be used: it is too long, or holds a character that cannot be "
+                "shown.");
         case core::LayerError::DuplicateName:
             return DocumentController::tr("Another layer already has that name.");
         case core::LayerError::IdTaken:

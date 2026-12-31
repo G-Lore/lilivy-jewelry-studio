@@ -703,33 +703,6 @@ TEST_F(Native, ARefusedSaveLeavesTheOldFile) {
     EXPECT_EQ(bytes_of(path), before);
 }
 
-// What the reader would refuse is not written.
-TEST_F(Native, SaveRefusesANameWithAControlCharacter) {
-    Document document;
-    ASSERT_TRUE(document.push(Edit::rename_layer(LayerTable::kDefaultLayer, "Tab\there")));
-    const auto path = file("tab.lilivy");
-    const auto saved = save_document(path, document);
-    ASSERT_FALSE(saved.has_value());
-    EXPECT_EQ(saved.error().kind, GeometryErrorKind::InvalidArgument);
-    EXPECT_NE(saved.error().message.text().find("control character"), std::string::npos)
-        << saved.error().message.text();
-    EXPECT_FALSE(std::filesystem::exists(path));
-}
-
-// JSON's own reader refuses invalid UTF-8 in a file (RefusesInvalidUtf8);
-// this is the check of ours that keeps the writer from making one.
-TEST_F(Native, SaveRefusesANameThatIsNotUtf8) {
-    Document document;
-    push(document, Edit::add_object("Bad\xC3\x28", LayerTable::kDefaultLayer, cube(), kDeflection));
-    const auto path = file("bad.lilivy");
-    const auto saved = save_document(path, document);
-    ASSERT_FALSE(saved.has_value());
-    EXPECT_NE(saved.error().message.text().find("the name of object 1 is not valid UTF-8"),
-              std::string::npos)
-        << saved.error().message.text();
-    EXPECT_FALSE(std::filesystem::exists(path));
-}
-
 TEST_F(Native, RefusesAFileWithoutTheMagic) {
     std::string bytes = saved_cube();
     bytes[0] = 'X';

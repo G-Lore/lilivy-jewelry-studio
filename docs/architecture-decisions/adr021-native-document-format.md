@@ -85,7 +85,9 @@ an error leaves the old file whole, and after a crash or a loss of power the
 path holds the old file or the new one, never part of one. Where the path is a
 symbolic link, the file it leads to is replaced and the link stays. It refuses,
 with nothing written, a document holding what the reader would refuse, its byte
-caps included (a name the editor accepted can be one: #87).
+caps included. A name is never why: the layer table and the edits that add an
+object refuse one the reader would (`core::name_refusal`), so no document
+holds it.
 
 **Security posture.** The file is untrusted:
 
@@ -100,8 +102,7 @@ caps included (a name the editor accepted can be one: #87).
   is never built with `JSON_NOEXCEPTION`, which aborts; anything thrown is
   caught at the geometry layer's boundary (`guarded`);
 - at most 1,000 layers and 100,000 objects; names are valid UTF-8 (the
-  JSON reader refuses invalid sequences, and the writer checks with a
-  decoder of ours), at most 1,024 bytes, with no control character: C0,
+  JSON reader refuses invalid sequences, and so does a decoder of ours), at most 1,024 bytes, with no control character: C0,
   DEL, C1, or a bidirectional embedding, override or isolate, which can
   make a name in a list read as another (#44);
 - a key missing, repeated or unknown, a value of the wrong kind or an index

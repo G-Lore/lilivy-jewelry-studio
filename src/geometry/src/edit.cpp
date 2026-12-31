@@ -20,6 +20,7 @@
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
@@ -385,12 +386,26 @@ GeometryError unplaceable(const core::Gem& gem, const core::Transform& placement
                          .message = core::phrase("Message", "the gem's place would not be finite")};
 }
 
+/// Why no object can be named `name`, if none can: a design with one could
+/// not be saved.
+std::optional<GeometryError> unnameable(const std::string& name) {
+    return core::name_refusal(name).transform([](const core::Message& why) {
+        return GeometryError{
+            .kind = GeometryErrorKind::InvalidArgument,
+            //: %1 is what is wrong with the name ("holds a control character").
+            .message = core::Message{core::marked("Message", "the object's name %1"), why}};
+    });
+}
+
 }  // namespace
 
 std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::LayerId layer,
                                                     const Shape& shape,
                                                     core::Millimetres deflection,
                                                     core::BodyRole role) {
+    if (auto refused = unnameable(name)) {
+        return std::unexpected(*std::move(refused));
+    }
     auto drawn = display(shape, deflection);
     if (!drawn) {
         return std::unexpected(std::move(drawn).error());
@@ -410,6 +425,9 @@ std::expected<Edit, GeometryError> Edit::add_object(std::string name, core::Laye
 std::expected<Edit, GeometryError> Edit::add_gem(std::string name, core::LayerId layer,
                                                  const core::Gem& gem,
                                                  core::Millimetres deflection) {
+    if (auto refused = unnameable(name)) {
+        return std::unexpected(*std::move(refused));
+    }
     auto shape = make_gem(gem);
     if (!shape) {
         return std::unexpected(std::move(shape).error());

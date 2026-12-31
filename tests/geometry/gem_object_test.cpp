@@ -12,10 +12,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <expected>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -27,6 +29,7 @@
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
@@ -123,6 +126,25 @@ void expect_point(const Point3& actual, const Point3& expected) {
     EXPECT_NEAR(actual.x, expected.x, kNear);
     EXPECT_NEAR(actual.y, expected.y, kNear);
     EXPECT_NEAR(actual.z, expected.z, kNear);
+}
+
+// A design holding a name no file can hold could never be saved (#87).
+TEST(Edit, AddsNoObjectWhoseNameNoFileHolds) {
+    const auto box = make_box(Millimetres{1.0}, Millimetres{1.0}, Millimetres{1.0});
+    ASSERT_TRUE(box.has_value());
+    const std::array<std::pair<std::string, std::string_view>, 3> names{
+        {{"Tab\there", "the object's name holds a control character"},
+         {"Bad\xC3\x28", "the object's name is not valid UTF-8"},
+         {std::string(core::kNameCap + 1, 'a'), "the object's name is longer than 1024 bytes"}}};
+    for (const auto& [name, why] : names) {
+        const auto object = Edit::add_object(name, LayerTable::kDefaultLayer, *box, kDeflection);
+        ASSERT_FALSE(object.has_value());
+        EXPECT_EQ(object.error().kind, GeometryErrorKind::InvalidArgument);
+        EXPECT_EQ(object.error().message.text(), why);
+        const auto gem = Edit::add_gem(name, LayerTable::kDefaultLayer, round(6.5), kDeflection);
+        ASSERT_FALSE(gem.has_value());
+        EXPECT_EQ(gem.error().message.text(), why);
+    }
 }
 
 TEST(GemObject, AddGemAddsItsSolidWithTheGemAsItsRole) {

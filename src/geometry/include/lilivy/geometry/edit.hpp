@@ -157,7 +157,9 @@ public:
     /// Adds a shape to `layer`, meshed for display now (`display`, faces and
     /// edges) to within `deflection`, so that a failure of the kernel is
     /// reported before the edit exists. The object takes `role`, a body
-    /// role, which holds no gem: no modelling edit makes one.
+    /// role, which holds no gem: no modelling edit makes one. A name that no
+    /// design file can hold (`core::name_refusal`) is refused, by `add_gem`
+    /// too, as `InvalidArgument`.
     [[nodiscard]] static std::expected<Edit, GeometryError> add_object(
         std::string name, core::LayerId layer, const Shape& shape, core::Millimetres deflection,
         core::BodyRole role = core::Plain{});
