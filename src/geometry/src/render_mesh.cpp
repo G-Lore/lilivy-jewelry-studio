@@ -73,19 +73,8 @@ std::unexpected<GeometryError> cancelled() {
 
 /// Refuses options out of `render_mesh`'s range.
 std::expected<void, GeometryError> check_options(const RenderMeshOptions& options) {
-    if (auto checked =
-            detail::first_failure({detail::check_deflection(options.deflection),
-                                   detail::check_angular_deflection(options.angular_deflection)});
-        !checked) {
-        return checked;
-    }
-    if (options.angular_deflection < kRenderAngleFloor) {
-        return detail::fail(
-            GeometryErrorKind::InvalidArgument,
-            core::marked("Message", "the angular deflection must be at least %1 degrees, not %2"),
-            kRenderAngleFloor.value(), options.angular_deflection.value());
-    }
-    return {};
+    return detail::first_failure({detail::check_deflection(options.deflection),
+                                  detail::check_angular_deflection(options.angular_deflection)});
 }
 
 /// Meshes `shape`, which keeps the triangulation. The kernel polls the

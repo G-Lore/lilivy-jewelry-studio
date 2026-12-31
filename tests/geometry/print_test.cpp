@@ -522,7 +522,7 @@ TEST_F(Print, BadOptionsAreRefused) {
     fine_deflection.deflection = Millimetres{0.0005};
     expect_refused(export_print_stl(path, shapes, fine_deflection),
                    GeometryErrorKind::InvalidArgument, "deflection", path);
-    for (const double angle : {0.0, 91.0}) {
+    for (const double angle : {0.0, 0.99, 91.0}) {
         PrintOptions options;
         options.angular_deflection = core::Degrees{angle};
         expect_refused(export_print_stl(path, shapes, options), GeometryErrorKind::InvalidArgument,

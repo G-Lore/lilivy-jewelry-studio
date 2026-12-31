@@ -756,10 +756,6 @@
         <translation>la création du maillage a été annulée</translation>
     </message>
     <message>
-        <source>the angular deflection must be at least %1 degrees, not %2</source>
-        <translation>la déflexion angulaire doit être d&apos;au moins %1 degrés, pas %2</translation>
-    </message>
-    <message>
         <source>the shape would take more than %1 triangles: render at a coarser deflection or angle</source>
         <translation>la forme demanderait plus de %1 triangles : faites le rendu avec une déflexion ou un angle plus grands</translation>
     </message>
@@ -1236,10 +1232,6 @@
         <translation>la déflexion</translation>
     </message>
     <message>
-        <source>the angular deflection must be more than 0 and at most %1 degrees, not %2</source>
-        <translation>la déflexion angulaire doit être supérieure à 0 et de %1 degrés au plus, pas %2</translation>
-    </message>
-    <message>
         <source>%1 are the same point, (%2, %3, %4)</source>
         <translation>%1 sont le même point, (%2, %3, %4)</translation>
     </message>
@@ -1521,6 +1513,10 @@
     <message>
         <source>layer &quot;%1&quot; is written as &quot;%2&quot;: Rhino does not tell capitals from small letters in layer names</source>
         <translation>le calque « %1 » est enregistré sous le nom « %2 » : Rhino ne distingue pas les majuscules des minuscules dans les noms de calques</translation>
+    </message>
+    <message>
+        <source>the angular deflection must be from %1 to %2 degrees, not %3</source>
+        <translation>la déflexion angulaire doit être comprise entre %1 et %2 degrés, pas %3</translation>
     </message>
 </context>
 <context>

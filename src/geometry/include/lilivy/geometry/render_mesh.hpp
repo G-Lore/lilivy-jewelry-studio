@@ -21,11 +21,6 @@ inline constexpr core::Millimetres kRenderDeflection{0.005};
 /// alone lets be coarse.
 inline constexpr core::Degrees kRenderAngularDeflection{10.0};
 
-/// The smallest angular deflection `render_mesh` takes, as `kDeflectionFloor`
-/// is the smallest deflection: the triangles of a ball grow with the square of
-/// one over the angle, and the kernel makes them all before they are counted.
-inline constexpr core::Degrees kRenderAngleFloor{1.0};
-
 /// The most triangles `render_mesh` returns for one shape.
 inline constexpr std::size_t kRenderTriangleCap = 2'000'000;
 
@@ -36,7 +31,7 @@ struct RenderMeshOptions {
     core::Millimetres deflection = kRenderDeflection;
     /// The angle the surface may turn through from one node to the next
     /// along a curved face, on its edges and inside it; at least
-    /// `kRenderAngleFloor` and at most 90 degrees. A triangle's long side,
+    /// `kAngularDeflectionFloor` and at most 90 degrees. A triangle's long side,
     /// which crosses a step each way, can turn through about half as much
     /// again. The kernel makes no step shorter than a tenth of
     /// `deflection`, so a coarse one leaves a small radius fewer steps.
