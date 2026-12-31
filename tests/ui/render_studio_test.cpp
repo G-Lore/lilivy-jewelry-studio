@@ -373,6 +373,21 @@ private Q_SLOTS:
             QStringList{u"añillo 宝石.png"_s});
     }
 
+    // No line tells of a file by a name made to read as another (#152).
+    void a_path_that_deceives_is_told_cleaned() {
+        Bench bench;
+        bench.add_cube();
+        const QTemporaryDir folder;
+        const QString path = folder.filePath(u"ring\u202Egpj.png"_s);
+        const QString shown = QDir::toNativeSeparators(folder.filePath(u"ringgpj.png"_s));
+        QVERIFY(bench.studio.render(small_settings(), path));
+        QVERIFY(bench.wait_for(Phase::Idle));
+        QCOMPARE(bench.last_told(), u"Saved %1"_s.arg(shown));
+        QVERIFY(QFileInfo::exists(path));
+        QVERIFY(!bench.studio.render(small_settings(), path));
+        QCOMPARE(bench.last_told(), u"%1 is there already: give another name"_s.arg(shown));
+    }
+
     void a_file_that_cannot_be_the_pictures_is_refused_before_it_is_made() {
         Bench bench;
         bench.add_cube();

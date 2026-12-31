@@ -1323,7 +1323,6 @@ bool write_file(std::ofstream& out, const std::string& manifest,
 // --- Files --------------------------------------------------------------------
 
 using detail::file_error;
-using detail::utf8;
 
 constexpr std::uintmax_t kMebibyte = std::uintmax_t{1024} * 1024;
 
@@ -1535,7 +1534,7 @@ std::expected<Document, GeometryError> load_document(const std::filesystem::path
             return file_error(path, GeometryErrorKind::InvalidArgument,
                               core::marked("Message", "the file cannot be read"));
         }
-        return detail::read_document(file, size, utf8(path.filename()), deflection);
+        return detail::read_document(file, size, detail::shown_name(path), deflection);
     });
 }
 

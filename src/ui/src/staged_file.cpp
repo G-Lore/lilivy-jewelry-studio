@@ -30,7 +30,7 @@ std::optional<QString> move_over(const QString& staged, const QString& path) {
     if (error) {
         return QCoreApplication::translate("lilivy::ui::MainWindow",
                                            "%1: the file cannot be replaced")
-            .arg(QFileInfo(path).fileName());
+            .arg(shown_name(path));
     }
     return std::nullopt;
 }

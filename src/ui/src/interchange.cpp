@@ -24,6 +24,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
@@ -65,7 +66,7 @@ std::expected<FileKind, QString> kind_of(const QString& path) {
         return FileKind::Rhino;
     }
     return std::unexpected{
-        Texts::tr("%1: choose a .step, .stp, .stl or .3dm file").arg(QFileInfo(path).fileName())};
+        Texts::tr("%1: choose a .step, .stp, .stl or .3dm file").arg(shown_name(path))};
 }
 
 QString cancelled() { return Texts::tr("Cancelled"); }
@@ -193,8 +194,10 @@ std::expected<Import, QString> import_stl_file(const core::LayerTable& layers, c
     if (!mesh) {
         return std::unexpected{reason(mesh.error())};
     }
-    auto addition = geometry::Edit::add_object(QFileInfo(path).completeBaseName().toStdString(),
-                                               layers.current(), mesh->shape, kDisplayDeflection);
+    // Cleaned as the other readers clean the names their files give.
+    auto addition = geometry::Edit::add_object(
+        core::clean_name(QFileInfo(path).completeBaseName().toStdString()), layers.current(),
+        mesh->shape, kDisplayDeflection);
     if (!addition) {
         return std::unexpected{reason(addition.error())};
     }
@@ -284,7 +287,7 @@ std::expected<void, QString> export_file(const geometry::Document& document,
     const auto kind = kind_of(path);
     if (!kind || *kind == FileKind::Rhino) {
         return std::unexpected{
-            Texts::tr("%1: choose a .step, .stp or .stl file").arg(QFileInfo(path).fileName())};
+            Texts::tr("%1: choose a .step, .stp or .stl file").arg(shown_name(path))};
     }
     auto found = export_objects(document, ids);
     if (!found) {
@@ -347,8 +350,7 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
                                                std::span<const geometry::ObjectId> ids,
                                                PrintScope scope, const QString& path) {
     if (QFileInfo(path).suffix().toLower() != u"stl") {
-        return std::unexpected{
-            Texts::tr("%1: choose a .stl file to print").arg(QFileInfo(path).fileName())};
+        return std::unexpected{Texts::tr("%1: choose a .stl file to print").arg(shown_name(path))};
     }
     if (ids.empty()) {
         return std::unexpected{Texts::tr("Nothing to print")};

@@ -145,7 +145,7 @@ std::optional<QString> not_a_design(const QString& path) {
     if (QFileInfo(path).suffix().compare(u"lilivy", Qt::CaseInsensitive) == 0) {
         return std::nullopt;
     }
-    return MainWindow::tr("%1: a design is a .lilivy file").arg(QFileInfo(path).fileName());
+    return MainWindow::tr("%1: a design is a .lilivy file").arg(shown_name(path));
 }
 
 /// The platform's redo keys, with Ctrl+Y and Ctrl+Shift+Z added where the
@@ -576,12 +576,13 @@ void MainWindow::add_job_status() {
 }
 
 void MainWindow::update_title() {
-    const QString name = path_.isEmpty() ? tr("Untitled") : QFileInfo(path_).fileName();
+    const QString name = path_.isEmpty() ? tr("Untitled") : shown_name(path_);
     // Qt shows the placeholder as a `*` while the window is modified, and
     // the platform its own mark too (a dot in the close button on macOS).
     setWindowTitle(tr("%1[*] — Lilivy").arg(name));
     setWindowModified(!document_->document().is_clean());
-    studio_->name_design(QFileInfo(path_).completeBaseName());
+    // Which names its pictures too.
+    studio_->name_design(QFileInfo(shown_name(path_)).completeBaseName());
 }
 
 bool MainWindow::may_discard() {
@@ -592,7 +593,7 @@ bool MainWindow::may_discard() {
     if (document_->document().is_clean()) {
         return true;
     }
-    const QString name = path_.isEmpty() ? tr("Untitled") : QFileInfo(path_).fileName();
+    const QString name = path_.isEmpty() ? tr("Untitled") : shown_name(path_);
     QMessageBox question(QMessageBox::Warning, tr("Unsaved changes"),
                          tr("Save the changes to %1?").arg(name),
                          QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
@@ -716,7 +717,7 @@ bool MainWindow::open_from(const QString& path) {
         return false;
     }
     grid_->zoom_extents();
-    report(tr("Opened %1").arg(QFileInfo(path).fileName()));
+    report(tr("Opened %1").arg(shown_name(path)));
     return true;
 }
 
@@ -757,7 +758,7 @@ bool MainWindow::save_to(const QString& path) {
     document_->mark_clean();
     path_ = path;
     update_title();
-    report(tr("Saved to %1").arg(QFileInfo(path).fileName()));
+    report(tr("Saved to %1").arg(shown_name(path)));
     return true;
 }
 
@@ -776,7 +777,7 @@ bool MainWindow::import_from(const QString& path) {
         commands_->escape();
     }
     const QPointer<MainWindow> window{this};
-    const QString file = QFileInfo(path).fileName();
+    const QString file = shown_name(path);
     // The layer table is copied here, on the UI thread, and the job reads
     // nothing else of the document: every shape it lands it made itself
     // (ADR024). No input is isolated, since none comes from the document.
@@ -849,7 +850,7 @@ bool MainWindow::export_to(const QString& path, bool selected_only) {
         report(written.error());
         return false;
     }
-    report(tr("Exported to %1").arg(QFileInfo(path).fileName()));
+    report(tr("Exported to %1").arg(shown_name(path)));
     return true;
 }
 
@@ -885,7 +886,7 @@ bool MainWindow::export_in_job(const QString& path, std::span<const geometry::Ob
         commands_->escape();
     }
     const QPointer<MainWindow> window{this};
-    const QString file = QFileInfo(path).fileName();
+    const QString file = shown_name(path);
     // Written in a folder of its own beside `path` and moved into place by
     // the landing, as Export for Printing writes (`print_to`): a cancel
     // leaves the file that was there.
@@ -894,7 +895,7 @@ bool MainWindow::export_in_job(const QString& path, std::span<const geometry::Ob
         report(tr("%1: the file cannot be written").arg(file));
         return false;
     }
-    const QString staged = staging->filePath(file);
+    const QString staged = staging->filePath(QFileInfo(path).fileName());
     const bool started = document_->jobs().start(
         tr("Export"), std::move(inputs),
         [labels = std::move(labels), path, staged, staging = std::move(staging), window, file](
@@ -973,7 +974,7 @@ bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& opt
         return false;
     }
     const QPointer<MainWindow> window{this};
-    const QString file = QFileInfo(path).fileName();
+    const QString file = shown_name(path);
     // The job writes the file under its own name in a folder of its own
     // beside it, and only the landing moves it over `path`: a cancel, which
     // drops the landing however late it comes, then leaves the file that
@@ -983,7 +984,7 @@ bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& opt
         report(tr("%1: the file cannot be written").arg(file));
         return false;
     }
-    const QString staged = staging->filePath(file);
+    const QString staged = staging->filePath(QFileInfo(path).fileName());
     const bool started = document_->jobs().start(
         tr("Export for Printing"), std::move(inputs),
         [order = *std::move(order), path, staged, staging = std::move(staging), options, window,

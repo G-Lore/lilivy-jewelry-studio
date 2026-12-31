@@ -4,7 +4,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
-#include <QDir>
 #include <QEvent>
 #include <QFileDialog>
 #include <QGridLayout>
@@ -31,6 +30,7 @@
 
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/camera.hpp"
+#include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/panel_text.hpp"
 #include "lilivy/ui/render_batch.hpp"
@@ -224,8 +224,8 @@ void BatchPanel::take_choices() {
 void BatchPanel::refresh() {
     views_->setVisible(kind() == BatchKind::Views);
     turn_->setVisible(kind() == BatchKind::Turntable);
-    show_path(*folder_, settings_.folder.isEmpty() ? tr("No folder chosen")
-                                                   : QDir::toNativeSeparators(settings_.folder));
+    show_path(*folder_,
+              settings_.folder.isEmpty() ? tr("No folder chosen") : shown_path(settings_.folder));
     const std::vector<BatchPicture> made = pictures();
     QStringList names;
     std::ranges::transform(made, std::back_inserter(names), &BatchPicture::file);

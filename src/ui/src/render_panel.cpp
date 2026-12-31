@@ -5,7 +5,6 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDialog>
-#include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -30,6 +29,7 @@
 
 #include "lilivy/ui/batch_panel.hpp"
 #include "lilivy/ui/blender.hpp"
+#include "lilivy/ui/file_path.hpp"
 #include "lilivy/ui/make_child.hpp"
 #include "lilivy/ui/panel_text.hpp"
 #include "lilivy/ui/render_studio.hpp"
@@ -334,7 +334,7 @@ void RenderPanel::phase_changed() {
                                  .arg(blender->version.major)
                                  .arg(blender->version.minor)
                                  .arg(blender->version.patch)
-                                 .arg(QDir::toNativeSeparators(blender->path)));
+                                 .arg(shown_path(blender->path)));
         get_blender_->setVisible(false);
     }
 }
