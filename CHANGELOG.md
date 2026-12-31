@@ -468,6 +468,8 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **What a Rhino import leaves out is told in words that agree**: "1 point,
+  which is never imported", not "1 point, which are".
 - **A layer's name can no longer keep a design from being saved.** A name
   pasted with a tab or a line break in it was taken, and every Save after it
   was refused. Such a name is now refused where you type it.

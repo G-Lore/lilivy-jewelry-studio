@@ -28,6 +28,7 @@
 #include <format>
 #include <fstream>
 #include <ios>
+#include <iterator>
 #include <numbers>
 #include <random>
 #include <ranges>
@@ -374,6 +375,31 @@ TEST(Rhino, NamesWhatItNeverImports) {
     };
     EXPECT_TRUE(mentions("1 point")) << left_out.size();
     EXPECT_TRUE(mentions("\"Setting\"")) << left_out.size();
+}
+
+// The status bar shows these lines: one of a thing is told as one (#155).
+TEST(Rhino, CountsWhatItLeavesOutInWordsThatAgree) {
+    const auto lines = [](int each) {
+        const RhinoImport read = imported(fixtures::counted_leftovers(each));
+        std::vector<std::string> said;
+        std::ranges::transform(read.report.left_out, std::back_inserter(said),
+                               [](const lilivy::core::Message& line) { return line.text(); });
+        return said;
+    };
+    EXPECT_EQ(
+        lines(1),
+        (std::vector<std::string>{
+            "1 point, which is never imported",
+            R"(block "Setting" (1 instance), which is linked to another file, which is not read)",
+            "1 instance of a block the file does not hold",
+            "1 instance placed by a map that is not an invertible affine one"}));
+    EXPECT_EQ(
+        lines(2),
+        (std::vector<std::string>{
+            "2 points, which are never imported",
+            R"(block "Setting" (2 instances), which is linked to another file, which is not read)",
+            "2 instances of a block the file does not hold",
+            "2 instances placed by a map that is not an invertible affine one"}));
 }
 
 TEST(Rhino, ReadsABlockLinkedAndEmbeddedFromThisFile) {
