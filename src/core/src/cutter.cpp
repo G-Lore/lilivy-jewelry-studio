@@ -11,6 +11,7 @@
 #include <numbers>
 #include <optional>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 #include "lilivy/core/facets.hpp"
@@ -110,6 +111,9 @@ constexpr double kWidening = 2.0;
 /// the girdle any shorter would be a sliver of a face no kernel makes.
 constexpr double kLeastLag = 1e-4;
 
+/// The shortest side a cutter's wall is given, for the same reason.
+constexpr double kLeastSide = 1e-4;
+
 /// The corners of `gem`'s facets in its own frame: x along its length, z
 /// out of its table, the origin the girdle's centre.
 std::vector<Point3> local_corners(const Gem& gem) {
@@ -165,30 +169,84 @@ double top_of(const CutterValues& values, double girdle_top, double stone_top) n
            values.top_extension.value();
 }
 
+/// One side of an outline: where it starts and ends, and the normal it is
+/// moved along, out of the outline.
+struct Side {
+    Point2 from;
+    Point2 to;
+    Point2 normal;
+};
+
+double dot(const Point2& lhs, const Point2& rhs) noexcept {
+    return (lhs.x * rhs.x) + (lhs.y * rhs.y);
+}
+
+/// Where `before` and `after`, each moved out by `distance`, meet.
+Point2 moved_corner(const Side& before, const Side& after, double distance) noexcept {
+    if (before.to.x == after.from.x && before.to.y == after.from.y) {
+        // They share the corner: sides that run on in one line move it
+        // square to them.
+        const double meet = distance / (1.0 + dot(before.normal, after.normal));
+        return {.x = after.from.x + ((before.normal.x + after.normal.x) * meet),
+                .y = after.from.y + ((before.normal.y + after.normal.y) * meet)};
+    }
+    const double turn = (before.normal.x * after.normal.y) - (before.normal.y * after.normal.x);
+    if (std::abs(turn) < kCoincidence) {
+        // They run on in one line, what was between them gone.
+        return {.x = after.from.x + (after.normal.x * distance),
+                .y = after.from.y + (after.normal.y * distance)};
+    }
+    const double before_at = dot(before.normal, before.from) + distance;
+    const double after_at = dot(after.normal, after.from) + distance;
+    return {.x = ((before_at * after.normal.y) - (after_at * before.normal.y)) / turn,
+            .y = ((after_at * before.normal.x) - (before_at * after.normal.x)) / turn};
+}
+
 /// `outline` with each side moved out, square to itself, by `distance`:
-/// each point moved to where its two sides, so moved, meet. A point whose
-/// sides run on in one line moves square to them.
+/// each point moved to where its two sides, so moved, meet. In a notch (a
+/// heart's cleft) the sides draw nearer and shorten: one left with less
+/// than `kLeastSide` goes, and those beside it meet instead, or they would
+/// cross.
 Outline moved_out(const Outline& outline, double distance) {
     const std::vector<Point2>& points = outline.points;
-    const std::size_t count = points.size();
-    // The outward normal of the side from point `at` to the next: the
-    // outline runs counter-clockwise, so outside is to its right.
-    const auto normal_after = [&points, count](std::size_t at) {
+    std::vector<Side> sides;
+    sides.reserve(points.size());
+    for (std::size_t at = 0; at < points.size(); ++at) {
         const Point2& from = points.at(at);
-        const Point2& to = points.at((at + 1) % count);
-        const double length = std::hypot(to.x - from.x, to.y - from.y);
-        return Point2{.x = (to.y - from.y) / length, .y = (from.x - to.x) / length};
-    };
-    Outline moved;
-    moved.points.reserve(count);
-    for (std::size_t at = 0; at < count; ++at) {
-        const Point2 before = normal_after((at + count - 1) % count);
-        const Point2 after = normal_after(at);
-        const double meet = distance / (1.0 + (before.x * after.x) + (before.y * after.y));
-        moved.points.push_back({.x = points.at(at).x + ((before.x + after.x) * meet),
-                                .y = points.at(at).y + ((before.y + after.y) * meet)});
+        const Point2& to = points.at((at + 1) % points.size());
+        const double run = std::hypot(to.x - from.x, to.y - from.y);
+        // The outline runs counter-clockwise, so outside is to its right.
+        sides.push_back({.from = from,
+                         .to = to,
+                         .normal = {.x = (to.y - from.y) / run, .y = (from.x - to.x) / run}});
     }
-    return moved;
+    constexpr std::size_t kLeastSides = 3;
+    while (true) {
+        const std::size_t count = sides.size();
+        Outline moved;
+        moved.points.reserve(count);
+        for (std::size_t at = 0; at < count; ++at) {
+            moved.points.push_back(
+                moved_corner(sides.at((at + count - 1) % count), sides.at(at), distance));
+        }
+        std::vector<Side> left;
+        left.reserve(count);
+        for (std::size_t at = 0; at < count; ++at) {
+            const Side& side = sides.at(at);
+            const Point2& start = moved.points.at(at);
+            const Point2& end = moved.points.at((at + 1) % count);
+            // Along the side as it ran: its normal a quarter turn on.
+            const double left_of_it = dot(Point2{.x = end.x - start.x, .y = end.y - start.y},
+                                          Point2{.x = -side.normal.y, .y = side.normal.x});
+            if (left_of_it >= kLeastSide) {
+                left.push_back(side);
+            }
+        }
+        if (left.size() == count || left.size() < kLeastSides) {
+            return moved;
+        }
+        sides = std::move(left);
+    }
 }
 
 /// `outline` scaled by `factor` about the origin.

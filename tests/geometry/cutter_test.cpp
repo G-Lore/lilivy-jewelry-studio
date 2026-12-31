@@ -201,5 +201,16 @@ TEST(Cutter, CutsASeatInAPlate) {
     EXPECT_NEAR(left, 200.0 - seat, 200.0 * kRelative);
 }
 
+// #221: the melee sizes too, whose walls lie near the stone's size apart.
+// Moved out by the clearance, the two short sides of a small heart's cleft
+// crossed, and no cutter came of it.
+TEST(Cutter, AMeleeHeartsIsASolid) {
+    for (const double size : {0.5, 1.0, 1.9}) {
+        const auto cutter = make_cutter(stone(Cut::Heart, size), CutterSpec::standard());
+        ASSERT_TRUE(cutter.has_value()) << size << ": " << cutter.error().message.text();
+        EXPECT_TRUE(is_solids(*cutter)) << size;
+    }
+}
+
 }  // namespace
 }  // namespace lilivy::geometry
