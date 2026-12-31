@@ -3222,6 +3222,22 @@
         <source>Added a %1 %2 shank, %3</source>
         <translation>Foi adicionado um aro %1 %2, %3</translation>
     </message>
+    <message>
+        <source>How thin the metal beside the seats is could not be measured</source>
+        <translation>Não foi possível medir a espessura do metal junto aos assentos</translation>
+    </message>
+    <message>
+        <source>The metal between two seats is thinner than %1 mm, too thin to make: set the stones at least %2 mm further apart</source>
+        <translation>O metal entre dois assentos tem menos de %1 mm, demasiado fino para ser fabricado: afaste as pedras pelo menos mais %2 mm</translation>
+    </message>
+    <message>
+        <source>The metal between a seat and a side of &apos;%1&apos; is thinner than %2 mm, too thin to make: move the stone at least %3 mm away from it</source>
+        <translation>O metal entre um assento e um lado de “%1” tem menos de %2 mm, demasiado fino para ser fabricado: afaste a pedra dele pelo menos %3 mm</translation>
+    </message>
+    <message>
+        <source>%1. %2</source>
+        <translation>%1. %2</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::DocumentController</name>

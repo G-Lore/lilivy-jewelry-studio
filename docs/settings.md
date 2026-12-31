@@ -230,6 +230,30 @@ stones' middle is nearest the middle of the region; 16 by 16 positions
 across a pitch and two rows are tried. The region may be any closed
 outline, not only a convex one: a stone never sits over a notch.
 
+### Metal too thin to make
+
+Seats that all but meet leave a fin between them, and so does a seat that
+all but reaches a side of the piece. `pave` and `cut gems` cut them, and
+say so in the log where the metal is thinner than 0.025 mm
+(`geometry::kLeastMetal`, `thinnest_metal`), with how far the stones need to
+move at least. Only walls count, whose two sides face each other: not the
+edges where two seats run into each other or one opens a side, nor two
+points of stones that all but touch.
+
+| Value | Default | Source |
+|---|---|---|
+| Least metal beside a seat | 0.025 mm | One layer of a castable resin printed at its finest, 25 µm (Formlabs, "Using True Cast Resin", https://formlabs.com/support/Using-True-Cast-Resin/): the project's choice of what cannot be made at all |
+
+It is not what a caster asks for: the same guide recommends walls of 0.5 mm.
+Held to that, every pavé at the usual gap of 0.15 mm would be told off.
+
+That gap leaves about 0.05 mm on a flat face. On a narrow or a small ring the
+stones lean towards each other and their seats draw nearer the deeper they
+go, down to the bottom of their holes: 1 mm rounds at that gap on a
+comfort-fit shank 3 mm wide leave less than 0.025 mm. For the same reason
+moving them by what the log says can leave them still short, and it says "at
+least".
+
 ### Where the beads go
 
 Every three stones that are each other's neighbours take a bead at their

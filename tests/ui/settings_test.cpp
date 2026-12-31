@@ -20,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "command_panel_internal.hpp"
 #include "lilivy/core/alloy.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
@@ -30,7 +31,9 @@
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/spacing.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/edit.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
@@ -239,6 +242,72 @@ private Q_SLOTS:
         QCOMPARE(bench.objects().size(), 3U);
         QVERIFY(std::abs(bench.volume(plate) - whole) < 1e-6);
         QVERIFY(bench.object(first).role == first_role);
+    }
+
+    // #222: seats that leave metal too thin to make are cut all the same, and
+    // the log says so, and how far to move the stones. A 2 mm round's seat is
+    // 1.0512 mm across its middle to its wall.
+    void cut_gems_tells_of_metal_too_thin_data() {
+        QTest::addColumn<double>("first");
+        QTest::addColumn<double>("second");
+        QTest::addColumn<QString>("logged");
+        QTest::newRow("between seats")
+            << 5.0 << 7.112
+            << u"Cut 2 seats. The metal between two seats is thinner than 0.025 mm, too thin to "
+               "make: set the stones at least 0.02 mm further apart"_s;
+        QTest::newRow("at a side")
+            << 1.06 << 10.0
+            << u"Cut 2 seats. The metal between a seat and a side of 'Box' is thinner than 0.025 "
+               "mm, too thin to make: move the stone at least 0.02 mm away from it"_s;
+        QTest::newRow("moved as told") << 5.0 << 7.132 << u"Cut 2 seats"_s;
+        QTest::newRow("into each other") << 5.0 << 7.05 << u"Cut 2 seats"_s;
+    }
+    void cut_gems_tells_of_metal_too_thin() {
+        QFETCH(const double, first);
+        QFETCH(const double, second);
+        QFETCH(const QString, logged);
+        Bench bench;
+        const geometry::ObjectId plate = bench.plate();
+        const geometry::ObjectId one = bench.round_gem({.x = first, .y = 10.0, .z = 2.0});
+        const geometry::ObjectId other = bench.round_gem({.x = second, .y = 10.0, .z = 2.0});
+        bench.select(std::array{plate, one, other});
+        bench.type(u"cut gems"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(), logged);
+        QVERIFY(bench.volume(bench.objects().back().id) < 800.0 - 1.0);
+    }
+
+    // `pave` tells it too: 1 mm rounds 0.11 mm apart on a flat plate leave
+    // walls of 0.009 mm. At 0.15 mm it has nothing to say.
+    void pave_tells_of_metal_too_thin() {
+        const QString thin =
+            u". The metal between two seats is thinner than 0.025 mm, too thin to make: set the "
+            "stones at least 0.02 mm further apart"_s;
+        for (const auto& [gap, told] : {std::pair{u"0.11"_s, true}, std::pair{u"0.15"_s, false}}) {
+            Bench bench;
+            const geometry::ObjectId plate = bench.plate();
+            bench.type(u"circle 10,10,5 1.4"_s);
+            bench.select(std::array{plate, bench.last_added()});
+            bench.type(u"pave round 1.0 %1"_s.arg(gap));
+            QVERIFY(wait_for_job(bench.document));
+            const QString logged = bench.last_logged();
+            QVERIFY2(logged.startsWith(u"Set 3 stones in 'Box', 0 dropped"_s), qPrintable(logged));
+            QVERIFY2(logged.endsWith(thin) == told, qPrintable(logged));
+        }
+    }
+
+    // The seats stand even if the metal beside them cannot be measured: the
+    // line says that it was not, rather than nothing. Here the metal is a
+    // curve, which has none.
+    void metal_that_cannot_be_measured_is_told() {
+        const auto curve =
+            geometry::make_line({.x = 0.0, .y = 0.0, .z = 0.0}, {.x = 1.0, .y = 0.0, .z = 0.0});
+        QVERIFY(curve.has_value());
+        const auto line = detail::with_thin_metal(u"Cut 1 seat"_s, *curve, u"Line"_s, {},
+                                                  geometry::Interrupt::never());
+        QVERIFY(line.has_value());
+        QCOMPARE(*line,
+                 u"Cut 1 seat. How thin the metal beside the seats is could not be measured"_s);
     }
 
     // Gems that do not touch the metal cut no seat: the job ends refused,

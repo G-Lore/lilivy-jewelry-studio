@@ -1948,11 +1948,11 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
     }
     const QString done =
         stones.size() == 1 ? tr("Cut 1 seat") : tr("Cut %1 seats").arg(stones.size());
-    run_edit_job(
+    run_logged_job(
         tr("Cut Gems"), std::array{target},
-        [stones = std::move(stones), target, name = metal.name, layer = metal.layer, role = *role](
-            std::span<const JobInput> inputs,
-            const geometry::Interrupt& interrupt) -> std::expected<Edit, geometry::GeometryError> {
+        [stones = std::move(stones), target, name = metal.name, layer = metal.layer, role = *role,
+         done](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt)
+            -> std::expected<LoggedEdit, geometry::GeometryError> {
             // A stage per cutter, and one for the difference.
             const std::size_t stages = stones.size() + 1;
             std::vector<geometry::Seat> seats;
@@ -1990,6 +1990,11 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
                     .message = core::Message{
                         core::marked("Message", "No gem touches '%1': no seat was cut"), name}});
             }
+            auto line = detail::with_thin_metal(done, uncut, QString::fromStdString(name), seats,
+                                                interrupt);
+            if (!line) {
+                return std::unexpected(std::move(line).error());
+            }
             auto addition = Edit::add_object(name, layer, *cut, kDisplayDeflection, role);
             if (!addition) {
                 return std::unexpected(addition.error());
@@ -1999,9 +2004,8 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
             std::vector<Edit> parts;
             parts.push_back(Edit::remove_object(target));
             parts.push_back(*std::move(addition));
-            return Edit::group(std::move(parts));
-        },
-        done);
+            return LoggedEdit{.edit = Edit::group(std::move(parts)), .done = *std::move(line)};
+        });
 }
 
 bool CommandPanel::refuses_a_gem() {

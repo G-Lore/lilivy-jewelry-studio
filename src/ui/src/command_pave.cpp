@@ -47,6 +47,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/surface.hpp"
 #include "lilivy/geometry/sweep.hpp"
+#include "lilivy/geometry/thin_metal.hpp"
 #include "lilivy/ui/command_panel.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/gem_titles.hpp"
@@ -486,13 +487,52 @@ std::expected<LoggedEdit, GeometryError> pave(std::span<const JobInput> inputs,
         parts.push_back(*std::move(added));
         interrupt.report(static_cast<double>(index + 1) / static_cast<double>(stones.size()));
     }
-    QString done = paved_line(stones.size(), spaced->layout.laid_out - stones.size(), target,
-                              core::least_gap(spaced->layout.frames, order.spec.values().stone));
+    const QString done =
+        paved_line(stones.size(), spaced->layout.laid_out - stones.size(), target,
+                   core::least_gap(spaced->layout.frames, order.spec.values().stone));
     // One edit, one undo step, the layer with it.
-    return LoggedEdit{.edit = Edit::group(std::move(parts)), .done = std::move(done)};
+    return detail::with_thin_metal(done, solid.shape, target, seats, interrupt)
+        .transform([&parts](QString line) {
+            return LoggedEdit{.edit = Edit::group(std::move(parts)), .done = std::move(line)};
+        });
 }
 
 }  // namespace
+
+std::expected<QString, GeometryError> detail::with_thin_metal(
+    const QString& done, const geometry::Shape& metal, const QString& name,
+    std::span<const geometry::Seat> seats, const geometry::Interrupt& interrupt) {
+    using Where = geometry::ThinMetal::Where;
+    const auto found = geometry::thinnest_metal(metal, seats, geometry::kLeastMetal, interrupt);
+    if (!found && found.error().kind == GeometryErrorKind::Cancelled) {
+        return std::unexpected(found.error());
+    }
+    if (!found) {
+        return CommandPanel::tr("%1. %2").arg(
+            done, CommandPanel::tr("How thin the metal beside the seats is could not be measured"));
+    }
+    const std::optional<geometry::ThinMetal>& thin = *found;
+    if (!thin) {
+        return done;
+    }
+    const QLocale locale;
+    const QString least = locale.toString(geometry::kLeastMetal.value());
+    // Rounded up, so that the stones moved by what is said keep it.
+    constexpr double kHundredths = 100.0;
+    const double short_of = geometry::kLeastMetal.value() - thin->thickness.value();
+    const QString further = locale.toString(std::ceil(short_of * kHundredths) / kHundredths);
+    const QString wrong =
+        thin->where == Where::BetweenSeats
+            ? CommandPanel::tr(
+                  "The metal between two seats is thinner than %1 mm, too thin to "
+                  "make: set the stones at least %2 mm further apart")
+                  .arg(least, further)
+            : CommandPanel::tr(
+                  "The metal between a seat and a side of '%1' is thinner than %2 mm, "
+                  "too thin to make: move the stone at least %3 mm away from it")
+                  .arg(name, least, further);
+    return CommandPanel::tr("%1. %2").arg(done, wrong);
+}
 
 void CommandPanel::run_pave(const ParsedCommand& command) {
     const std::optional<GemChoice> choice = gem_choice(command, kMaterialAt);

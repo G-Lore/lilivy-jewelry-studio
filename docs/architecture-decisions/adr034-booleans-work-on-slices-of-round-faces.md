@@ -83,6 +83,8 @@ Rejected:
   and a boolean that fails on slices that are not sound is made twice.
 - Metal thinner than the modeling tolerance between two seats, or between a
   seat and a side, stays where a cut within the tolerance would have taken it.
+  `cut gems` and `pave` tell of it, and of any too thin to make
+  ([settings.md](../settings.md), #222).
 - Stones less than 0.1 mm apart may still be refused: the kernel's answer
   depends on the group. Of 110 groups of two and three on a ring, 8 were,
   four of which came out with a seat half cut when only the middle of each

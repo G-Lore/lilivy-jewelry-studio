@@ -13,12 +13,15 @@
 
 #include <cstddef>
 #include <expected>
+#include <span>
 #include <utility>
 #include <variant>
 
 #include "lilivy/core/command_line.hpp"
 #include "lilivy/core/units.hpp"
+#include "lilivy/geometry/cutter.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/ui/command_panel.hpp"
 
@@ -56,6 +59,16 @@ inline constexpr int kSpacingTries = 8;
 
 /// The places after the point a gap is told to in the log.
 inline constexpr int kGapDecimals = 3;
+
+/// `done`, the log's line for seats cut into `metal`, called `name` in the
+/// log, with what is wrong added to it if they leave metal too thin to make
+/// (`geometry::thinnest_metal`): which, and how much further apart the stones
+/// need to be; or that it could not be measured, for the seats are cut all
+/// the same. `metal` is as it was before it was cut. A `Cancelled` if
+/// `interrupt` is stopped, and no other error.
+[[nodiscard]] std::expected<QString, geometry::GeometryError> with_thin_metal(
+    const QString& done, const geometry::Shape& metal, const QString& name,
+    std::span<const geometry::Seat> seats, const geometry::Interrupt& interrupt);
 
 /// The argument at `index`, which the command's spec says is a `T`; one
 /// that is not is a handler registered with the wrong spec, and aborts.
