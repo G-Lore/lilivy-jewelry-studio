@@ -2023,8 +2023,13 @@ private Q_SLOTS:
         type_line(panel, u"polyline"_s);
         QCOMPARE(log_of(panel).last(), u"Point:"_s);
         scene.click(0, 0);
-        QCOMPARE(log_of(panel).last(), u"Next point; Enter to finish, Esc to cancel:"_s);
+        // One point makes no line: Enter asks again and keeps it (#47).
+        QCOMPARE(log_of(panel).last(), u"Next point; Esc to cancel:"_s);
+        QTest::keyClick(&input_of(panel), Qt::Key_Return);
+        QVERIFY(panel.waiting());
+        QCOMPARE(log_of(panel).last(), u"The point has no default: type it, or Esc to cancel"_s);
         scene.click(10, 0);
+        QCOMPARE(log_of(panel).last(), u"Next point; Enter to finish, Esc to cancel:"_s);
         QCOMPARE(top.overlay_lines(), 1U);
         scene.click(10, 10);
         QVERIFY(panel.withdraw_click());
@@ -2033,6 +2038,11 @@ private Q_SLOTS:
         QVERIFY(!panel.waiting());
         QCOMPARE(top.overlay_lines(), 0U);
         QCOMPARE(log_of(panel).last(), u"Added a polyline of 2 points"_s);
+
+        // One typed with the command waits for the next as well.
+        type_line(panel, u"curve 0,0"_s);
+        QCOMPARE(log_of(panel).last(), u"Next point; Esc to cancel:"_s);
+        QVERIFY(panel.escape());
 
         // The second point of a line runs it; a double-click there undoes
         // the line, asks for the point again, and does not reach the

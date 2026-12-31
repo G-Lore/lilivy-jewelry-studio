@@ -497,6 +497,28 @@ TEST(CommandLine, OptionalArgumentsMayBeLeftOut) {
     EXPECT_EQ(rejected_at(registry, "rotate 90 1,2 0,0,1 5"), 21U);
 }
 
+TEST(CommandRegistry, ARepeatingArgumentIsGivenItsLeast) {
+    CommandRegistry registry;
+    const std::vector<ArgumentSpec> arguments{
+        {.name = "radius", .kind = ArgumentKind::Length},
+        {.name = "point", .kind = ArgumentKind::Point, .repeats = true, .least = 2}};
+    ASSERT_TRUE(registry.add({.name = "pipe", .arguments = arguments, .handler = HandlerId{0}})
+                    .has_value());
+    EXPECT_EQ(fewest_arguments(arguments), 3U);
+    EXPECT_EQ(fewest_arguments({}), 0U);
+
+    const auto one = registry.parse("pipe 1 0,0");
+    ASSERT_FALSE(one.has_value());
+    EXPECT_EQ(one.error().message.text(), "Missing <point>; usage: pipe <radius> <point>...");
+    EXPECT_EQ(one.error().column, 11U);
+    EXPECT_TRUE(registry.parse("pipe 1 0,0 1,0").has_value());
+    EXPECT_TRUE(registry.parse("pipe 1 0,0 1,0 2,0").has_value());
+    // What is missing is left for the caller to ask for.
+    const auto leading = registry.parse_leading("pipe 1 0,0");
+    ASSERT_TRUE(leading.has_value());
+    EXPECT_EQ(leading->arguments.size(), 2U);
+}
+
 TEST(CommandRegistry, OptionalArgumentsComeLastAndDoNotRepeat) {
     CommandRegistry registry;
     const CommandSpec before{

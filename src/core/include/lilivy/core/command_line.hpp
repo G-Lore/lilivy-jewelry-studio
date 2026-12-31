@@ -7,6 +7,7 @@
 #include <expected>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -80,8 +81,8 @@ enum class ArgumentKind : std::uint8_t {
 
 /// One argument of a command: its name, for messages (`x`, `name`), and
 /// its kind. The last argument of a command may repeat: it is then given
-/// once or more, and every token left after the others is one of it (the
-/// points of a polyline). Arguments at the end may be optional: a line may
+/// `least` times or more, and every token left after the others is one of it
+/// (the points of a polyline, two at least). Arguments at the end may be optional: a line may
 /// stop before them, and the command then takes its own defaults. An
 /// optional argument follows every required one, and does not repeat.
 struct ArgumentSpec {
@@ -89,7 +90,12 @@ struct ArgumentSpec {
     ArgumentKind kind;
     bool repeats = false;
     bool optional = false;
+    std::size_t least = 1;  ///< Of one that repeats, the fewest that make sense.
 };
+
+/// The fewest arguments a command that takes `arguments` can run with: the
+/// required ones, and of one that repeats as many as its `least`.
+[[nodiscard]] std::size_t fewest_arguments(std::span<const ArgumentSpec> arguments) noexcept;
 
 /// A command: its name, one or more lowercase words (`box`, `layer new`),
 /// the arguments it takes, in order, and the handler that runs it.

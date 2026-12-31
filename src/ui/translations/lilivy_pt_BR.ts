@@ -3255,6 +3255,10 @@
         <source>%1. %2</source>
         <translation>%1. %2</translation>
     </message>
+    <message>
+        <source>Next %1; Esc to cancel:</source>
+        <translation>Próximo valor: %1; Esc para cancelar:</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::DocumentController</name>

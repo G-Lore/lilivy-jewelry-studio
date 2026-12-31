@@ -305,9 +305,7 @@ void CommandPanel::run_or_ask(core::ParsedCommand command) {
     }
     Q_EMIT this->command_started(QString::fromStdString(command.name));
     // The optional arguments are never asked for: the command has defaults.
-    const auto required = static_cast<std::size_t>(std::ranges::count_if(
-        spec->get().arguments, [](const ArgumentSpec& argument) { return !argument.optional; }));
-    if (command.arguments.size() >= required) {
+    if (command.arguments.size() >= core::fewest_arguments(spec->get().arguments)) {
         execute(command);
         return;
     }
@@ -348,9 +346,13 @@ void CommandPanel::ask_next() {
     }
     QString name = argument_title(*next);
     QString asked;
-    if (asking->command.arguments.size() >= asking->arguments.size()) {
-        // One more of a repeating last argument: Enter on nothing ends it.
-        asked = tr("Next %1; Enter to finish, Esc to cancel:").arg(name);
+    const std::size_t given = asking->command.arguments.size();
+    if (given >= asking->arguments.size()) {
+        // One more of a repeating last argument: Enter on nothing ends it,
+        // once there are as many as the command takes at the least.
+        asked = given >= core::fewest_arguments(asking->arguments)
+                    ? tr("Next %1; Enter to finish, Esc to cancel:").arg(name)
+                    : tr("Next %1; Esc to cancel:").arg(name);
     } else {
         name[0] = name[0].toUpper();
         asked = tr("%1:").arg(name);
@@ -408,7 +410,7 @@ void CommandPanel::answer(const QString& line) {
     }
     asking->before_click.reset();
     if (line.trimmed().isEmpty()) {
-        if (asking->command.arguments.size() >= asking->arguments.size()) {
+        if (asking->command.arguments.size() >= core::fewest_arguments(asking->arguments)) {
             run_prompted();  // The run of a repeating argument ends.
             return;
         }

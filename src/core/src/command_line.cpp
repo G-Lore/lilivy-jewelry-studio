@@ -307,12 +307,10 @@ std::expected<ParsedCommand, CommandError> arguments_of(const CommandSpec& spec,
                                                         std::size_t end_column,
                                                         bool allow_missing) {
     const std::span<const ArgumentSpec> specs(spec.arguments);
-    // The optional arguments are the last ones (CommandRegistry::add).
-    const auto required = static_cast<std::size_t>(std::ranges::count_if(
-        specs, [](const ArgumentSpec& argument) { return !argument.optional; }));
-    if (given.size() < required && !allow_missing) {
+    if (given.size() < fewest_arguments(specs) && !allow_missing) {
+        // Past the last spec, what is missing is one more of a repeating last.
         return error_at(end_column, marked("Message", "Missing <%1>; usage: %2"),
-                        specs[given.size()].name, usage(spec));
+                        specs[std::min(given.size(), specs.size() - 1)].name, usage(spec));
     }
     const bool repeats = !specs.empty() && specs.back().repeats;
     if (given.size() > specs.size() && !repeats) {
@@ -351,6 +349,14 @@ std::optional<std::vector<std::string>> split_name(std::string_view name) {
 }
 
 }  // namespace
+
+std::size_t fewest_arguments(std::span<const ArgumentSpec> arguments) noexcept {
+    // The optional arguments are the last ones (CommandRegistry::add).
+    const auto required = static_cast<std::size_t>(std::ranges::count_if(
+        arguments, [](const ArgumentSpec& argument) { return !argument.optional; }));
+    const bool repeats = !arguments.empty() && arguments.back().repeats;
+    return repeats ? required - 1 + arguments.back().least : required;
+}
 
 std::expected<std::vector<Token>, CommandError> tokenize(std::string_view line) {
     std::vector<Token> tokens;
