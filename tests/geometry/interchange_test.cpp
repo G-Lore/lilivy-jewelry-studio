@@ -39,6 +39,7 @@
 #include <numbers>
 #include <random>
 #include <regex>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -520,6 +521,21 @@ TEST_F(Interchange, StepImportRefusesAnAssemblyThatHoldsItself) {
     expect_refused(read, GeometryErrorKind::InvalidArgument, path);
     EXPECT_NE(read.error().message.text().find("holds itself"), std::string::npos)
         << read.error().message.text();
+}
+
+TEST_F(Interchange, StepImportStopsWhenAskedTo) {
+    const auto path = file("cube.step");
+    static_cast<void>(cube_file(path));
+    std::stop_source source;
+    const Interrupt interrupt{source.get_token()};
+    const auto read = import_step(path, interrupt);
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    EXPECT_GE(interrupt.fraction(), 0.5);  // The kernel's half is done.
+    source.request_stop();
+    const auto stopped = import_step(path, interrupt);
+    ASSERT_FALSE(stopped.has_value());
+    EXPECT_EQ(stopped.error().kind, GeometryErrorKind::Cancelled);
+    EXPECT_EQ(stopped.error().message.text(), "the import of cube.step was cancelled");
 }
 
 TEST_F(Interchange, StepImportSkipsAByteOrderMark) {

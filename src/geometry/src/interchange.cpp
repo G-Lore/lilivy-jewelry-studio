@@ -78,6 +78,7 @@
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
+#include "progress.hpp"
 #include "replace_file.hpp"
 #include "shape_access.hpp"
 #include "step_placements.hpp"
@@ -539,11 +540,63 @@ std::optional<std::ifstream> open_step(const std::filesystem::path& path) {
     return file;
 }
 
+/// Refuses part `index` of the file at `path`, named `name`, as
+/// `import_refusal` refuses a shape read from a file.
+std::expected<void, GeometryError> check_part(const std::filesystem::path& path,
+                                              const TopoDS_Shape& shape, std::size_t index,
+                                              const std::string& name) {
+    if (const auto why = detail::import_refusal(shape)) {
+        return file_error(path, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message", "part %1 (%2) %3"), index + 1, name, *why);
+    }
+    return {};
+}
+
+/// Making the shapes of a STEP file is one half of an import's progress,
+/// checking them the other.
+constexpr std::size_t kHalves = 2;
+
+std::unexpected<GeometryError> cancelled(const std::filesystem::path& path) {
+    return detail::fail(GeometryErrorKind::Cancelled,
+                        core::marked("Message", "the import of %1 was cancelled"),
+                        detail::shown_name(path));
+}
+
+/// What `import_step` gives of `found`, the parts of the file at `path`: each
+/// named, and checked (`check_part`), with `interrupt` polled before it.
+std::expected<std::vector<ImportedObject>, GeometryError> checked(const std::filesystem::path& path,
+                                                                  std::vector<Found> found,
+                                                                  const Interrupt& interrupt) {
+    const std::string stem = core::clean_name(utf8(path.stem()));
+    std::vector<ImportedObject> objects;
+    objects.reserve(found.size());
+    for (std::size_t index = 0; index < found.size(); ++index) {
+        if (interrupt.stopped()) {
+            return cancelled(path);
+        }
+        interrupt.stage(found.size() + index, kHalves * found.size());
+        Found& each = found[index];
+        std::string name = std::move(each.name).value_or(
+            found.size() == 1 ? stem : std::format("{} {}", stem, index + 1));
+        if (auto refused = check_part(path, each.shape, index, name); !refused) {
+            return std::unexpected{std::move(refused).error()};
+        }
+        objects.push_back(ImportedObject{.name = std::move(name),
+                                         .layer = std::move(each.layer),
+                                         .colour = each.colour,
+                                         .shape = detail::ShapeAccess::wrap(each.shape)});
+    }
+    return objects;
+}
+
 /// Makes the shapes of the file `reader` has parsed, which it keeps, and takes
-/// what they come to out of `budget`: false if that is more than it has.
-bool shapes_within(STEPControl_Reader& reader, detail::ExpansionBudget& budget) {
-    reader.TransferRoots();
-    for (int index = 1; index <= reader.NbShapes(); ++index) {
+/// what they come to out of `budget`: false if that is more than it has. The
+/// kernel polls `interrupt`, and reports to it; stopped, nothing is counted.
+bool shapes_within(STEPControl_Reader& reader, detail::ExpansionBudget& budget,
+                   const Interrupt& interrupt) {
+    detail::Progress progress{interrupt};
+    reader.TransferRoots(progress.start());
+    for (int index = 1; index <= reader.NbShapes() && !interrupt.stopped(); ++index) {
         const TopoDS_Shape shape = reader.Shape(index);
         // The assemblies' levels, and those of the shape each ends in.
         if (!shape.IsNull() && !budget.take(shape, kStepNestingCap + detail::kShapeNestingCap)) {
@@ -553,14 +606,32 @@ bool shapes_within(STEPControl_Reader& reader, detail::ExpansionBudget& budget) 
     return true;
 }
 
-/// Refuses part `index` of the file at `path`, named `name`, as
-/// `import_refusal` refuses a shape read from a file.
-std::expected<void, GeometryError> check_part(const std::filesystem::path& path,
-                                              const TopoDS_Shape& shape, std::size_t index,
-                                              const std::string& name) {
-    if (const auto why = detail::import_refusal(shape)) {
-        return file_error(path, GeometryErrorKind::InvalidArgument,
-                          core::marked("Message", "part %1 (%2) %3"), index + 1, name, *why);
+/// Fills `document` with the parts of the file at `path`, of `size` bytes,
+/// which `reader` has parsed: refused if it places too many, or if they come
+/// to too much.
+std::expected<void, GeometryError> fill(const XcafDocument& document,
+                                        const std::filesystem::path& path, std::uintmax_t size,
+                                        STEPCAFControl_Reader& reader, const Interrupt& interrupt) {
+    if (const auto why = detail::placement_refusal(reader)) {
+        return file_error(path, GeometryErrorKind::InvalidArgument, *why);
+    }
+    interrupt.stage(0, kHalves);
+    // The kernel makes each shape once, however often the file places it, and
+    // walks every place of it only as it fills the document: what that comes
+    // to is counted between the two.
+    detail::ExpansionBudget budget{size};
+    const bool within = shapes_within(reader.ChangeReader(), budget, interrupt);
+    if (interrupt.stopped()) {
+        return cancelled(path);
+    }
+    if (!within) {
+        return file_error(
+            path, GeometryErrorKind::InvalidArgument,
+            core::marked("Message", "its parts come to more than an import can hold"));
+    }
+    if (!reader.Transfer(document.get())) {
+        return file_error(path, GeometryErrorKind::KernelFailure,
+                          core::marked("Message", "the shapes in the file could not be read"));
     }
     return {};
 }
@@ -586,6 +657,11 @@ TopoDS_Shape standalone(const TopoDS_Shape& shape, ShapeSet& written) {
 
 std::expected<std::vector<ImportedObject>, GeometryError> import_step(
     const std::filesystem::path& path) noexcept {
+    return import_step(path, Interrupt::never());
+}
+
+std::expected<std::vector<ImportedObject>, GeometryError> import_step(
+    const std::filesystem::path& path, const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<std::vector<ImportedObject>, GeometryError> {
         const auto size = readable_size(path);
         if (!size) {
@@ -604,7 +680,6 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
             return file_error(path, GeometryErrorKind::InvalidArgument,
                               core::marked("Message", "the file is not STEP"));
         }
-        const XcafDocument document;
         STEPCAFControl_Reader reader;
         reader.SetNameMode(true);
         reader.SetColorMode(true);
@@ -623,21 +698,9 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
                 path, GeometryErrorKind::InvalidArgument,
                 core::marked("Message", "the file refers to other files, which are not read"));
         }
-        if (const auto why = detail::placement_refusal(reader)) {
-            return file_error(path, GeometryErrorKind::InvalidArgument, *why);
-        }
-        // The kernel makes each shape once, however often the file places it,
-        // and walks every place of it only as it fills the document: what
-        // that comes to is counted between the two.
-        detail::ExpansionBudget budget{*size};
-        if (!shapes_within(reader.ChangeReader(), budget)) {
-            return file_error(
-                path, GeometryErrorKind::InvalidArgument,
-                core::marked("Message", "its parts come to more than an import can hold"));
-        }
-        if (!reader.Transfer(document.get())) {
-            return file_error(path, GeometryErrorKind::KernelFailure,
-                              core::marked("Message", "the shapes in the file could not be read"));
+        const XcafDocument document;
+        if (auto filled = fill(document, path, *size, reader, interrupt); !filled) {
+            return std::unexpected{std::move(filled).error()};
         }
         std::vector<Found> found = flatten(document);
         if (found.empty()) {
@@ -647,22 +710,7 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
         if (found.size() > kStepInstanceCap) {
             return file_error(path, GeometryErrorKind::InvalidArgument, detail::too_many_placed());
         }
-        const std::string stem = core::clean_name(utf8(path.stem()));
-        std::vector<ImportedObject> objects;
-        objects.reserve(found.size());
-        for (std::size_t index = 0; index < found.size(); ++index) {
-            Found& each = found[index];
-            std::string name = std::move(each.name).value_or(
-                found.size() == 1 ? stem : std::format("{} {}", stem, index + 1));
-            if (auto refused = check_part(path, each.shape, index, name); !refused) {
-                return std::unexpected{std::move(refused).error()};
-            }
-            objects.push_back(ImportedObject{.name = std::move(name),
-                                             .layer = std::move(each.layer),
-                                             .colour = each.colour,
-                                             .shape = detail::ShapeAccess::wrap(each.shape)});
-        }
-        return objects;
+        return checked(path, std::move(found), interrupt);
     });
 }
 
