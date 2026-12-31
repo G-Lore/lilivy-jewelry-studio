@@ -1497,6 +1497,14 @@
         <source>has a face with no boundary</source>
         <translation>tiene una cara sin borde</translation>
     </message>
+    <message>
+        <source>measuring the metal was cancelled</source>
+        <translation>se canceló la medición del metal</translation>
+    </message>
+    <message>
+        <source>the metal could not be measured</source>
+        <translation>no se pudo medir el metal</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>

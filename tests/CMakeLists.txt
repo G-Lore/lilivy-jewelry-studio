@@ -143,6 +143,7 @@ add_executable(lilivy_geometry_tests
     geometry/surface_test.cpp
     geometry/sweep_test.cpp
     geometry/tessellate_test.cpp
+    geometry/thin_metal_test.cpp
     geometry/transform_test.cpp)
 
 # The tests reach into the layer's internal headers, and through them into

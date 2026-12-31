@@ -10,7 +10,6 @@
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <Standard_Handle.hxx>
-#include <TopAbs_Orientation.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -33,6 +32,7 @@
 #include <vector>
 
 #include "errors.hpp"
+#include "face_normal.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/message.hpp"
@@ -56,26 +56,6 @@ constexpr double kOnSurface = 1e-3;
 // code, sends the static analyzer's count of the kernel's reference-counted
 // objects astray (a false clang-analyzer-cplusplus.NewDelete report). The
 // kernel's own compiled functions do the rest.
-
-/// The normal of `face`, whose surface is `surface` placed by `to_model`,
-/// at (`u`, `v`), turned by the face's orientation and into model space;
-/// none where the surface's derivatives there give it no normal.
-std::optional<gp_Dir> face_normal(const TopoDS_Face& face, const Geom_Surface& surface,
-                                  const gp_Trsf& to_model, double u, double v) {
-    gp_Pnt at;
-    gp_Vec along_u;
-    gp_Vec along_v;
-    surface.D1(u, v, at, along_u, along_v);
-    gp_Vec normal = along_u.Crossed(along_v);
-    if (!(normal.Magnitude() > gp::Resolution())) {
-        return std::nullopt;
-    }
-    normal.Transform(to_model);
-    const gp_Dir direction{normal};
-    // A mirroring placement needs no turn here, unlike a mesh's winding:
-    // the normal itself is mirrored, and so still points out.
-    return face.Orientation() == TopAbs_REVERSED ? direction.Reversed() : direction;
-}
 
 /// A face's nearest point to the click, and the normal there if the
 /// kernel gives one.
@@ -109,10 +89,10 @@ std::optional<Candidate> candidate_on(const TopoDS_Face& face, const TopoDS_Vert
     std::optional<gp_Dir> normal;
     if (nearest.SupportTypeShape2(1) == BRepExtrema_IsInFace) {
         nearest.ParOnFaceS2(1, u, v);
-        normal = face_normal(face, *lent, to_model, u, v);
+        normal = detail::face_normal(face, *lent, to_model, u, v);
     } else if (GeomLib_Tool::Parameters(lent, point.Transformed(to_model.Inverted()), kOnSurface, u,
                                         v)) {
-        normal = face_normal(face, *lent, to_model, u, v);
+        normal = detail::face_normal(face, *lent, to_model, u, v);
     }
     // An open surface has no outside: the side the click saw.
     if (normal && !bounds_a_solid && normal->Dot(eye) < 0.0) {

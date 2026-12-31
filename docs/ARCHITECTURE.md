@@ -207,7 +207,9 @@ from a `.lilivy` file.
   placed at the gem's frame, a plain solid with no link to its gem,
   ADR013, which `boolean_difference` subtracts; `cut_seats`, the seats of
   several stones, looked at once cut and cut another way until every one
-  is open, for the kernel can lose one: ADR034), rings
+  is open, for the kernel can lose one: ADR034; `thin_metal.hpp`, the
+  thinnest metal seats leave between them or at a side, seen along lines
+  sent out from each stone's axis through its seat's wall), rings
   (`ring.hpp`, the finger along world Y so that the Front view looks
   through the ring: `make_ring_rail`, the circle of a size's inside,
   starting at the bottom; `make_profile`, an outline as a wire in a
