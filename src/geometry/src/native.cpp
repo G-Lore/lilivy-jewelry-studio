@@ -44,6 +44,7 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/core/role.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/display.hpp"
@@ -54,7 +55,6 @@
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
-#include "names.hpp"
 #include "native_reader.hpp"
 #include "replace_file.hpp"
 #include "shape_access.hpp"
@@ -66,7 +66,7 @@ namespace {
 using core::LayerError;
 using core::LayerId;
 using core::LayerTable;
-using detail::name_refusal;
+using core::name_refusal;
 
 // --- The container ----------------------------------------------------------
 

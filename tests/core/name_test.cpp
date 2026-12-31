@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "names.hpp"
+#include "lilivy/core/name.hpp"
 
 #include <gtest/gtest.h>
 
@@ -8,9 +8,7 @@
 #include <string>
 #include <string_view>
 
-#include "lilivy/geometry/native.hpp"
-
-namespace lilivy::geometry::detail {
+namespace lilivy::core {
 namespace {
 
 // U+FFFD, the character an invalid sequence becomes.
@@ -57,10 +55,10 @@ TEST(CleanName, ReplacesWhatIsNotUtf8) {
 }
 
 TEST(CleanName, CutsALongNameBetweenCharacters) {
-    EXPECT_EQ(clean_name(std::string(kNativeNameCap + 10, 'a')), std::string(kNativeNameCap, 'a'));
+    EXPECT_EQ(clean_name(std::string(kNameCap + 10, 'a')), std::string(kNameCap, 'a'));
     // A two-byte character that would end one byte past the cap is left out
     // whole, never split.
-    const std::string almost(kNativeNameCap - 1, 'a');
+    const std::string almost(kNameCap - 1, 'a');
     EXPECT_EQ(clean_name(almost + "\xC3\xB1"), almost);
     EXPECT_EQ(clean_name(almost + "b\xC3\xB1"), almost + "b");
 }
@@ -71,7 +69,7 @@ TEST(CleanName, GivesWhatADocumentTakes) {
     for (const std::string_view name : names) {
         EXPECT_FALSE(name_refusal(clean_name(name)).has_value()) << name;
     }
-    const std::string long_name(2 * kNativeNameCap, '\xFF');
+    const std::string long_name(2 * kNameCap, '\xFF');
     EXPECT_FALSE(name_refusal(clean_name(long_name)).has_value());
 }
 
@@ -81,9 +79,9 @@ TEST(NameRefusal, RefusesWhatADocumentCannotHold) {
     EXPECT_TRUE(name_refusal("a\xE2\x82").has_value());
     EXPECT_TRUE(name_refusal("\xED\xA0\x80").has_value());
     EXPECT_TRUE(name_refusal("\xE2\x80\xAE").has_value());
-    EXPECT_TRUE(name_refusal(std::string(kNativeNameCap + 1, 'a')).has_value());
-    EXPECT_FALSE(name_refusal(std::string(kNativeNameCap, 'a')).has_value());
+    EXPECT_TRUE(name_refusal(std::string(kNameCap + 1, 'a')).has_value());
+    EXPECT_FALSE(name_refusal(std::string(kNameCap, 'a')).has_value());
 }
 
 }  // namespace
-}  // namespace lilivy::geometry::detail
+}  // namespace lilivy::core

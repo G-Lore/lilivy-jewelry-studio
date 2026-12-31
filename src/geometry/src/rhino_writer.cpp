@@ -22,12 +22,12 @@
 #include "guarded.hpp"
 #include "lilivy/core/colour.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/rhino.hpp"
 #include "lilivy/geometry/tolerance.hpp"
-#include "names.hpp"
 #include "replace_file.hpp"
 #include "rhino_include.hpp"
 #include "rhino_out.hpp"
@@ -167,7 +167,7 @@ ON_3dmObjectAttributes attributes_of(const ExportObject& object, const Layer& la
     ON_3dmObjectAttributes attributes;
     attributes.m_layer_index = layer.index;
     constexpr bool kFixInvalidName = false;  // `rhino_name` has.
-    attributes.SetName(rhino_name(detail::clean_name(object.name)), kFixInvalidName);
+    attributes.SetName(rhino_name(core::clean_name(object.name)), kFixInvalidName);
     if (object.colour == layer.colour) {
         attributes.SetColorSource(ON::color_from_layer);
     } else {
@@ -180,7 +180,7 @@ ON_3dmObjectAttributes attributes_of(const ExportObject& object, const Layer& la
 /// What an error about `object`, the `number`th, calls it: its name, else
 /// its number.
 core::Message label_of(const ExportObject& object, std::size_t number) {
-    const std::string name = detail::clean_name(object.name);
+    const std::string name = core::clean_name(object.name);
     return name.empty() ? core::Message{core::marked("Message", "object %1"), number}
                         : core::Message::verbatim(name);
 }
@@ -254,7 +254,7 @@ std::expected<void, GeometryError> add_objects(ONX_Model& model, const std::file
         interrupt.stage(index, stages);
         const ExportObject& object = objects[index];
         const core::Message label = label_of(object, index + 1);
-        const auto layer = layers.layer(detail::clean_name(object.layer), object.colour);
+        const auto layer = layers.layer(core::clean_name(object.layer), object.colour);
         if (!layer) {
             return detail::file_error(
                 path, GeometryErrorKind::InvalidArgument,

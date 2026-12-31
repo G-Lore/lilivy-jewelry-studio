@@ -6,6 +6,7 @@
 #include <expected>
 #include <filesystem>
 
+#include "lilivy/core/name.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -48,7 +49,7 @@ inline constexpr std::size_t kNativeObjectCap = 100'000;
 
 /// The longest name, of a layer or an object, a document file holds, in
 /// bytes of UTF-8.
-inline constexpr std::size_t kNativeNameCap = 1'024;
+inline constexpr std::size_t kNativeNameCap = core::kNameCap;
 
 /// Writes `document`'s layers, current layer and objects to `path` as a
 /// `.lilivy` file, replacing any file there. Written first beside `path`,
