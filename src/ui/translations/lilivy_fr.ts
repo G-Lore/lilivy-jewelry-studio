@@ -1336,6 +1336,10 @@
         <translation>Un grain serait détaché de « %1 » : rien n&apos;a été serti</translation>
     </message>
     <message>
+        <source>not every seat came out: the stones stand too close together</source>
+        <translation>il manque des assises : les pierres sont trop proches les unes des autres</translation>
+    </message>
+    <message>
         <source>the import was cancelled</source>
         <translation>l&apos;importation a été annulée</translation>
     </message>

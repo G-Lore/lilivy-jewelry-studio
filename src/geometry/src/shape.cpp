@@ -2,22 +2,30 @@
 #include "lilivy/geometry/shape.hpp"
 
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <TopAbs_ShapeEnum.hxx>
+#include <TopAbs_State.hxx>
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
 
 #include <cmath>
 #include <cstddef>
 #include <expected>
 #include <memory>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "guarded.hpp"
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
 #include "topology.hpp"
 
@@ -33,6 +41,23 @@ namespace {
 constexpr double kVolumePrecision = 1e-9;
 
 }  // namespace
+
+std::expected<std::vector<bool>, GeometryError> points_inside(
+    const Shape& shape, std::span<const core::Point3> points) noexcept {
+    return detail::guarded([&]() -> std::expected<std::vector<bool>, GeometryError> {
+        std::vector<bool> inside(points.size(), false);
+        for (TopExp_Explorer solid{detail::ShapeAccess::occt(shape), TopAbs_SOLID}; solid.More();
+             solid.Next()) {
+            BRepClass3d_SolidClassifier classifier{solid.Current()};
+            for (std::size_t at = 0; at < points.size(); ++at) {
+                const core::Point3& point = points[at];
+                classifier.Perform(gp_Pnt{point.x, point.y, point.z}, kModelingTolerance.value());
+                inside[at] = inside[at] || classifier.State() == TopAbs_IN;
+            }
+        }
+        return inside;
+    });
+}
 
 std::expected<double, GeometryError> volume(const Shape& shape) noexcept {
     return detail::guarded([&]() -> std::expected<double, GeometryError> {
