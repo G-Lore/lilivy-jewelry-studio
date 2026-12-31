@@ -788,6 +788,42 @@ private Q_SLOTS:
         QVERIFY(!bench.document.document().layers().id_of(kGemsLayer).has_value());
     }
 
+    void pave_sets_stones_on_a_ring_data() {
+        QTest::addColumn<QString>("ring");
+        QTest::addColumn<QString>("region");
+        QTest::addColumn<double>("taken");
+        // What counting 12 million points gives, with no kernel.
+        QTest::newRow("wide") << u"ring shank us 7 comfort 5 2"_s << u"circle 0,0,15 1.4"_s
+                              << 1.506;
+        QTest::newRow("off its top")
+            << u"ring shank us 7 comfort 4 1.8"_s << u"circle -2.3,0.4,15 1.6"_s << 1.4965;
+    }
+
+    // #221: three 1 mm stones on the outside of a ring: three seats, 0.55 mm³
+    // each, less the beads between them. On the wide one half of what they
+    // take was missing, and the pavé was set all the same. Off the top of
+    // the other, beads united within the modeling tolerance take the ring
+    // with them.
+    void pave_sets_stones_on_a_ring() {
+        QFETCH(const QString, ring);
+        QFETCH(const QString, region);
+        QFETCH(const double, taken);
+        Bench bench;
+        bench.type(ring);
+        const geometry::ObjectId shank = bench.last_added();
+        const double whole = bench.volume(shank);
+        bench.type(region);
+        bench.select(std::array{shank, bench.last_added()});
+        bench.type(u"pave round 1.0 0.15"_s);
+        QVERIFY(wait_for_job(bench.document));
+        const QString logged = bench.last_logged();
+        QVERIFY2(logged.startsWith(u"Set 3 stones in 'Shank', 0 dropped"_s), qPrintable(logged));
+        const geometry::Shape& paved = bench.objects()[1].shape;
+        QCOMPARE(geometry::solid_count(paved), 1U);
+        const double lost = whole - geometry::volume(paved).value_or(0.0);
+        QVERIFY2(std::abs(lost - taken) < 0.01, qPrintable(QString::number(lost)));
+    }
+
     // A seat may cut the metal apart, as `cut gems` may: one 1 mm stone on
     // a bar 0.6 mm wide and 0.2 mm thick, its seat wider than the bar and
     // deeper. The pieces are counted after the seats, so a pavé with no

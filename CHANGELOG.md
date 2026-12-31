@@ -465,6 +465,13 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A pavé on a ring holds every stone.** On many ordinary rings `pave` and
+  the Pavé form failed with "the union came out as an invalid shape", or set
+  the stones with a seat not cut or a bead missing, and said nothing. The
+  seats and the beads now all come out, on wide and thick shanks and with
+  cabochons and step cuts too, and Lilivy looks at each before it sets them.
+  Where stones less than 0.1 mm apart defeat it, it says so and asks for a
+  wider gap.
 - **Cutting seats for stones close together cuts every one.** `cut gems`
   could leave out the seat of a stone that all but touches its neighbour.
   It checks each now, and says when the stones stand too close.
