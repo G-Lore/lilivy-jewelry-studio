@@ -772,21 +772,36 @@ void report_unplaced(const Others& others, const Unplaced& unplaced, RhinoImport
         report.left_out.emplace_back(text, values...);
     };
     for (const auto& [name, kind] : others) {
-        leave_out(core::marked("Message", "%1 %2, which are never imported"), kind.count,
-                  kind.count == 1 ? kind.names.one : kind.names.many);
+        if (kind.count == 1) {
+            leave_out(core::marked("Message", "1 %1, which is never imported"), kind.names.one);
+        } else {
+            leave_out(core::marked("Message", "%1 %2, which are never imported"), kind.count,
+                      kind.names.many);
+        }
     }
     for (const auto& [name, count] : unplaced.linked) {
-        leave_out(
-            core::marked("Message",
-                         "block \"%1\" (%2 instances), which is linked to another file, which is "
-                         "not read"),
-            name, count);
+        if (count == 1) {
+            leave_out(core::marked("Message",
+                                   "block \"%1\" (1 instance), which is linked to another file, "
+                                   "which is not read"),
+                      name);
+        } else {
+            leave_out(core::marked("Message",
+                                   "block \"%1\" (%2 instances), which is linked to another "
+                                   "file, which is not read"),
+                      name, count);
+        }
     }
-    if (unplaced.missing > 0) {
+    if (unplaced.missing == 1) {
+        leave_out(core::marked("Message", "1 instance of a block the file does not hold"));
+    } else if (unplaced.missing > 1) {
         leave_out(core::marked("Message", "%1 instances of a block the file does not hold"),
                   unplaced.missing);
     }
-    if (unplaced.odd > 0) {
+    if (unplaced.odd == 1) {
+        leave_out(core::marked("Message",
+                               "1 instance placed by a map that is not an invertible affine one"));
+    } else if (unplaced.odd > 1) {
         leave_out(core::marked("Message",
                                "%1 instances placed by a map that is not an invertible affine one"),
                   unplaced.odd);

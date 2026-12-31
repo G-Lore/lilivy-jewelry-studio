@@ -417,6 +417,31 @@ Bytes leftovers() {
     return written(model);
 }
 
+Bytes counted_leftovers(int each) {
+    ONX_Model model;
+    ON_Brep cube;
+    make_cube(cube);
+    add(model, cube);
+    const ON_3dmObjectAttributes attributes = in_block();
+    const std::array member{add(model, cube, &attributes)};
+    const ON_UUID block = add_block(model, L"Bead", member);
+    ON_InstanceDefinition linked;
+    linked.SetName(L"Setting");
+    linked.SetLinkedFileReference(ON_InstanceDefinition::IDEF_UPDATE_TYPE::Linked,
+                                  L"/elsewhere/setting.3dm");
+    const ON_UUID elsewhere = model.AddModelComponent(linked).ModelComponentId();
+    ON_UUID unknown = ON_nil_uuid;
+    ON_CreateUuid(unknown);
+    for (int index = 0; index < each; ++index) {
+        const ON_Point point{ON_3dPoint{1.0 * index, 2.0, 3.0}};
+        add(model, point);
+        add_instance(model, elsewhere, ON_Xform::IdentityTransformation, false);
+        add_instance(model, unknown, ON_Xform::IdentityTransformation, false);
+        add_instance(model, block, ON_Xform::DiagonalTransformation(0.0), false);
+    }
+    return written(model);
+}
+
 Bytes embedded_link() {
     ONX_Model model;
     const std::array cube{add_cube_in_block(model)};

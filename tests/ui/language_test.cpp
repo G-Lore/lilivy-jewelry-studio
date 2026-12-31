@@ -675,7 +675,7 @@ private Q_SLOTS:
         QVERIFY(import.has_value());
         const QString notes = import->notes.join(u'\n');
         QVERIFY2(notes.contains(u"1 punto (no se admite su importación)"_s), qPrintable(notes));
-        QVERIFY2(notes.contains(u"bloque “Setting” ("_s), qPrintable(notes));
+        QVERIFY2(notes.contains(u"bloque “Setting” (1 instancia)"_s), qPrintable(notes));
     }
 
     void the_menu_has_the_languages_the_program_has() {

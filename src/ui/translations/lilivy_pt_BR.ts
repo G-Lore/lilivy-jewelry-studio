@@ -1502,6 +1502,22 @@
         <extracomment>%1 is what is wrong with the name (&quot;holds a control character&quot;).</extracomment>
         <translation>o nome do objeto %1</translation>
     </message>
+    <message>
+        <source>1 %1, which is never imported</source>
+        <translation>1 %1, que o Lilivy não importa</translation>
+    </message>
+    <message>
+        <source>block &quot;%1&quot; (1 instance), which is linked to another file, which is not read</source>
+        <translation>bloco “%1” (1 instância), vinculado a outro arquivo, que não é lido</translation>
+    </message>
+    <message>
+        <source>1 instance of a block the file does not hold</source>
+        <translation>1 instância de um bloco que o arquivo não contém</translation>
+    </message>
+    <message>
+        <source>1 instance placed by a map that is not an invertible affine one</source>
+        <translation>1 instância posicionada por uma transformação que não é afim e invertível</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>

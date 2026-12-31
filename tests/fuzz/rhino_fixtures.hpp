@@ -75,6 +75,10 @@ inline constexpr double kRowStep = 50.0;
 [[nodiscard]] Bytes invalid_brep();
 /// A cube, an instance of a block linked to another file, and a point.
 [[nodiscard]] Bytes leftovers();
+/// A cube, and `each` of everything a report counts: points, instances of a
+/// block "Setting" linked to another file, instances of a block the file
+/// does not hold, and instances placed by a scale of 0.
+[[nodiscard]] Bytes counted_leftovers(int each);
 /// An instance of a block "Setting", linked to another file and embedded:
 /// its cube held in this one too.
 [[nodiscard]] Bytes embedded_link();
