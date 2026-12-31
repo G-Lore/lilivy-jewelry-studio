@@ -105,8 +105,8 @@ eight long or narrow stones (a 15 × 3 and a 10 × 2 mm baguette, a
 16 × 8 mm emerald and oval cabochon, a 17.5 × 5 mm oval, a 16 × 4 mm
 cushion, a 15 × 6 mm marquise and a 14.4 × 8 mm pear), was made as one
 solid and checked against its stone when the head was written, and
-none shared volume with it (the 1.5 mm cushion has no solid to check,
-#127); the tests keep a 1.5 mm round, a 6 mm pear and a 6 mm baguette,
+none shared volume with it (the 1.5 mm cushion, whose solid could not be
+made then, was not checked); the tests keep a 1.5 mm round, a 6 mm pear and a 6 mm baguette,
 which Valgrind can afford.
 
 ## Halos (`halo`)

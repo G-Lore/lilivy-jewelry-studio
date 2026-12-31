@@ -48,7 +48,9 @@ gp_Pnt to_pnt(const core::Point3& point) { return {point.x, point.y, point.z}; }
 
 /// The plane of `face`, facing the way its positions wind (counter-clockwise
 /// seen from the side its normal points to), through their centroid; none
-/// if they enclose no area. Newell's method, which averages every edge's
+/// if they enclose no area: if they lie within the kernel's confusion of one
+/// line, however short (a melee cushion has facets a fraction of a micrometre
+/// long). Newell's method, which averages every edge's
 /// part of the normal, so that rounding in one position does not tilt it.
 std::optional<gp_Pln> plane_of(std::span<const core::Point3> positions,
                                std::span<const std::uint32_t> face) {
@@ -67,6 +69,7 @@ std::optional<gp_Pln> plane_of(std::span<const core::Point3> positions,
     double normal_x = 0.0;
     double normal_y = 0.0;
     double normal_z = 0.0;
+    double longest = 0.0;
     for (std::size_t at = 0; at < face.size(); ++at) {
         const core::Point3& here = positions[face[at]];
         const core::Point3& next = positions[face[(at + 1) % face.size()]];
@@ -79,8 +82,11 @@ std::optional<gp_Pln> plane_of(std::span<const core::Point3> positions,
         normal_x += (here_y * next_z) - (here_z * next_y);
         normal_y += (here_z * next_x) - (here_x * next_z);
         normal_z += (here_x * next_y) - (here_y * next_x);
+        longest = std::max(longest, std::hypot(next_x - here_x, next_y - here_y, next_z - here_z));
     }
-    if (std::hypot(normal_x, normal_y, normal_z) <= Precision::Confusion()) {
+    // The normal is as long as twice the area, a length by a length: over the
+    // longest side, it is how wide the face is across it.
+    if (std::hypot(normal_x, normal_y, normal_z) <= Precision::Confusion() * longest) {
         return std::nullopt;
     }
     return gp_Pln{to_pnt(centre), gp_Dir{normal_x, normal_y, normal_z}};
