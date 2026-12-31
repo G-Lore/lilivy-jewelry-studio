@@ -255,6 +255,15 @@ TEST(MakeGem, TheSmallestAndTheLargestHeartsAreSolidsOfTheirFacets) {
     expect_solid_of_facets(fancy(Cut::Heart, GemSize::kMaximum, GemSize::kMaximum / longest));
 }
 
+// #127: a melee cushion has facets of a hundred-millionth of a square
+// millimetre, 0.07 µm on a side at their shortest: small, but facets. From
+// 0.7 to 2.3 mm the solid was refused, their area taken for a length.
+TEST(MakeGem, ACushionOfAnySizeIsTheSolidOfItsFacets) {
+    expect_solid_of_facets(fancy(Cut::Cushion, GemSize::kMinimum, GemSize::kMinimum));
+    expect_solid_of_facets(fancy(Cut::Cushion, 1.0, 0.8));
+    expect_solid_of_facets(fancy(Cut::Cushion, 1.5, 1.5));
+}
+
 TEST(MakeGem, AnOvalIsNotTheSolidOfAPearOfItsSize) {
     const auto made = make_gem(fancy(Cut::Oval, 7.0, 5.0));
     ASSERT_TRUE(made.has_value()) << made.error().message.text();
