@@ -80,7 +80,9 @@ in the editor, so a document read from a file is valid by construction.
 `save_document` writes a file of a random name beside the path
 (`.lilivy-<16 hex digits>.tmp`, made only if no file has the name), flushes it
 to the disk, renames it over the path and, but on Windows, flushes the folder
-(`detail::replace_file`, which every writer of the geometry layer shares). So
+(`detail::replace_file`, which every writer of the geometry layer shares; an
+export that runs as a job writes in a folder of its own, and `move_over` puts
+that file in place by the same rules). So
 an error leaves the old file whole, and after a crash or a loss of power the
 path holds the old file or the new one, never part of one. Where the path is a
 symbolic link, the file it leads to is replaced and the link stays. It refuses,

@@ -3831,10 +3831,6 @@
         <translation>Les pièces qui se chevauchent sont refusées si elles ne sont pas unies en une seule dans le fichier ; le modèle ne change pas</translation>
     </message>
     <message>
-        <source>%1: the file cannot be replaced</source>
-        <translation>%1 : le fichier ne peut pas être remplacé</translation>
-    </message>
-    <message>
         <source>&amp;Language</source>
         <translation>&amp;Langue</translation>
     </message>

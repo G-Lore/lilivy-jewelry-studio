@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "staged_file.hpp"
 
-#include <QCoreApplication>
 #include <QFileInfo>
 #include <QString>
 #include <QTemporaryDir>
 
-#include <filesystem>
 #include <memory>
 #include <optional>
-#include <system_error>
 #include <utility>
 
+#include "lilivy/geometry/file_path.hpp"
 #include "lilivy/ui/file_path.hpp"
+#include "lilivy/ui/language.hpp"
 
 namespace lilivy::ui::detail {
 
@@ -25,12 +24,8 @@ std::unique_ptr<QTemporaryDir> staging_beside(const QString& path) {
 }
 
 std::optional<QString> move_over(const QString& staged, const QString& path) {
-    std::error_code error;
-    std::filesystem::rename(to_path(staged), to_path(path), error);
-    if (error) {
-        return QCoreApplication::translate("lilivy::ui::MainWindow",
-                                           "%1: the file cannot be replaced")
-            .arg(shown_name(path));
+    if (const auto moved = geometry::move_over(to_path(staged), to_path(path)); !moved) {
+        return translated(moved.error().message);
     }
     return std::nullopt;
 }

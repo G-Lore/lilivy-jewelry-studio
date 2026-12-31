@@ -3831,10 +3831,6 @@
         <translation>Las partes que se superponen se rechazan si no se unen en una sola en el archivo; el diseño queda como está</translation>
     </message>
     <message>
-        <source>%1: the file cannot be replaced</source>
-        <translation>%1: no se puede reemplazar el archivo</translation>
-    </message>
-    <message>
         <source>&amp;Language</source>
         <translation>&amp;Idioma</translation>
     </message>
