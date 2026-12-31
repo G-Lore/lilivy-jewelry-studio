@@ -315,15 +315,13 @@ struct LoggedEdit {
 /// asked for, the view under the cursor marks where a click would put it,
 /// with the kind's name when it snaps to an object, else "Grid", "Ortho"
 /// or both when they apply. A command whose last argument repeats (a polyline's
-/// points) asks for more until Enter on an empty line, and draws the run
-/// so far as the views' overlay; Enter on an empty line otherwise takes a
-/// default where the command has one (none has, yet), and else asks again.
-/// Esc cancels, and so does any change to the document or the selection;
-/// nothing is pushed until every argument is in. The first click of a
-/// double-click is taken back: if it ran the command, its edit is undone
-/// and the point asked for again. The fillet's wait for edges is the same
-/// state: one prompt at a time, and the same rules for clicks, Enter and
-/// Esc.
+/// points) asks for more until Enter on an empty line, once it has as many as
+/// the command takes at the least (two), and draws the run so far as the views' overlay; Enter on
+/// an empty line otherwise takes a default where the command has one (none has, yet), and else asks
+/// again. Esc cancels, and so does any change to the document or the selection; nothing is pushed
+/// until every argument is in. The first click of a double-click is taken back: if it ran the
+/// command, its edit is undone and the point asked for again. The fillet's wait for edges is the
+/// same state: one prompt at a time, and the same rules for clicks, Enter and Esc.
 class CommandPanel final : public QWidget {
     Q_OBJECT
 

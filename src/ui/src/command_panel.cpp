@@ -153,9 +153,10 @@ ArgumentSpec optional_angle(std::string name) {
     return {.name = std::move(name), .kind = ArgumentKind::Angle, .optional = true};
 }
 
-/// One point or more: the last argument of a command.
+/// Two points or more, as a line through them takes: the last argument of a
+/// command.
 ArgumentSpec points(std::string name) {
-    return {.name = std::move(name), .kind = ArgumentKind::Point, .repeats = true};
+    return {.name = std::move(name), .kind = ArgumentKind::Point, .repeats = true, .least = 2};
 }
 
 std::string text_at(const ParsedCommand& command, std::size_t index) {
