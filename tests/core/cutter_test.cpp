@@ -503,6 +503,63 @@ TEST(CutterSections, MoveTheGirdleOutByTheClearance) {
     EXPECT_NEAR(std::ranges::max(xs) - std::ranges::min(xs), kStoneSize + 0.1, 1e-9);
 }
 
+/// How far `point` is from the side from `from` to `to`.
+double side_distance(const Point2& point, const Point2& from, const Point2& to) {
+    const double dx = to.x - from.x;
+    const double dy = to.y - from.y;
+    const double share = std::clamp(
+        (((point.x - from.x) * dx) + ((point.y - from.y) * dy)) / ((dx * dx) + (dy * dy)), 0.0,
+        1.0);
+    return std::hypot(point.x - (from.x + (share * dx)), point.y - (from.y + (share * dy)));
+}
+
+/// Whether the sides from `a` to `b` and from `c` to `d` cross.
+bool sides_cross(const Point2& a, const Point2& b, const Point2& c, const Point2& d) {
+    const auto side = [](const Point2& from, const Point2& to, const Point2& point) {
+        return ((to.x - from.x) * (point.y - from.y)) - ((to.y - from.y) * (point.x - from.x));
+    };
+    return side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0;
+}
+
+/// That no two sides of `outline` cross.
+void expect_simple(const std::vector<Point2>& outline) {
+    const std::size_t count = outline.size();
+    for (std::size_t one = 0; one < count; ++one) {
+        for (std::size_t two = one + 2; two < count; ++two) {
+            EXPECT_FALSE(sides_cross(outline[one], outline[one + 1], outline[two],
+                                     outline[(two + 1) % count]))
+                << "sides " << one << " and " << two;
+        }
+    }
+}
+
+// #221: a heart's wall crosses itself at no size, and clears the girdle by
+// the clearance: in the cleft of a small one the clearance is more than the
+// short sides there are long, and moved out they crossed.
+TEST(CutterSections, AMeleeHeartsWallDoesNotCrossItself) {
+    for (const CutterSpec& spec : {CutterSpec::standard(), loosest()}) {
+        const double clearance = spec.values().girdle_clearance.value();
+        for (const double size : {0.5, 1.0, 1.9, 2.4}) {
+            SCOPED_TRACE(size);
+            const Gem gem = Gem::make(Cut::Heart, GemSize::diameter(Millimetres{size}).value(),
+                                      GemMaterial::Diamond, Frame::world())
+                                .value();
+            const auto sections = cutter_sections(gem, spec);
+            ASSERT_TRUE(sections.has_value());
+            const std::vector<Point2>& wall = sections->front().outline.points;
+            expect_simple(wall);
+            for (const Point2& point : girdle_outline(gem).points) {
+                double nearest = std::numeric_limits<double>::infinity();
+                for (std::size_t at = 0; at < wall.size(); ++at) {
+                    nearest = std::min(
+                        nearest, side_distance(point, wall[at], wall[(at + 1) % wall.size()]));
+                }
+                EXPECT_GE(nearest, clearance - 1e-6);
+            }
+        }
+    }
+}
+
 // The stone is inside its cutter, every cut, whatever the spec: each
 // corner of its facets (a cabochon's dome, sampled) is inside the cutter's
 // profile or between its sections.
