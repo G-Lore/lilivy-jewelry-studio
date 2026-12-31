@@ -718,6 +718,38 @@ private Q_SLOTS:
         QCOMPARE(last_logged(*panel), u"design.3dm: %1"_s.arg(note));
     }
 
+    // The exports that run as jobs move their file into place at the end: a
+    // link they are given stays one, as with every other export.
+    void a_job_export_keeps_a_link() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 2.0);
+        for (const QString& name : {u"design.3dm"_s, u"print.stl"_s}) {
+            const QString there = directory.filePath(u"real-"_s + name);
+            const QString link = directory.filePath(name);
+            {
+                QFile file{there};
+                QVERIFY(file.open(QIODevice::WriteOnly));
+                QCOMPARE(file.write("old"), 3);
+            }
+            std::error_code error;
+            std::filesystem::create_symlink(to_path(there), to_path(link), error);
+            if (error) {
+                QSKIP("no symbolic link can be made here");
+            }
+            if (name.endsWith(u".stl"_s)) {
+                QVERIFY(printed_to(window, document, link, geometry::PrintOptions{}).has_value());
+            } else {
+                QVERIFY(window.export_to(link, false));
+                QVERIFY(wait_for_job(document));
+            }
+            QVERIFY(std::filesystem::is_symlink(to_path(link)));
+            QVERIFY(QFileInfo(there).size() > 3);
+        }
+    }
+
     // A cancelled .3dm export leaves the file that was there, and the
     // runner says so.
     void a_cancelled_rhino_export_leaves_the_file_there() {

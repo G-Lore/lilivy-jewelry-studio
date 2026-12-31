@@ -165,6 +165,58 @@ TEST_F(ReplaceFile, AWriteThatThrowsLeavesTheOldFileAndNothingBesideIt) {
     EXPECT_EQ(unfinished(), 0U);
 }
 
+// The last step of an export that a job of `ui` writes in a folder of its own.
+TEST_F(ReplaceFile, AMoveKeepsTheLinkAndWhoMayReadTheFile) {
+    using std::filesystem::perms;
+    const auto path = file("ring");
+    const auto link = file("link");
+    const auto staged = file("staged");
+    write_text(path, kOld);
+    std::filesystem::permissions(path, perms::owner_read | perms::owner_write);
+    const perms before = std::filesystem::status(path).permissions();
+    write_text(staged, kNew);
+    std::error_code error;
+    std::filesystem::create_symlink(path, link, error);
+    if (error) {
+        GTEST_SKIP() << "no symbolic link can be made here: " << error.message();
+    }
+    ASSERT_TRUE(move_over(staged, link).has_value());
+    EXPECT_TRUE(std::filesystem::is_symlink(link));
+    EXPECT_EQ(text_of(path), kNew);
+    EXPECT_EQ(std::filesystem::status(path).permissions(), before);
+    EXPECT_FALSE(std::filesystem::exists(staged));
+}
+
+TEST_F(ReplaceFile, AMoveThatCannotBeMadeLeavesBothFiles) {
+    const auto path = file("ring");
+    const auto staged = file("staged");
+    std::filesystem::create_directories(path / "within");
+    write_text(staged, kNew);
+    expect_refused(move_over(staged, path), path, "the file cannot be replaced");
+    EXPECT_TRUE(std::filesystem::exists(path / "within"));
+    EXPECT_EQ(text_of(staged), kNew);
+}
+
+// Another file system, where there is one to try: the file is copied there.
+TEST_F(ReplaceFile, AMoveFollowsALinkToAnotherDisk) {
+    const std::filesystem::path other{"/dev/shm"};
+    std::error_code error;
+    if (!std::filesystem::is_directory(other, error)) {
+        GTEST_SKIP() << "no other file system here";
+    }
+    std::random_device random;
+    const auto path = other / std::format("lilivy-replace-{}", random());
+    const auto staged = file("staged");
+    write_text(path, kOld);
+    write_text(staged, kNew);
+    std::filesystem::create_symlink(path, file("link"));
+    const Written moved = move_over(staged, file("link"));
+    EXPECT_TRUE(moved.has_value());
+    EXPECT_EQ(text_of(path), kNew);
+    EXPECT_FALSE(std::filesystem::exists(staged));
+    std::filesystem::remove(path);
+}
+
 // What a loss of power would find: the new file is asked to the disk once it
 // is whole, and while the old one still has its name.
 TEST_F(ReplaceFile, FlushesTheNewFileBeforeItTakesTheOldOnesPlace) {

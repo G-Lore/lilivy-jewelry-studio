@@ -23,6 +23,7 @@
 #endif
 
 #include "file_errors.hpp"
+#include "guarded.hpp"
 #include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/file_path.hpp"
@@ -190,3 +191,32 @@ std::expected<void, GeometryError> replace_file(
 }
 
 }  // namespace lilivy::geometry::detail
+
+namespace lilivy::geometry {
+
+std::expected<void, GeometryError> move_over(const std::filesystem::path& from,
+                                             const std::filesystem::path& path) noexcept {
+    return detail::guarded([&]() -> std::expected<void, GeometryError> {
+        const std::error_code error = detail::put_over(from, detail::followed(path));
+        if (error == std::errc::cross_device_link) {
+            // A link can lead to another disk, where no rename reaches.
+            auto copied = detail::replace_file(path, [&from](const std::filesystem::path& name) {
+                std::error_code failed;
+                return std::filesystem::copy_file(
+                    from, name, std::filesystem::copy_options::overwrite_existing, failed);
+            });
+            if (copied) {
+                std::error_code ignored;
+                std::filesystem::remove(from, ignored);
+            }
+            return copied;
+        }
+        if (error) {
+            return detail::file_error(path, GeometryErrorKind::InvalidArgument,
+                                      core::marked("Message", "the file cannot be replaced"));
+        }
+        return {};
+    });
+}
+
+}  // namespace lilivy::geometry

@@ -24,7 +24,8 @@ namespace lilivy::ui::detail {
 /// the file is called.
 [[nodiscard]] std::unique_ptr<QTemporaryDir> staging_beside(const QString& path);
 
-/// Moves the file at `staged` over `path`, in one step: why not, in words for
+/// Moves the file at `staged` over `path`, as the exports put theirs in place
+/// (`geometry::move_over`): why not, in words for
 /// the user, if it could not, and then what was at `path` is as it was.
 [[nodiscard]] std::optional<QString> move_over(const QString& staged, const QString& path);
 

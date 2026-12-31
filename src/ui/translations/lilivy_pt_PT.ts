@@ -3831,10 +3831,6 @@
         <translation>As peças que se sobrepõem são recusadas, a não ser que sejam unidas numa só no ficheiro; o modelo fica como está</translation>
     </message>
     <message>
-        <source>%1: the file cannot be replaced</source>
-        <translation>%1: não é possível substituir o ficheiro</translation>
-    </message>
-    <message>
         <source>&amp;Language</source>
         <translation>&amp;Idioma</translation>
     </message>
