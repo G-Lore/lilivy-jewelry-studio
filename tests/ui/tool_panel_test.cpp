@@ -212,7 +212,9 @@ struct Shown {
         window.resize(1280, 800);
         window.show();
         window.activateWindow();
-        return QTest::qWaitForWindowActive(&window);
+        // Longer than QtTest's 5 s, which a window under Valgrind can take on
+        // a busy machine.
+        return QTest::qWaitForWindowActive(&window, 60'000);
     }
 
     void press(const QString& action) const {
