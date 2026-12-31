@@ -1336,6 +1336,10 @@
         <translation>Um grão ficaria separado de “%1”: nada foi cravado</translation>
     </message>
     <message>
+        <source>Not every bead came out on &apos;%1&apos;: try a wider gap between the stones</source>
+        <translation>Faltam grãos em “%1”: digite um espaçamento maior entre as pedras</translation>
+    </message>
+    <message>
         <source>not every seat came out: the stones stand too close together</source>
         <translation>faltam assentos: as pedras estão perto demais umas das outras</translation>
     </message>

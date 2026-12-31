@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <iterator>
 #include <numeric>
 #include <optional>
@@ -315,25 +316,77 @@ std::expected<Spaced, GeometryError> spaced_layout(const geometry::PlaneOutline&
     return *std::move(best);
 }
 
+/// The beads of a pavé, and a point of each above the metal.
+struct Beads {
+    std::vector<geometry::Shape> shapes;
+    std::vector<core::Point3> tips;
+};
+
 /// The beads of `spaced` between its stones, cast by `cast` onto `solid`
 /// as they were, each centred on the solid's surface: the places that miss
 /// it left out.
-std::expected<std::vector<geometry::Shape>, GeometryError> beads_between(const Cast& cast,
-                                                                         const JobInput& solid,
-                                                                         const Spaced& spaced) {
-    std::vector<geometry::Shape> beads;
+std::expected<Beads, GeometryError> beads_between(const Cast& cast, const JobInput& solid,
+                                                  const Spaced& spaced) {
+    Beads beads;
+    const Millimetres across = spaced.spec.values().bead;
     for (const core::Point2& place : core::bead_points(spaced.layout.places, spaced.spec)) {
         const auto at = cast_onto(cast, solid, place);
         if (!at) {
             continue;
         }
-        auto bead = geometry::make_bead(at->point, at->normal, spaced.spec.values().bead);
+        auto bead = geometry::make_bead(at->point, at->normal, across);
         if (!bead) {
             return std::unexpected(bead.error());
         }
-        beads.push_back(*std::move(bead));
+        beads.shapes.push_back(*std::move(bead));
+        const core::Vector3 up = scaled(at->normal, across.value() / 4.0);
+        beads.tips.push_back(
+            {.x = at->point.x + up.x, .y = at->point.y + up.y, .z = at->point.z + up.z});
     }
     return beads;
+}
+
+/// Whether every bead of `beads` stands on `metal`.
+bool all_stand(const geometry::Shape& metal, const Beads& beads) {
+    const auto inside = geometry::points_inside(metal, beads.tips);
+    return inside && std::ranges::all_of(*inside, std::identity{});
+}
+
+/// `metal`, its seats cut, with `beads` united with it; refused, naming
+/// `target`, if not every one stands on it and holds to it.
+std::expected<geometry::Shape, GeometryError> raise_beads(const geometry::Shape& metal,
+                                                          const Beads& beads,
+                                                          const std::string& target,
+                                                          const geometry::Interrupt& interrupt) {
+    if (beads.shapes.empty()) {
+        return metal;
+    }
+    std::vector<geometry::Shape> parts;
+    parts.reserve(beads.shapes.size() + 1);
+    parts.push_back(metal);
+    std::ranges::copy(beads.shapes, std::back_inserter(parts));
+    // Exact: a bead runs well into the metal, and is not meant to touch it by
+    // a hair.
+    auto united = geometry::boolean_union(parts, interrupt, geometry::Contact::Exact);
+    if (!united && united.error().kind != GeometryErrorKind::KernelFailure) {
+        return united;
+    }
+    // The kernel may lose a bead and call the metal it leaves valid.
+    if (!united || !all_stand(*united, beads)) {
+        return std::unexpected(refused(
+            core::marked("Message",
+                         "Not every bead came out on '%1': try a wider gap between the stones"),
+            target));
+    }
+    // A bead that missed the metal would be a ball of its own. Counted from
+    // the seats, which may cut the metal apart as `cut gems` may: the beads
+    // must add no piece of their own to what they leave.
+    if (geometry::solid_count(*united) > geometry::solid_count(metal)) {
+        return std::unexpected(
+            refused(core::marked("Message", "A bead would stand apart from '%1': nothing was set"),
+                    target));
+    }
+    return united;
 }
 
 /// The line the log gives for `count` stones set in `target`, `dropped` of
@@ -409,26 +462,9 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
         return std::unexpected(seated.error());
     }
     interrupt.stage(3, kStages);
-    // Counted after the seats, which may cut the metal apart as `cut gems`
-    // may: the beads must add no piece of their own to what they leave.
-    const std::size_t pieces = geometry::solid_count(*seated);
-    geometry::Shape result = *std::move(seated);
-    if (!beads->empty()) {
-        std::vector<geometry::Shape> parts;
-        parts.reserve(beads->size() + 1);
-        parts.push_back(result);
-        std::ranges::move(*beads, std::back_inserter(parts));
-        auto united = geometry::boolean_union(parts, interrupt);
-        if (!united) {
-            return std::unexpected(united.error());
-        }
-        result = *std::move(united);
-    }
-    // A bead that missed the metal would be a ball of its own.
-    if (geometry::solid_count(result) > pieces) {
-        return std::unexpected(
-            refused(core::marked("Message", "A bead would stand apart from '%1': nothing was set"),
-                    order.target_name));
+    auto result = raise_beads(*seated, *beads, order.target_name, interrupt);
+    if (!result) {
+        return std::unexpected(result.error());
     }
 
     interrupt.stage(4, kStages);
@@ -437,7 +473,7 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
     if (order.add_gems) {
         parts.push_back(add_standard_layer(StandardLayer::Gems));
     }
-    auto addition = Edit::add_object(order.target_name, order.target_layer, result,
+    auto addition = Edit::add_object(order.target_name, order.target_layer, *result,
                                      kDisplayDeflection, order.role);
     if (!addition) {
         return std::unexpected(addition.error());

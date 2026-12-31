@@ -1336,6 +1336,10 @@
         <translation>Un grain serait détaché de « %1 » : rien n&apos;a été serti</translation>
     </message>
     <message>
+        <source>Not every bead came out on &apos;%1&apos;: try a wider gap between the stones</source>
+        <translation>Il manque des grains sur « %1 » : tapez un écart plus grand entre les pierres</translation>
+    </message>
+    <message>
         <source>not every seat came out: the stones stand too close together</source>
         <translation>il manque des assises : les pierres sont trop proches les unes des autres</translation>
     </message>
