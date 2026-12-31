@@ -39,7 +39,8 @@ struct PrintOptions {
     /// `kDeflectionFloor`.
     core::Millimetres deflection = kPrintDeflection;
     /// The largest angle between the normals at two neighbouring nodes of
-    /// a curved face; more than 0 and at most 90 degrees.
+    /// a curved face; at least `kAngularDeflectionFloor` and at most 90
+    /// degrees.
     core::Degrees angular_deflection = kPrintAngularDeflection;
     /// The fraction a casting or a resin shrinks by, from 0 to
     /// `kMaxShrinkage`: the file is made larger by `1 / (1 − shrinkage)`,

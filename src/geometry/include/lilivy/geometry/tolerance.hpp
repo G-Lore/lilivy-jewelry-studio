@@ -22,6 +22,11 @@ inline constexpr core::Millimetres kModelingTolerance{1e-3};
 /// count grows without bound as the deflection shrinks.
 inline constexpr core::Millimetres kDeflectionFloor{1e-3};
 
+/// The smallest angular deflection a mesh is asked for, as `kDeflectionFloor`
+/// is the smallest deflection: the triangles of a ball grow with the square of
+/// one over the angle, and the kernel makes them all before they are counted.
+inline constexpr core::Degrees kAngularDeflectionFloor{1.0};
+
 /// The largest size a factory takes (a radius, a height, a side), and the
 /// largest coordinate, so no point is further than this from 0 on any axis:
 /// a metre, ten times anything a jeweller models (ADR014). It does not cap

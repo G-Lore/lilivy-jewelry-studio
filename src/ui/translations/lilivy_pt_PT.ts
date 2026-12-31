@@ -756,10 +756,6 @@
         <translation>a criação da malha foi cancelada</translation>
     </message>
     <message>
-        <source>the angular deflection must be at least %1 degrees, not %2</source>
-        <translation>a deflexão angular tem de ser de, pelo menos, %1 graus, não %2</translation>
-    </message>
-    <message>
         <source>the shape would take more than %1 triangles: render at a coarser deflection or angle</source>
         <translation>a forma precisaria de mais de %1 triângulos: renderize com uma deflexão ou um ângulo maior</translation>
     </message>
@@ -1236,10 +1232,6 @@
         <translation>a deflexão</translation>
     </message>
     <message>
-        <source>the angular deflection must be more than 0 and at most %1 degrees, not %2</source>
-        <translation>a deflexão angular tem de ser maior do que 0 e de %1 graus, no máximo, não %2</translation>
-    </message>
-    <message>
         <source>%1 are the same point, (%2, %3, %4)</source>
         <translation>%1 são o mesmo ponto, (%2, %3, %4)</translation>
     </message>
@@ -1521,6 +1513,10 @@
     <message>
         <source>layer &quot;%1&quot; is written as &quot;%2&quot;: Rhino does not tell capitals from small letters in layer names</source>
         <translation>a camada “%1” é guardada como “%2”: o Rhino não distingue maiúsculas de minúsculas nos nomes de camadas</translation>
+    </message>
+    <message>
+        <source>the angular deflection must be from %1 to %2 degrees, not %3</source>
+        <translation>a deflexão angular deve estar entre %1 e %2 graus, não %3</translation>
     </message>
 </context>
 <context>
