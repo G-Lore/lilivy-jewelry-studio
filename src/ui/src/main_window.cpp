@@ -762,6 +762,12 @@ bool MainWindow::save_to(const QString& path) {
     return true;
 }
 
+void MainWindow::end_waiting_command() {
+    if (commands_->waiting()) {
+        commands_->escape();
+    }
+}
+
 bool MainWindow::import_from(const QString& path) {
     if (refuses_while_busy()) {
         return false;
@@ -771,11 +777,7 @@ bool MainWindow::import_from(const QString& path) {
         report(*refusal);
         return false;
     }
-    // A command that waits could make no edit while the import runs: it
-    // ends first, as Esc ends it.
-    if (commands_->waiting()) {
-        commands_->escape();
-    }
+    end_waiting_command();
     const QPointer<MainWindow> window{this};
     const QString file = shown_name(path);
     // The layer table is copied here, on the UI thread, and the job reads
@@ -880,11 +882,7 @@ bool MainWindow::export_in_job(const QString& path, std::span<const geometry::Ob
         object.shape = *std::move(shape);
         labels.push_back(std::move(object));
     }
-    // A command that waits could finish no edit while the export runs: it
-    // ends first, as Esc ends it.
-    if (commands_->waiting()) {
-        commands_->escape();
-    }
+    end_waiting_command();
     const QPointer<MainWindow> window{this};
     const QString file = shown_name(path);
     // Written in a folder of its own beside `path` and moved into place by
@@ -982,6 +980,7 @@ bool MainWindow::print_to(const QString& path, const geometry::PrintOptions& opt
         report(*refusal);
         return false;
     }
+    end_waiting_command();
     const QPointer<MainWindow> window{this};
     const QString file = shown_name(path);
     // The job writes the file under its own name in a folder of its own

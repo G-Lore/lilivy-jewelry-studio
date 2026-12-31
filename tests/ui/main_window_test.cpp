@@ -1184,6 +1184,29 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(stopped_path));
     }
 
+    // A command that waits could finish no edit while the job runs, and would
+    // take the Esc that cancels the job: it ends as the job starts (#156).
+    void a_print_export_ends_the_command_that_waits() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_beads(document, 10);
+        auto* panel = window.findChild<CommandPanel*>();
+        QVERIFY(panel != nullptr);
+        panel->run(u"box"_s);  // Waits for its arguments.
+        QVERIFY(panel->waiting());
+        // One that is refused starts no job, and leaves the command be.
+        QVERIFY(!window.print_to(directory.filePath(u"beads.step"_s), geometry::PrintOptions{}));
+        QVERIFY(panel->waiting());
+        QVERIFY(window.print_to(directory.filePath(u"beads.stl"_s), geometry::PrintOptions{}));
+        QVERIFY(!panel->waiting());
+        QVERIFY(document.busy());
+        QVERIFY(panel->escape());  // The first one reaches the job.
+        QVERIFY(wait_for_job(document));
+        QCOMPARE(last_logged(*panel), u"Cancelled"_s);
+    }
+
     // A cancel that comes after the worker has written the file, but before
     // its landing runs, still leaves the file that was there: the landing,
     // which the cancel drops, is what puts the new one in place. The UI
