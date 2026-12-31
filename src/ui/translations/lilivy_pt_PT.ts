@@ -596,14 +596,6 @@
         <translation>o documento tem mais de %1 objetos, o máximo de um ficheiro</translation>
     </message>
     <message>
-        <source>the name of layer %1 %2</source>
-        <translation>o nome da camada %1 %2</translation>
-    </message>
-    <message>
-        <source>the name of object %1 %2</source>
-        <translation>o nome do objeto %1 %2</translation>
-    </message>
-    <message>
         <source>object %1 is on no layer</source>
         <translation>o objeto %1 não está em nenhuma camada</translation>
     </message>
@@ -1504,6 +1496,11 @@
     <message>
         <source>the metal could not be measured</source>
         <translation>não foi possível medir o metal</translation>
+    </message>
+    <message>
+        <source>the object&apos;s name %1</source>
+        <extracomment>%1 is what is wrong with the name (&quot;holds a control character&quot;).</extracomment>
+        <translation>o nome do objeto %1</translation>
     </message>
 </context>
 <context>
@@ -3288,6 +3285,10 @@
     <message>
         <source>Busy: %1 — Esc cancels</source>
         <translation>Ocupado: %1 — Esc cancela</translation>
+    </message>
+    <message>
+        <source>That name cannot be used: it is too long, or holds a character that cannot be shown.</source>
+        <translation>Esse nome não pode ser usado: é demasiado longo ou contém um carácter que não pode ser mostrado.</translation>
     </message>
 </context>
 <context>

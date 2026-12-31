@@ -60,10 +60,10 @@ inline constexpr std::size_t kNativeNameCap = core::kNameCap;
 ///
 /// Refused as `InvalidArgument`, with nothing written, when the document
 /// holds what `load_document` would refuse: more layers or objects than the
-/// caps; a name that is not valid UTF-8, is longer than `kNativeNameCap`
-/// or holds a control character (C0, DEL, C1, or a bidirectional embedding,
-/// override or isolate); or so much that the manifest would be longer than
-/// `kNativeManifestCap`, or the file than `kNativeFileCap`. Saving does not mark the document
+/// caps, or so much that the manifest would be longer than
+/// `kNativeManifestCap`, or the file than `kNativeFileCap`. Its names are
+/// never the reason: no document holds one that `load_document` would refuse
+/// (`core::name_refusal`). Saving does not mark the document
 /// clean: the caller does, once it holds the document that was saved.
 [[nodiscard]] std::expected<void, GeometryError> save_document(const std::filesystem::path& path,
                                                                const Document& document) noexcept;

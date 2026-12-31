@@ -1250,11 +1250,7 @@ std::expected<std::string, core::Message> write_manifest(const Document& documen
     }
 
     nlohmann::ordered_json written_layers = nlohmann::ordered_json::array();
-    for (std::size_t index = 0; index < layers.size(); ++index) {
-        const core::Layer& layer = layers[index];
-        if (const auto why = name_refusal(layer.name)) {
-            return refuse(core::marked("Message", "the name of layer %1 %2"), index + 1, *why);
-        }
+    for (const core::Layer& layer : layers) {
         nlohmann::ordered_json written = nlohmann::ordered_json::object();
         written["name"] = layer.name;
         written["colour"] = {layer.colour.red, layer.colour.green, layer.colour.blue};
@@ -1266,9 +1262,6 @@ std::expected<std::string, core::Message> write_manifest(const Document& documen
     nlohmann::ordered_json written_objects = nlohmann::ordered_json::array();
     for (std::size_t index = 0; index < objects.size(); ++index) {
         const Object& object = objects[index];
-        if (const auto why = name_refusal(object.name)) {
-            return refuse(core::marked("Message", "the name of object %1 %2"), index + 1, *why);
-        }
         const auto layer = document.layers().position(object.layer);
         if (!layer) {
             return refuse(core::marked("Message", "object %1 is on no layer"), index + 1);

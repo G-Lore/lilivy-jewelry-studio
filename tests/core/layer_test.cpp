@@ -8,6 +8,7 @@
 #include <string>
 
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/name.hpp"
 
 namespace lilivy::core {
 namespace {
@@ -75,6 +76,24 @@ TEST(LayerTable, NamesAreNonEmptyAndUnique) {
     EXPECT_TRUE(table.rename(*stones, "Gems"));
     EXPECT_EQ(table.layer(*stones)->get().name, "Gems");
     EXPECT_EQ(table.layers().size(), 2U);
+}
+
+// What no design file can hold is no name, however it comes: typed, pasted
+// or put back.
+TEST(LayerTable, RefusesANameNoFileHolds) {
+    LayerTable table;
+    const auto stones = table.add("Stones", kRed);
+    ASSERT_TRUE(stones);
+    for (const std::string& name :
+         {std::string{"a\tb"}, std::string{"a\nb"}, std::string{"gnir\xE2\x80\xAE"},
+          std::string{"a\xFF"}, std::string(kNameCap + 1, 'a')}) {
+        SCOPED_TRACE(name);
+        EXPECT_EQ(table.add(name, kRed), std::unexpected(LayerError::BadName));
+        EXPECT_EQ(table.rename(*stones, name), std::unexpected(LayerError::BadName));
+    }
+    EXPECT_EQ(table.layer(*stones)->get().name, "Stones");
+    EXPECT_EQ(table.layers().size(), 2U);
+    EXPECT_TRUE(table.rename(*stones, std::string(kNameCap, 'a')));
 }
 
 TEST(LayerTable, IdOfFindsALayerByItsExactName) {

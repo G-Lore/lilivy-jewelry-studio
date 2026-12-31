@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "lilivy/core/colour.hpp"
+#include "lilivy/core/name.hpp"
 
 namespace lilivy::core {
 
@@ -139,6 +140,9 @@ std::optional<LayerError> LayerTable::check_name(const std::string& name,
                                                  std::optional<LayerId> renamed) const {
     if (name.empty()) {
         return LayerError::EmptyName;
+    }
+    if (name_refusal(name)) {
+        return LayerError::BadName;
     }
     const bool taken = std::ranges::any_of(
         layers_, [&](const Layer& other) { return other.name == name && other.id != renamed; });

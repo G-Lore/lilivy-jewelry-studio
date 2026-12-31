@@ -45,6 +45,7 @@ struct Layer {
 enum class LayerError : std::uint8_t {
     NoSuchLayer,    ///< No layer has the id.
     EmptyName,      ///< A layer's name cannot be empty.
+    BadName,        ///< No name: too long, or not text to show (`name_refusal`).
     DuplicateName,  ///< Another layer already has the name (compared exactly).
     IdTaken,        ///< A layer being restored has the id of one in the table.
     UnknownId,      ///< A layer being restored has an id this table never gave out.
@@ -58,7 +59,8 @@ enum class LayerError : std::uint8_t {
 ///
 /// The table is never empty and its current layer always exists: it starts
 /// with layer 0, "Default", current, and refuses any edit that would break
-/// either. Names are non-empty and unique. The table knows nothing of
+/// either. Names are non-empty, unique, and such as a design file can hold
+/// (`name_refusal`), so a document can always be saved. The table knows nothing of
 /// objects: removal asks the caller whether a layer is in use.
 class LayerTable final {
 public:

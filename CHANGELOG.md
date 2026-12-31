@@ -468,6 +468,9 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A layer's name can no longer keep a design from being saved.** A name
+  pasted with a tab or a line break in it was taken, and every Save after it
+  was refused. Such a name is now refused where you type it.
 - **A file name that hides what it is no longer gets by.** A name can hold
   characters that show it in another order, so that a program reads as a
   picture. Lilivy leaves them out wherever it tells you a file's name, and
