@@ -1336,6 +1336,10 @@
         <translation>Um grão ficaria separado de “%1”: nada foi cravado</translation>
     </message>
     <message>
+        <source>not every seat came out: the stones stand too close together</source>
+        <translation>faltam assentos: as pedras estão demasiado perto umas das outras</translation>
+    </message>
+    <message>
         <source>the import was cancelled</source>
         <translation>a importação foi cancelada</translation>
     </message>

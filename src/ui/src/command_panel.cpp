@@ -1963,8 +1963,8 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
             const geometry::Interrupt& interrupt) -> std::expected<Edit, geometry::GeometryError> {
             // A stage per cutter, and one for the difference.
             const std::size_t stages = stones.size() + 1;
-            std::vector<geometry::Shape> cutters;
-            cutters.reserve(stones.size());
+            std::vector<geometry::Seat> seats;
+            seats.reserve(stones.size());
             for (std::size_t index = 0; index < stones.size(); ++index) {
                 if (interrupt.stopped()) {
                     return std::unexpected(geometry::GeometryError{
@@ -1973,18 +1973,18 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
                 }
                 interrupt.stage(index, stages);
                 const Stone& stone = stones[index];
-                auto cutter = geometry::make_cutter(stone.gem, core::CutterSpec::standard());
-                if (!cutter) {
+                auto seat = geometry::make_seat(stone.gem, core::CutterSpec::standard());
+                if (!seat) {
                     return std::unexpected(geometry::GeometryError{
-                        .kind = cutter.error().kind,
+                        .kind = seat.error().kind,
                         .message = core::Message{core::marked("Message", "No cutter for '%1': %2"),
-                                                 stone.name, cutter.error().message}});
+                                                 stone.name, seat.error().message}});
                 }
-                cutters.push_back(*std::move(cutter));
+                seats.push_back(*std::move(seat));
             }
             interrupt.stage(stones.size(), stages);
             const geometry::Shape& uncut = inputs[0].shape;
-            auto cut = geometry::boolean_difference(uncut, cutters, interrupt);
+            auto cut = geometry::cut_seats(uncut, seats, interrupt);
             if (!cut) {
                 return std::unexpected(cut.error());
             }

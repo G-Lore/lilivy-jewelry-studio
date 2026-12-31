@@ -10,7 +10,9 @@
 #include <expected>
 #include <limits>
 #include <utility>
+#include <vector>
 
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/curves.hpp"
@@ -116,6 +118,25 @@ TEST(SolidCount, CountsThePieces) {
     const auto line = make_line({.x = 0.0, .y = 0.0, .z = 0.0}, {.x = 1.0, .y = 0.0, .z = 0.0});
     ASSERT_TRUE(line.has_value()) << line.error().message.text();
     EXPECT_EQ(solid_count(*line), 0U);
+}
+
+// A point is inside if it is in any of the solids, and not if it is on a
+// face, outside them all or in a gap between two.
+TEST(PointsInside, TellsInsideFromOnAndOutside) {
+    const auto first = make_sphere({.x = 0.0, .y = 0.0, .z = 0.0}, Millimetres{1.0});
+    const auto second = make_sphere({.x = 5.0, .y = 0.0, .z = 0.0}, Millimetres{1.0});
+    ASSERT_TRUE(first.has_value() && second.has_value());
+    const auto both = boolean_union(std::array{*first, *second});
+    ASSERT_TRUE(both.has_value()) << both.error().message.text();
+    const std::array points{
+        core::Point3{.x = 0.5, .y = 0.0, .z = 0.0}, core::Point3{.x = 1.0, .y = 0.0, .z = 0.0},
+        core::Point3{.x = 2.5, .y = 0.0, .z = 0.0}, core::Point3{.x = 5.0, .y = 0.5, .z = 0.0}};
+    const auto inside = points_inside(*both, points);
+    ASSERT_TRUE(inside.has_value()) << inside.error().message.text();
+    EXPECT_EQ(*inside, (std::vector{true, false, false, true}));
+    const auto none = points_inside(*both, {});
+    ASSERT_TRUE(none.has_value());
+    EXPECT_TRUE(none->empty());
 }
 
 }  // namespace

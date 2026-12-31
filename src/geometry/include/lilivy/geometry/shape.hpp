@@ -4,7 +4,10 @@
 #include <cstddef>
 #include <expected>
 #include <memory>
+#include <span>
+#include <vector>
 
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/geometry/error.hpp"
 
 namespace lilivy::geometry {
@@ -65,6 +68,11 @@ private:
 /// shape refers to it: 1 for a body in one piece, more for pieces that do
 /// not touch, 0 for a curve or a surface, or if the kernel cannot tell.
 [[nodiscard]] std::size_t solid_count(const Shape& shape) noexcept;
+
+/// Whether each of `points` lies inside one of the solids of `shape`, in their
+/// order: a point within `kModelingTolerance` of a face is not inside.
+[[nodiscard]] std::expected<std::vector<bool>, GeometryError> points_inside(
+    const Shape& shape, std::span<const core::Point3> points) noexcept;
 
 /// The volume enclosed by `shape`, in cubic millimetres: never negative,
 /// whichever way the shape is oriented.

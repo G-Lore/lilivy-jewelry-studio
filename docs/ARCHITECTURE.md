@@ -112,7 +112,8 @@ from a `.lilivy` file.
 
 - **Holds:** every call into OpenCASCADE (and Manifold, openNURBS): shape
   construction, booleans, sweeps, fillets, tessellation, file import/export.
-  Today: `Shape`, its volume, how many solids it holds (`solid_count`)
+  Today: `Shape`, its volume, how many solids it holds (`solid_count`),
+  which points lie inside them (`points_inside`)
   and its deep copy (`isolated`, sharing no
   face, edge, vertex, surface or curve with its source: what a shape is
   made into before another thread may touch it, ADR024), the solid primitives (a box, and the curved
@@ -204,7 +205,9 @@ from a `.lilivy` file.
   it is the ruled cutter the sections describe, with no spline face to
   mesh;
   placed at the gem's frame, a plain solid with no link to its gem,
-  ADR013, which the existing `boolean_difference` subtracts), rings
+  ADR013, which `boolean_difference` subtracts; `cut_seats`, the seats of
+  several stones, looked at once cut and cut another way until every one
+  is open, for the kernel can lose one: ADR034), rings
   (`ring.hpp`, the finger along world Y so that the Front view looks
   through the ring: `make_ring_rail`, the circle of a size's inside,
   starting at the bottom; `make_profile`, an outline as a wire in a

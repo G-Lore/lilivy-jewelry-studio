@@ -256,9 +256,15 @@ try keeps it, the try that keeps the most stones once those too near a
 stone kept before them are dropped is taken, and the log counts them as
 dropped.
 
-Each seat is the standard cutter of `cut gems`; the beads are united
-with the metal after the seats are cut, so that each bead reaches over
-the girdles it holds. A bead's poles are turned 45° off the surface's
+Each seat is the standard cutter of `cut gems`, its walls 0.05 mm wider
+than the girdle: stones less than 0.1 mm apart have seats that run into
+each other. The kernel can lose a seat of such a group and call the metal
+left valid, so every seat is looked at once it is cut, down its stone's
+axis, and the seats are cut another way until all are open
+(`geometry::cut_seats`, ADR034). A few groups of stones this close may be
+refused all the same, with the advice to set them further apart. The beads are united with the metal
+after the seats are cut, so that each bead reaches over the girdles it
+holds. A bead's poles are turned 45° off the surface's
 normal: with them on the normal, the curve a ball meets the surface on
 runs along its own equator, and twelve such beads on a 10 mm cylinder
 came out of the union invalid or in pieces.

@@ -1336,6 +1336,10 @@
         <translation>Un grano quedaría separado de “%1”: no se colocó nada</translation>
     </message>
     <message>
+        <source>not every seat came out: the stones stand too close together</source>
+        <translation>faltan asientos: las piedras están demasiado juntas</translation>
+    </message>
+    <message>
         <source>the import was cancelled</source>
         <translation>se canceló la importación</translation>
     </message>

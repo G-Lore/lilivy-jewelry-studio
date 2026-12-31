@@ -465,6 +465,9 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **Cutting seats for stones close together cuts every one.** `cut gems`
+  could leave out the seat of a stone that all but touches its neighbour.
+  It checks each now, and says when the stones stand too close.
 - **`union`, `difference` and `intersection` are right for small parts on a
   ring.** A ball half sunk in a shank could take metal away instead of
   adding it.

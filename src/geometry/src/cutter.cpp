@@ -16,10 +16,16 @@
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <iterator>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -31,7 +37,9 @@
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "polyhedron_solid.hpp"
 #include "valid.hpp"
@@ -54,13 +62,17 @@ TopoDS_Shape placed_at(const core::Gem& gem, const TopoDS_Shape& shape) {
     return placed.Shape();
 }
 
-/// The cutter `profile` makes for `gem`: the face it bounds in the plane
-/// y = 0 (x the distance from the axis), the axis closing it, turned a full
-/// turn about z; then placed.
+/// The cutter `profile` makes for `gem`: the face it bounds in the half
+/// plane at 45° between x and y, the axis closing it, turned a full turn
+/// about z; then placed. Its walls' seams, and the ends of the slices a
+/// boolean cuts them into (ADR034), so lie off the stone's own x and y,
+/// along which its neighbours in a row stand: the kernel loses seats that
+/// run into each other along a seam.
 TopoDS_Shape turned(const core::Gem& gem, const core::CutterProfile& profile) {
     BRepBuilderAPI_MakePolygon outline;
     for (const core::ProfilePoint& point : profile.points) {
-        outline.Add(gp_Pnt{point.radius, 0.0, point.z});
+        const double out = point.radius / std::numbers::sqrt2;
+        outline.Add(gp_Pnt{out, out, point.z});
     }
     outline.Close();
     const BRepBuilderAPI_MakeFace face{outline.Wire(), true};
@@ -169,6 +181,70 @@ TopoDS_Shape cutter_solid(const core::Gem& gem, const core::CutterSpec& spec,
     return {};
 }
 
+/// The metal left once `seats` are cut into `metal`, their cutters all at
+/// once, meeting as `contact` says.
+std::expected<Shape, GeometryError> cut_together(const Shape& metal, std::span<const Seat> seats,
+                                                 const Interrupt& interrupt, Contact contact) {
+    std::vector<Shape> cutters;
+    cutters.reserve(seats.size());
+    std::ranges::transform(seats, std::back_inserter(cutters), &Seat::cutter);
+    return boolean_difference(metal, cutters, interrupt, contact);
+}
+
+/// The same, one seat after another.
+std::expected<Shape, GeometryError> cut_in_turn(const Shape& metal, std::span<const Seat> seats,
+                                                const Interrupt& interrupt, Contact contact) {
+    std::expected<Shape, GeometryError> left = metal;
+    for (const Seat& seat : seats) {
+        left = boolean_difference(*left, std::span{&seat.cutter, 1}, interrupt, contact);
+        if (!left) {
+            break;
+        }
+    }
+    return left;
+}
+
+/// Whether the metal is gone from the hollow of each of `seats`.
+bool all_open(const Shape& metal, std::span<const Seat> seats) {
+    std::vector<core::Point3> hollows;
+    for (const Seat& seat : seats) {
+        std::ranges::copy(seat.hollow, std::back_inserter(hollows));
+    }
+    const auto inside = points_inside(metal, hollows);
+    return inside && std::ranges::none_of(*inside, std::identity{});
+}
+
+/// How high above its girdle plane the cutter of `gem` made to `spec` starts
+/// and ends, its bottom first, in millimetres; none if the gem has neither a
+/// profile nor sections.
+std::optional<std::pair<double, double>> ends_of(const core::Gem& gem,
+                                                 const core::CutterSpec& spec) {
+    if (const std::optional<core::CutterProfile> profile = core::cutter_profile(gem, spec)) {
+        return std::pair{profile->points.back().z, profile->points.front().z};
+    }
+    if (const auto sections = core::cutter_sections(gem, spec)) {
+        return std::pair{sections->back().z, sections->front().z};
+    }
+    return std::nullopt;
+}
+
+/// Points down the axis of `gem`, inside its cutter made to `spec`.
+std::vector<core::Point3> hollow_of(const core::Gem& gem, const core::CutterSpec& spec) {
+    // Close enough together for metal as thin as is set with stones to have
+    // one inside it, however large the stone and deep its girdle.
+    constexpr double kApart = 0.1;
+    std::vector<core::Point3> hollow;
+    if (const auto ends = ends_of(gem, spec)) {
+        const auto [low, high] = *ends;
+        const int parts = static_cast<int>(std::ceil((high - low) / kApart));
+        for (int at = 1; at < parts; ++at) {
+            const double z = std::lerp(low, high, static_cast<double>(at) / parts);
+            hollow.push_back(gem.frame().place({.x = 0.0, .y = 0.0, .z = z}));
+        }
+    }
+    return hollow;
+}
+
 }  // namespace
 
 std::expected<Shape, GeometryError> make_cutter(const core::Gem& gem,
@@ -184,6 +260,46 @@ std::expected<Shape, GeometryError> make_cutter(const core::Gem& gem,
             return detail::fail(GeometryErrorKind::KernelFailure, std::move(failure));
         }
         return detail::valid(made, core::phrase("Message", "the cutter"));
+    });
+}
+
+std::expected<Seat, GeometryError> make_seat(const core::Gem& gem,
+                                             const core::CutterSpec& spec) noexcept {
+    return detail::guarded([&]() -> std::expected<Seat, GeometryError> {
+        return make_cutter(gem, spec).transform([&](const Shape& cutter) {
+            return Seat{.cutter = cutter, .hollow = hollow_of(gem, spec)};
+        });
+    });
+}
+
+std::expected<Shape, GeometryError> cut_seats(const Shape& metal, std::span<const Seat> seats,
+                                              const Interrupt& interrupt) noexcept {
+    return detail::guarded([&]() -> std::expected<Shape, GeometryError> {
+        std::expected<Shape, GeometryError> cut = metal;
+        // Exactly first: within the tolerance, seats that run into each other
+        // come out wrong more often, in ways their hollows do not all show.
+        for (const auto& [way, contact] :
+             {std::pair{&cut_together, Contact::Exact}, std::pair{&cut_together, Contact::Touching},
+              std::pair{&cut_in_turn, Contact::Touching},
+              std::pair{&cut_in_turn, Contact::Exact}}) {
+            if (way == &cut_in_turn && seats.size() < 2) {
+                break;
+            }
+            cut = way(metal, seats, interrupt, contact);
+            const bool stopped = !cut && cut.error().kind == GeometryErrorKind::Cancelled;
+            if (stopped || (cut && all_open(*cut, seats))) {
+                return cut;
+            }
+        }
+        // Refused every way, and not for the seats: no metal is left, say. One
+        // seat has no other to run into: if the kernel refuses it, that stands.
+        if (!cut && (cut.error().kind == GeometryErrorKind::InvalidArgument || seats.size() < 2)) {
+            return cut;
+        }
+        return detail::fail(GeometryErrorKind::KernelFailure,
+                            core::marked("Message",
+                                         "not every seat came out: the stones stand too close "
+                                         "together"));
     });
 }
 

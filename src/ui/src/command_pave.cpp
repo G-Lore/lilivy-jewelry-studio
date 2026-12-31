@@ -378,9 +378,9 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
 
     interrupt.stage(1, kStages);
     std::vector<core::Gem> stones;
-    std::vector<geometry::Shape> cutters;
+    std::vector<geometry::Seat> seats;
     stones.reserve(spaced->layout.frames.size());
-    cutters.reserve(spaced->layout.frames.size());
+    seats.reserve(spaced->layout.frames.size());
     for (const core::Frame& frame : spaced->layout.frames) {
         if (interrupt.stopped()) {
             return std::unexpected(cancelled());
@@ -391,12 +391,12 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
             return std::unexpected(refused(
                 core::marked("Message", "A stone cannot sit on '%1' there"), order.target_name));
         }
-        auto cutter = geometry::make_cutter(*gem, core::CutterSpec::standard());
-        if (!cutter) {
-            return std::unexpected(cutter.error());
+        auto seat = geometry::make_seat(*gem, core::CutterSpec::standard());
+        if (!seat) {
+            return std::unexpected(seat.error());
         }
         stones.push_back(*gem);
-        cutters.push_back(*std::move(cutter));
+        seats.push_back(*std::move(seat));
     }
     auto beads = beads_between(*cast, solid, *spaced);
     if (!beads) {
@@ -404,7 +404,7 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
     }
 
     interrupt.stage(2, kStages);
-    auto seated = geometry::boolean_difference(solid.shape, cutters, interrupt);
+    auto seated = geometry::cut_seats(solid.shape, seats, interrupt);
     if (!seated) {
         return std::unexpected(seated.error());
     }
