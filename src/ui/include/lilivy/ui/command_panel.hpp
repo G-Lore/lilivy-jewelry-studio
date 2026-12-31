@@ -833,9 +833,9 @@ private:
     /// a cutter for each (`geometry::make_cutter`, the standard spec), all
     /// taken from the target in one difference, which replaces the target
     /// with its name, layer and role. The gems stay; the cutters are not
-    /// kept. Refused, the object named in the log, if the target is a gem
-    /// or not a solid, or any of `gems` is not a gem. Both are objects of
-    /// the selection.
+    /// kept. The log tells of metal left too thin to make. Refused, the
+    /// object named in the log, if the target is a gem or not a solid, or
+    /// any of `gems` is not a gem. Both are objects of the selection.
     void seat_job(geometry::ObjectId target, std::span<const geometry::ObjectId> gems);
 
     /// Pushes `edit`, then logs `done` or the reason it was refused;

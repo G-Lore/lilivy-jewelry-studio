@@ -191,7 +191,10 @@ Headings within a section, in this order, omitting any that are empty:
   are, and no cutter is left behind. A gem picked first, or anything but
   gems after the metal, is refused by name; if no gem touches the metal,
   nothing is cut and the command is refused. Typed `cut` is now this
-  command's first word: type at least `cutt` for `cutter`.
+  command's first word: type at least `cutt` for `cutter`. Where the seats
+  leave metal thinner than 0.025 mm, too thin to make, between two of them or
+  at a side, the log says so and how much further apart the stones need to
+  be at least; `pave` does too.
 - **Prong heads.** Select gems and type `head` (or press Head on the new
   Settings tab): each gem gets a prong head, its prongs standing round the
   girdle and touching it, a gallery rail below joining them, all one solid

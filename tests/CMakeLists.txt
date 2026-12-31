@@ -282,6 +282,7 @@ else()
 endif()
 set_target_properties(lilivy_ui_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(lilivy_ui_tests PRIVATE lilivy::ui Qt6::Test)
+target_include_directories(lilivy_ui_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/ui/src)
 lilivy_set_warnings(lilivy_ui_tests)
 # The golden document files, which File > Open reads too (ADR021), and the
 # Rhino fixtures File > Import reads, which these two suites need written
