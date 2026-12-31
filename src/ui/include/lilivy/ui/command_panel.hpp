@@ -51,6 +51,13 @@ class QPlainTextEdit;
 
 namespace lilivy::ui {
 
+/// What a job lands that tells the log what it found out as it ran: its one
+/// edit, and the line the log gives.
+struct LoggedEdit {
+    geometry::Edit edit;
+    QString done;
+};
+
 /// The Command dock's content: a line to type commands into (object name
 /// `command_input`) above a read-only log of what was typed and what came
 /// of it (`command_log`).
@@ -512,13 +519,6 @@ private:
     [[nodiscard]] static std::expected<geometry::Edit, geometry::GeometryError> halo_edit(
         const HaloOrder& order, const geometry::Interrupt& interrupt);
 
-    /// What a `gems along` job lands: the edit adding the row, and the
-    /// line the log gives.
-    struct AlongRow {
-        geometry::Edit edit;
-        QString done;
-    };
-
     /// A command a click ran: the prompt before that click, and whether
     /// the command changed the document (with one edit, to undo).
     struct RunByClick {
@@ -594,7 +594,7 @@ private:
     /// object and the curve, isolated: the curve sampled, the gems spaced
     /// and set (`spaced_row`), then each meshed and added, the nearest
     /// girdles measured for the log.
-    [[nodiscard]] static std::expected<AlongRow, geometry::GeometryError> gems_along(
+    [[nodiscard]] static std::expected<LoggedEdit, geometry::GeometryError> gems_along(
         std::span<const JobInput> inputs, const geometry::Interrupt& interrupt,
         const AlongOrder& order);
     /// The gems of `order` along `curve`, set on `surface`, their girdles
@@ -799,6 +799,11 @@ private:
     /// panel is gone pushes nothing.
     void run_edit_job(QString title, std::span<const geometry::ObjectId> inputs, EditJob make,
                       QString done);
+
+    /// The same for a job that makes its line for the log too.
+    using LoggedJob = std::move_only_function<std::expected<LoggedEdit, geometry::GeometryError>(
+        std::span<const JobInput>, const geometry::Interrupt&)>;
+    void run_logged_job(QString title, std::span<const geometry::ObjectId> inputs, LoggedJob make);
 
     /// What the body a boolean makes is called, where it goes and what it
     /// is made of.

@@ -1659,9 +1659,8 @@ void CommandPanel::run_gems_along(const ParsedCommand& command) {
     const core::LayerTable& layers = document_->document().layers();
     const std::optional<core::LayerId> existing = known_layer(layers, StandardLayer::Gems);
     const core::LayerId layer = existing.value_or(layers.next_id());
-    const QPointer<CommandPanel> panel{this};
-    run_job(tr("Gems Along"), std::array{ids[0], ids[1]},
-            [panel, order = AlongOrder{.choice = *choice,
+    run_logged_job(tr("Gems Along"), std::array{ids[0], ids[1]},
+                   [order = AlongOrder{.choice = *choice,
                                        .gap = gap,
                                        .depth = depth,
                                        .layer = layer,
@@ -1669,19 +1668,12 @@ void CommandPanel::run_gems_along(const ParsedCommand& command) {
                                        .name = gem_object_name(*probe),
                                        .target_name = target.name,
                                        .curve_name = curve.name}](
-                std::span<const JobInput> inputs, const geometry::Interrupt& interrupt)
-                -> std::expected<Landing, geometry::GeometryError> {
-                return gems_along(inputs, interrupt, order).transform([&panel](AlongRow row) {
-                    return Landing{[panel, row = std::move(row)]() mutable {
-                        if (panel) {
-                            panel->push(std::move(row.edit), row.done);
-                        }
-                    }};
-                });
-            });
+                       std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
+                       return gems_along(inputs, interrupt, order);
+                   });
 }
 
-std::expected<CommandPanel::AlongRow, geometry::GeometryError> CommandPanel::gems_along(
+std::expected<LoggedEdit, geometry::GeometryError> CommandPanel::gems_along(
     std::span<const JobInput> inputs, const geometry::Interrupt& interrupt,
     const AlongOrder& order) {
     const auto sampled = geometry::sample_curve(inputs[1].shape, kAlongStep);
@@ -1720,7 +1712,7 @@ std::expected<CommandPanel::AlongRow, geometry::GeometryError> CommandPanel::gem
                   .arg(QString::number(gems->size()), along,
                        QLocale().toString(nearest_gap(*gems, sampled->closed), 'f', kGapDecimals));
     // One edit, one undo step, the layer with them.
-    return AlongRow{
+    return LoggedEdit{
         .edit = parts.size() == 1 ? std::move(parts.front()) : Edit::group(std::move(parts)),
         .done = std::move(done)};
 }
@@ -2098,16 +2090,27 @@ void CommandPanel::run_job(QString title, std::span<const geometry::ObjectId> in
 
 void CommandPanel::run_edit_job(QString title, std::span<const geometry::ObjectId> inputs,
                                 EditJob make, QString done) {
+    run_logged_job(
+        std::move(title), inputs,
+        [make = std::move(make), done = std::move(done)](
+            std::span<const JobInput> given, const geometry::Interrupt& interrupt) mutable {
+            return make(given, interrupt).transform([&done](Edit edit) {
+                return LoggedEdit{.edit = std::move(edit), .done = done};
+            });
+        });
+}
+
+void CommandPanel::run_logged_job(QString title, std::span<const geometry::ObjectId> inputs,
+                                  LoggedJob make) {
     // Made here, on the UI thread; the worker only copies it.
     const QPointer<CommandPanel> panel{this};
     run_job(std::move(title), inputs,
-            [make = std::move(make), panel, done = std::move(done)](
-                std::span<const JobInput> given, const geometry::Interrupt& interrupt) mutable
-                -> std::expected<Landing, geometry::GeometryError> {
-                return make(given, interrupt).transform([&panel, &done](Edit edit) -> Landing {
-                    return [panel, done, edit = std::move(edit)]() mutable {
+            [make = std::move(make), panel](std::span<const JobInput> given,
+                                            const geometry::Interrupt& interrupt) mutable {
+                return make(given, interrupt).transform([&panel](LoggedEdit made) -> Landing {
+                    return [panel, made = std::move(made)]() mutable {
                         if (panel) {
-                            panel->push(std::move(edit), done);
+                            panel->push(std::move(made.edit), made.done);
                         }
                     };
                 });
