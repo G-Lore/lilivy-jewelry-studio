@@ -96,6 +96,14 @@ inline constexpr core::Rgb kImportedColour{.red = 160, .green = 160, .blue = 160
 /// parts come to more together than its size accounts for (`import_refusal`),
 /// before any is walked. Every
 /// error's message names the file.
+///
+/// `Cancelled` once `interrupt` is stopped: polled by the kernel while it
+/// makes the shapes, and between the parts as they are checked, but not
+/// while the file is parsed.
+[[nodiscard]] std::expected<std::vector<ImportedObject>, GeometryError> import_step(
+    const std::filesystem::path& path, const Interrupt& interrupt) noexcept;
+
+/// `import_step(path, interrupt)`, with an interrupt that never stops.
 [[nodiscard]] std::expected<std::vector<ImportedObject>, GeometryError> import_step(
     const std::filesystem::path& path) noexcept;
 

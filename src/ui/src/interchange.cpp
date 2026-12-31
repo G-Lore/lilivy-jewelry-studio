@@ -206,11 +206,7 @@ std::expected<Import, QString> import_stl_file(const core::LayerTable& layers, c
 
 std::expected<Import, QString> import_step_file(const core::LayerTable& layers, const QString& path,
                                                 const geometry::Interrupt& interrupt) {
-    // The kernel's STEP reader takes no interrupt: polled around it.
-    if (interrupt.stopped()) {
-        return std::unexpected{cancelled()};
-    }
-    auto objects = geometry::import_step(to_path(path));
+    auto objects = geometry::import_step(to_path(path), interrupt);
     if (!objects) {
         return std::unexpected{reason(objects.error())};
     }
