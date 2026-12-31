@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/boolean.hpp"
 
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Tool.hxx>
+#include <GeomAbs_SurfaceType.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -11,20 +13,32 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <expected>
+#include <functional>
 #include <numbers>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "lilivy/core/cutter.hpp"
+#include "lilivy/core/frame.hpp"
+#include "lilivy/core/gem.hpp"
+#include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/ring_profile.hpp"
+#include "lilivy/core/ring_size.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/curves.hpp"
+#include "lilivy/geometry/cutter.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/ring.hpp"
+#include "lilivy/geometry/setting.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
@@ -172,6 +186,123 @@ TEST(Boolean, InputsAreUnchanged) {
     EXPECT_EQ(tolerances(solids[0]), first);
     EXPECT_EQ(tolerances(solids[1]), second);
     expect_volume(solids[0], 1000.0);
+}
+
+/// A US 7 comfort-fit ring `width` mm wide and `thickness` mm thick, about
+/// Y, its top at +Z.
+Shape ring(double width, double thickness) {
+    const auto profile = core::profile_outline(core::ProfileKind::ComfortFit, Millimetres{width},
+                                               Millimetres{thickness})
+                             .value();
+    return made(make_shank(core::RingSize::from_us(core::UsRingSize::from_number(7.0).value()),
+                           profile, profile));
+}
+
+/// What a ball of `radius` centred on a ring's surface adds to it, but for
+/// the surface's curve: half of it.
+double half_ball(double radius) { return 2.0 * kPi * std::pow(radius, 3) / 3.0; }
+
+// #221: a ball as small as a pavé's bead, centred on the outside of a ring,
+// adds half of itself, whether the two may touch or meet exactly. The
+// kernel looks for where they meet at steps that are a share of the ring's
+// whole turn, and lost it: here it took metal away. The ring's round
+// faces, cut into slices for the kernel, are whole again: its four, and
+// the ball's.
+TEST(Boolean, ASmallBallOnARingAddsWhatStandsOutOfIt) {
+    constexpr double kRadius = 0.23;
+    const Shape band = ring(5.0, 2.0);
+    const double bare = volume(band).value();
+    const auto ball = make_bead(Point3{0.040, 0.351, 10.642734},
+                                Vector3{0.003743, 0.096707, 0.995306}, Millimetres{2.0 * kRadius});
+    for (const Contact contact : {Contact::Exact, Contact::Touching}) {
+        const Shape united =
+            made(boolean_union(std::array{band, made(ball)}, Interrupt::never(), contact));
+        EXPECT_NEAR(volume(united).value() - bare, half_ball(kRadius), 0.002);
+        EXPECT_EQ(count(united, TopAbs_SOLID), 1);
+        EXPECT_EQ(count(united, TopAbs_FACE), 5);
+    }
+}
+
+/// How many edges the flat faces of `shape` square to Y have, most first.
+std::vector<int> side_edges(const Shape& shape) {
+    std::vector<int> edges;
+    for (TopExp_Explorer each{detail::ShapeAccess::occt(shape), TopAbs_FACE}; each.More();
+         each.Next()) {
+        const BRepAdaptor_Surface face{TopoDS::Face(each.Current())};
+        if (face.GetType() == GeomAbs_Plane &&
+            std::abs(face.Plane().Axis().Direction().Y()) > 0.5) {
+            edges.push_back(count(detail::ShapeAccess::wrap(each.Current()), TopAbs_EDGE));
+        }
+    }
+    std::ranges::sort(edges, std::greater{});
+    return edges;
+}
+
+// A hole in a ring whose outside, a torus, runs over the start of the turn
+// about the torus's own circle: the ring's four faces, the hole's wall and
+// its floor, and each side of the ring between two whole circles, where the
+// slices parted them. The kernel's joining of faces leaves such a hole a
+// turn away, outside the face.
+TEST(Boolean, AHoleInARingLeavesItsSidesWhole) {
+    const Shape band = ring(4.0, 2.2);
+    ASSERT_EQ(side_edges(band), (std::vector{2, 2}));
+    const std::array tools{made(make_cylinder(Point3{0.3, -0.8, 9.5}, Vector3{0.0, 0.0, 1.0},
+                                              Millimetres{0.5}, Millimetres{5.0}))};
+    const Shape holed = made(boolean_difference(band, tools));
+    EXPECT_EQ(count(holed, TopAbs_FACE), 6);
+    EXPECT_EQ(side_edges(holed), (std::vector{2, 2}));
+}
+
+// Cutting the inputs' faces into slices leaves the inputs as they were.
+TEST(Boolean, ARingIsUnchanged) {
+    const Shape band = ring(5.0, 2.0);
+    const std::vector<double> before = tolerances(band);
+    const auto ball = make_bead(Point3{0.0, 0.0, 10.66}, Vector3{0.0, 0.0, 1.0}, Millimetres{0.46});
+    static_cast<void>(made(boolean_union(std::array{band, made(ball)})));
+    EXPECT_EQ(tolerances(band), before);
+    EXPECT_EQ(count(band, TopAbs_FACE), 4);
+}
+
+// #181: the cutters of two 0.8 mm rounds 0.1 mm apart, which lean together
+// under the ring they are cut from, leave a solid and nothing beside it. The
+// kernel left loose faces too, and called the whole valid: the next
+// operation refused it as no solid.
+TEST(Boolean, TwoCloseCuttersLeaveOnlyASolid) {
+    const auto profile =
+        core::profile_outline(core::ProfileKind::Flat, Millimetres{5.0}, Millimetres{2.0}).value();
+    const Shape band = made(make_shank(
+        core::RingSize::from_us(core::UsRingSize::from_number(7.0).value()), profile, profile));
+    const auto cutter = [](const Point3& middle, const Vector3& up) {
+        const auto frame = core::Frame::make(middle, up, {.x = up.z, .y = 0.0, .z = -up.x}).value();
+        const auto gem = core::Gem::make(core::Cut::RoundBrilliant,
+                                         core::GemSize::diameter(Millimetres{0.8}).value(),
+                                         core::GemMaterial::Diamond, frame)
+                             .value();
+        return made(make_cutter(gem, core::CutterSpec::standard()));
+    };
+    const std::array tools{cutter({.x = -0.215302983, .y = -0.401985794, .z = 10.524636550},
+                                  {.x = -0.020452768, .y = 0.0, .z = 0.999790820}),
+                           cutter({.x = 0.229667757, .y = 0.378272593, .z = 10.524332882},
+                                  {.x = 0.021817353, .y = 0.0, .z = 0.999761973})};
+    const Shape left = made(boolean_difference(band, tools));
+    EXPECT_TRUE(is_solids(left));
+    EXPECT_NEAR(volume(band).value() - volume(left).value(), 0.645, 0.005);
+}
+
+// A round face parted for good stays in two: a cylinder with a slot down
+// either side has a wall on each, two ends, and three faces to a slot.
+TEST(Boolean, ARoundFacePartedByTwoSlotsIsTwoFaces) {
+    const Shape post = made(make_cylinder(Point3{0.0, 0.0, 0.0}, Vector3{0.0, 0.0, 1.0},
+                                          Millimetres{10.0}, Millimetres{4.0}));
+    const std::array slots{box(gp_Pnt{9.0, -0.5, -1.0}, gp_Pnt{11.0, 0.5, 5.0}),
+                           box(gp_Pnt{-11.0, -0.5, -1.0}, gp_Pnt{-9.0, 0.5, 5.0})};
+    const Shape slotted = made(boolean_difference(post, slots));
+    EXPECT_EQ(count(slotted, TopAbs_SOLID), 1);
+    EXPECT_EQ(count(slotted, TopAbs_FACE), 10);
+    // Each slot, 1 mm wide, runs from 9 mm out to the wall: the area under the
+    // arc, less 9 mm².
+    const double slot = (0.5 * std::sqrt(100.0 - 0.25)) + (100.0 * std::asin(0.05)) - 9.0;
+    expect_volume(slotted, (400.0 * kPi) - (2.0 * 4.0 * slot));
 }
 
 // A shape that is not solids is named by its place among the inputs.

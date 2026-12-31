@@ -465,6 +465,9 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **`union`, `difference` and `intersection` are right for small parts on a
+  ring.** A ball half sunk in a shank could take metal away instead of
+  adding it.
 - **Small cushions and hearts work.** Most cushions under 2.4 mm could not
   be added at all, and a heart under 2.5 mm could not be seated.
 - **An import can no longer give a design more than it can save.** An

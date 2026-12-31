@@ -38,6 +38,7 @@ answer "why is it like this?" for anyone reading the code later.
 | [ADR030](adr030-our-own-window-frame.md) | On Windows the main window draws its own frame; the system keeps the borders and the behaviour (amended: on Linux too, frameless; the frames Windows draws take the theme) | Accepted |
 | [ADR031](adr031-translations-read-from-ts-files.md) | Translations are Qt Linguist's `.ts` files, read by our own translator; numbers and typed commands stay the same in every language (amended: the errors of `core`, `geometry` and `render` too, as `core::Message`) | Accepted |
 | [ADR033](adr033-a-button-opens-a-form-that-composes-the-typed-line.md) | A button whose command takes values opens a form, which composes the line a person would type (amends what ADR019 says a button does) | Accepted |
+| [ADR034](adr034-booleans-work-on-slices-of-round-faces.md) | Booleans work on slices of round faces, joined back after; seats and beads are checked, not taken on the kernel's word | Accepted |
 
 ## When to write one
 

@@ -124,7 +124,11 @@ from a `.lilivy` file.
   revolve, a sweep along one rail or two, and loft: curves into surfaces, or
   capped into solids), the booleans of `boolean.hpp` (union, difference and
   intersection of solids; they run single-threaded, on the calling thread,
-  and start no thread of their own; each also takes an `Interrupt`, the
+  and start no thread of their own; each works on slices of its inputs'
+  round faces, cut and joined back inside (`src/slices.hpp`), for the
+  kernel misses what is small beside a face that runs all the way round a
+  ring, and solids meet within the modeling tolerance or, asked to
+  (`Contact::Exact`), exactly: ADR034; each also takes an `Interrupt`, the
   stop token and progress of `interrupt.hpp`, and ends `Cancelled` when a
   stop is requested, which is what lets a worker run them, on isolated
   shapes, ADR024), `transform`

@@ -44,6 +44,7 @@ add_library(lilivy_geometry STATIC
     src/ring.cpp
     src/setting.cpp
     src/shape.cpp
+    src/slices.cpp
     src/surface.cpp
     src/sweep.cpp
     src/tessellate.cpp

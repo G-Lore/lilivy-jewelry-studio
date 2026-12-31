@@ -139,6 +139,7 @@ add_executable(lilivy_geometry_tests
     fuzz/rhino_fixtures.cpp
     geometry/ring_test.cpp
     geometry/setting_test.cpp
+    geometry/slices_test.cpp
     geometry/surface_test.cpp
     geometry/sweep_test.cpp
     geometry/tessellate_test.cpp
