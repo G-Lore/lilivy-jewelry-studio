@@ -119,6 +119,15 @@ struct RhinoExportOptions {
     int archive_version = kRhino7Archive;
 };
 
+/// What `export_3dm` did that whoever opens the file in Rhino may not expect.
+struct RhinoExportReport {
+    /// The layers Rhino holds under another name, each with both names: it
+    /// takes two layers under the same one whose names differ only in
+    /// capitals for one name, so the second is given a number ("gold" beside
+    /// "Gold" is "gold 02").
+    std::vector<core::Message> renamed;
+};
+
 /// Writes `objects` to `path` as a Rhino `.3dm` archive of
 /// `options.archive_version`, in millimetres, with an absolute tolerance
 /// of `kModelingTolerance`, through openNURBS (ADR026). The file is
@@ -148,9 +157,8 @@ struct RhinoExportOptions {
 /// openNURBS's account of why), and a file that cannot be written; every
 /// error's message names the file. `Cancelled` once `interrupt` is
 /// stopped, which is polled between objects, with nothing written.
-[[nodiscard]] std::expected<void, GeometryError> export_3dm(const std::filesystem::path& path,
-                                                            std::span<const ExportObject> objects,
-                                                            const RhinoExportOptions& options,
-                                                            const Interrupt& interrupt) noexcept;
+[[nodiscard]] std::expected<RhinoExportReport, GeometryError> export_3dm(
+    const std::filesystem::path& path, std::span<const ExportObject> objects,
+    const RhinoExportOptions& options, const Interrupt& interrupt) noexcept;
 
 }  // namespace lilivy::geometry

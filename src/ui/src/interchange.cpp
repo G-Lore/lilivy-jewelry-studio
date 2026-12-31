@@ -340,7 +340,7 @@ std::expected<std::vector<geometry::ExportObject>, QString> export_objects(
     return objects;
 }
 
-std::expected<void, geometry::GeometryError> export_rhino(
+std::expected<geometry::RhinoExportReport, geometry::GeometryError> export_rhino(
     std::span<const geometry::ExportObject> objects, const QString& path,
     const geometry::Interrupt& interrupt) {
     return geometry::export_3dm(to_path(path), objects, geometry::RhinoExportOptions{}, interrupt);
@@ -488,8 +488,13 @@ QString print_summary(const PrintExport& print) {
 }
 
 QString import_summary(std::size_t objects, const QStringList& notes, const QString& file) {
-    QString done = objects == 1 ? Texts::tr("Imported 1 object from %1").arg(file)
-                                : Texts::tr("Imported %1 objects from %2").arg(objects).arg(file);
+    return with_notes(objects == 1
+                          ? Texts::tr("Imported 1 object from %1").arg(file)
+                          : Texts::tr("Imported %1 objects from %2").arg(objects).arg(file),
+                      notes);
+}
+
+QString with_notes(const QString& done, const QStringList& notes) {
     if (notes.isEmpty()) {
         return done;
     }

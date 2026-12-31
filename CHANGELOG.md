@@ -468,6 +468,9 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A Rhino export says when Rhino renames a layer.** Rhino takes "gold" and
+  "Gold" for one name, so the second of two such layers is written as
+  "gold 02". Lilivy now tells you, in the status bar and the Command log.
 - **What a Rhino import leaves out is told in words that agree**: "1 point,
   which is never imported", not "1 point, which are".
 - **A layer's name can no longer keep a design from being saved.** A name

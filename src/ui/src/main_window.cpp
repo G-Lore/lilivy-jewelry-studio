@@ -916,7 +916,16 @@ bool MainWindow::export_in_job(const QString& path, std::span<const geometry::Ob
                 if (!window) {
                     return;
                 }
-                window->report(failure ? *failure : tr("Exported to %1").arg(file));
+                if (failure) {
+                    window->report(*failure);
+                    return;
+                }
+                QStringList notes;
+                std::ranges::transform(written->renamed, std::back_inserter(notes), translated);
+                window->report(with_notes(tr("Exported to %1").arg(file), notes));
+                for (const QString& note : notes) {
+                    window->commands_->note(tr("%1: %2").arg(file, note));
+                }
             }};
         });
     if (started) {

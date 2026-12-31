@@ -426,6 +426,37 @@ TEST_F(RhinoExport, MakesNamesRhinoTakes) {
     EXPECT_EQ(read.objects[1].layer, "Default");
 }
 
+// Rhino takes sibling layers whose names differ only in capitals for one: both
+// are kept, the second under a number openNURBS picks, and that is told
+// (#163).
+TEST_F(RhinoExport, TellsOfALayerRhinoHoldsUnderAnotherName) {
+    const std::array written{
+        object("Shank", "Metal::Gold", kGold, cube()), object("Bail", "Metal::gold", kGold, rod()),
+        object("Head", "Metal::gold", kGold, cube()), object("Stone", "Gems::gold", kGold, ball())};
+    const auto path = file("capitals.3dm");
+    const auto report = export_3dm(path, written, RhinoExportOptions{}, Interrupt::never());
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
+    ASSERT_EQ(report->renamed.size(), 1U);
+    EXPECT_EQ(report->renamed.front().text(),
+              R"(layer "Metal::gold" is written as "gold 03": Rhino does not tell capitals from )"
+              "small letters in layer names");
+    const auto read = import_3dm(path, Interrupt::never());
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    std::vector<std::string> layers;
+    std::ranges::transform(read->objects, std::back_inserter(layers), &ImportedObject::layer);
+    EXPECT_EQ(layers, (std::vector<std::string>{"Metal::Gold", "Metal::gold 03", "Metal::gold 03",
+                                                "Gems::gold"}));
+}
+
+TEST_F(RhinoExport, TellsOfNoLayerWhenEachKeepsItsName) {
+    const std::array written{object("Shank", " Metal ::[Gold]", kGold, cube()),
+                             object("Bail", "metal ring", kGold, rod())};
+    const auto report =
+        export_3dm(file("names.3dm"), written, RhinoExportOptions{}, Interrupt::never());
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
+    EXPECT_TRUE(report->renamed.empty());
+}
+
 // --- Refusals -----------------------------------------------------------------
 
 TEST_F(RhinoExport, RefusesNothingToWrite) {
