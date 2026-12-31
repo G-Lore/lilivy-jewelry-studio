@@ -1092,7 +1092,7 @@ std::expected<RhinoImport, GeometryError> import_3dm(const std::filesystem::path
         if (!size) {
             return std::unexpected{size.error()};
         }
-        const std::string source = detail::utf8(path.filename());
+        const std::string source = detail::shown_name(path);
         if (*size > kRhinoFileCap) {
             return over_cap(source);
         }

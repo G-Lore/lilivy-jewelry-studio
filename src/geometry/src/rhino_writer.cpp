@@ -48,7 +48,7 @@ constexpr std::size_t kQuotedLogLines = 4;
 std::unexpected<GeometryError> cancelled(const std::filesystem::path& path) {
     return detail::fail(GeometryErrorKind::Cancelled,
                         core::marked("Message", "the export of %1 was cancelled"),
-                        detail::utf8(path.filename()));
+                        detail::shown_name(path));
 }
 
 std::string utf8_of(const ON_wString& text) {

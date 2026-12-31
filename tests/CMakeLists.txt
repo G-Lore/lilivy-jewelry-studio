@@ -121,6 +121,7 @@ add_executable(lilivy_geometry_tests
     geometry/cutter_test.cpp
     geometry/display_test.cpp
     geometry/document_test.cpp
+    geometry/file_errors_test.cpp
     geometry/fillet_test.cpp
     geometry/gem_object_test.cpp
     geometry/gem_test.cpp

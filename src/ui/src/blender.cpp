@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "lilivy/render/progress.hpp"
+#include "lilivy/ui/file_path.hpp"
 #include "process_group.hpp"
 
 namespace lilivy::ui {
@@ -146,7 +147,7 @@ std::expected<Blender, QString> check_blender(const QString& path) {
     if (program.isEmpty()) {
         return std::unexpected(Texts::tr("There is no program called \"%1\" on PATH").arg(path));
     }
-    const QString shown = QDir::toNativeSeparators(program);
+    const QString shown = shown_path(program);
     if (!QFileInfo(program).isFile()) {
         return std::unexpected(Texts::tr("There is no Blender at %1").arg(shown));
     }

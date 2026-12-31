@@ -468,6 +468,11 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A file name that hides what it is no longer gets by.** A name can hold
+  characters that show it in another order, so that a program reads as a
+  picture. Lilivy leaves them out wherever it tells you a file's name, and
+  out of the name an imported STL file gives its object; that name used to
+  stop every later Save.
 - **Designs and exports deep inside folders work on Windows.** A file whose
   full path came near 260 characters could not be saved or exported.
 - **A crash or a power cut while you save cannot take your design.** Save and

@@ -14,11 +14,12 @@
 
 #include "errors.hpp"
 #include "lilivy/core/message.hpp"
+#include "lilivy/core/name.hpp"
 #include "lilivy/geometry/error.hpp"
 
 namespace lilivy::geometry::detail {
 
-/// `path` in UTF-8, as the kernel takes a file name and a message shows it.
+/// `path` in UTF-8, as the kernel takes a file name.
 [[nodiscard]] inline std::string utf8(const std::filesystem::path& path) {
     const std::u8string text = path.u8string();
     std::string converted;
@@ -28,11 +29,18 @@ namespace lilivy::geometry::detail {
     return converted;
 }
 
+/// The name of the file at `path` as a message shows it: cleaned as a name
+/// read from a file is (`core::clean_name`), so that one made to read as
+/// another in a line of text does not (#152).
+[[nodiscard]] inline std::string shown_name(const std::filesystem::path& path) {
+    return core::clean_name(utf8(path.filename()));
+}
+
 /// An error about the file at `path`: its name, then `what`.
 [[nodiscard]] inline std::unexpected<GeometryError> file_error(const std::filesystem::path& path,
                                                                GeometryErrorKind kind,
                                                                const core::Message& what) {
-    return fail(kind, core::marked("Message", "%1: %2"), utf8(path.filename()), what);
+    return fail(kind, core::marked("Message", "%1: %2"), shown_name(path), what);
 }
 
 /// As above, `what` being `text` with `values` in its places.

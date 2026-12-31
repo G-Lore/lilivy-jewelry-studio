@@ -89,6 +89,7 @@
 #include "lilivy/ui/layers_panel.hpp"
 #include "lilivy/ui/osnap.hpp"
 #include "lilivy/ui/properties_panel.hpp"
+#include "lilivy/ui/render_studio.hpp"
 #include "lilivy/ui/selection.hpp"
 #include "lilivy/ui/theme.hpp"
 #include "lilivy/ui/viewport.hpp"
@@ -552,6 +553,35 @@ private Q_SLOTS:
                  u"ring.obj: choose a .step, .stp, .stl or .3dm file"_s);
         QVERIFY(document.document().model().objects().empty());
         QVERIFY(!document.document().can_undo());
+    }
+
+    // An STL file is one object named for the file: a name made to read as
+    // another comes in cleaned, as those inside a file do, or no Save would
+    // take the design (#157). No line about such a file holds the character
+    // either, nor does the title.
+    void a_file_name_that_deceives_is_cleaned() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        add_cube(document, 2.0);
+        const QString deceives = u"ring\u202Egpj"_s;
+        const QString stl = directory.filePath(deceives + u".stl"_s);
+        QVERIFY(printed_to(window, document, stl, geometry::PrintOptions{}).has_value());
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exported for printing to ringgpj.stl"_s);
+        QVERIFY(QFileInfo::exists(stl));
+        QVERIFY(window.export_to(stl, false));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Exported to ringgpj.stl"_s);
+        QVERIFY(imported_from(window, document, stl));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Imported 1 object from ringgpj.stl"_s);
+        QCOMPARE(document.document().model().objects().back().name, std::string{"ringgpj"});
+
+        const QString design = directory.filePath(deceives + u".lilivy"_s);
+        QVERIFY(window.save_to(design));
+        QCOMPARE(window.statusBar()->currentMessage(), u"Saved to ringgpj.lilivy"_s);
+        QCOMPARE(shown_title(window), u"ringgpj.lilivy — Lilivy"_s);
+        QCOMPARE(window.render_studio().design(), u"ringgpj"_s);  // Its pictures' name.
+        QVERIFY(QFileInfo::exists(design));
     }
 
     // The status bar quotes an import's first three notes and counts the

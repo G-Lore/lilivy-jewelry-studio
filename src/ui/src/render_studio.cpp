@@ -64,9 +64,6 @@ constexpr qsizetype kNamed = 3;
 /// The file of the picture of the shot at `index`, in its scene's folder.
 QString picture_name(std::size_t index) { return u"shot%1.png"_s.arg(index); }
 
-/// `path` as a person reads it.
-QString shown(const QString& path) { return QDir::toNativeSeparators(path); }
-
 bool has_suffix(const QString& path, QStringView suffix) {
     return QFileInfo(path).suffix().compare(suffix, Qt::CaseInsensitive) == 0;
 }
@@ -76,24 +73,25 @@ bool has_suffix(const QString& path, QStringView suffix) {
 std::optional<QString> copy_over(const QString& source, const QString& path) {
     const QString file = QFileInfo(path).fileName();
     const std::unique_ptr<QTemporaryDir> staging = detail::staging_beside(path);
-    if (staging == nullptr || !QFile::copy(source, staging->filePath(file))) {
-        return RenderStudio::tr("%1: the file cannot be written").arg(file);
+    const QString staged = staging == nullptr ? QString{} : staging->filePath(file);
+    if (staged.isEmpty() || !QFile::copy(source, staged)) {
+        return RenderStudio::tr("%1: the file cannot be written").arg(shown_name(path));
     }
-    return detail::move_over(staging->filePath(file), path);
+    return detail::move_over(staged, path);
 }
 
 /// Why the picture of a render cannot go to `file`, if it cannot.
 std::optional<QString> no_picture_file(const QString& file) {
     const QFileInfo about(file);
     if (!has_suffix(file, u"png")) {
-        return RenderStudio::tr("%1: a picture is a .png file").arg(about.fileName());
+        return RenderStudio::tr("%1: a picture is a .png file").arg(shown_name(file));
     }
     if (!about.absoluteDir().exists()) {
-        return RenderStudio::tr("There is no folder %1").arg(shown(about.absolutePath()));
+        return RenderStudio::tr("There is no folder %1").arg(shown_path(about.absolutePath()));
     }
     if (about.exists()) {
         return RenderStudio::tr("%1 is there already: give another name")
-            .arg(shown(about.absoluteFilePath()));
+            .arg(shown_path(about.absoluteFilePath()));
     }
     return std::nullopt;
 }
@@ -106,17 +104,17 @@ std::optional<QString> no_room_for(const BatchOrder& order,
         return RenderStudio::tr("Choose the folder for the pictures first");
     }
     if (!QFileInfo(folder).isDir()) {
-        return RenderStudio::tr("There is no folder %1").arg(shown(folder));
+        return RenderStudio::tr("There is no folder %1").arg(shown_path(folder));
     }
     if (const QStringList there = files_there(pictures, folder);
         !there.isEmpty() && !order.replace) {
         return RenderStudio::tr(
                    "%1 already has %2 of the files, %3 the first: choose another "
                    "folder, or type replace to write over them")
-            .arg(shown(folder), QString::number(there.size()), there.constFirst());
+            .arg(shown_path(folder), QString::number(there.size()), there.constFirst());
     }
     if (detail::staging_beside(QDir(folder).filePath(pictures.front().file)) == nullptr) {
-        return RenderStudio::tr("No file can be written in %1").arg(shown(folder));
+        return RenderStudio::tr("No file can be written in %1").arg(shown_path(folder));
     }
     return std::nullopt;
 }
@@ -129,7 +127,7 @@ std::optional<QString> no_room_for(const QString& file) {
     }
     if (detail::staging_beside(file) == nullptr) {
         return RenderStudio::tr("No file can be written in %1")
-            .arg(shown(QFileInfo(file).absolutePath()));
+            .arg(shown_path(QFileInfo(file).absolutePath()));
     }
     return std::nullopt;
 }
@@ -334,7 +332,7 @@ bool RenderStudio::render_batch(const StudioSettings& settings, const BatchOrder
                    .lost = {},
                    .again = {}};
     Q_EMIT this->told(tr("Rendering %1; %2 pictures into %3")
-                          .arg(*summary, QString::number(total), shown(folder)));
+                          .arg(*summary, QString::number(total), shown_path(folder)));
     enter(Phase::Preparing);
     return true;
 }
@@ -571,7 +569,7 @@ void RenderStudio::end_render(const std::optional<QString>& reason) {
         Q_EMIT this->told(file.isEmpty()
                               ? tr("Stopped: the picture so far is kept")
                               : tr("Stopped: the picture so far is kept, and %1 not written")
-                                    .arg(QFileInfo(file).fileName()));
+                                    .arg(shown_name(file)));
         return;
     }
     if (file.isEmpty()) {
@@ -589,13 +587,13 @@ void RenderStudio::end_render(const std::optional<QString>& reason) {
 void RenderStudio::tell_batch(const Batch& batch, const std::optional<QString>& reason) {
     const std::size_t total = batch.pictures.size();
     if (batch.written == total) {
-        Q_EMIT this->told(
-            tr("Rendered: %1 pictures are in %2").arg(QString::number(total), shown(batch.folder)));
+        Q_EMIT this->told(tr("Rendered: %1 pictures are in %2")
+                              .arg(QString::number(total), shown_path(batch.folder)));
         return;
     }
     const QString made =
         tr("%1 of %2 pictures are in %3")
-            .arg(QString::number(batch.written), QString::number(total), shown(batch.folder));
+            .arg(QString::number(batch.written), QString::number(total), shown_path(batch.folder));
     const auto lost = static_cast<std::size_t>(batch.lost.size());
     if (stopped_) {
         Q_EMIT this->told(tr("Stopped: %1").arg(made));
@@ -640,15 +638,15 @@ bool RenderStudio::save_as(const QString& path) {
         return true;
     }
     if (!has_suffix(path, u"png")) {
-        Q_EMIT this->told(tr("%1: a picture is saved as .png, and its scene as .blend")
-                              .arg(QFileInfo(path).fileName()));
+        Q_EMIT this->told(
+            tr("%1: a picture is saved as .png, and its scene as .blend").arg(shown_name(path)));
         return false;
     }
     if (const auto failure = copy_over(kept_->picture, path)) {
         Q_EMIT this->told(*failure);
         return false;
     }
-    Q_EMIT this->told(tr("Saved %1").arg(shown(path)));
+    Q_EMIT this->told(tr("Saved %1").arg(shown_path(path)));
     return true;
 }
 
@@ -660,10 +658,10 @@ void RenderStudio::end_saving(const std::optional<QString>& reason) {
         failure = copy_over(kept_->folder->filePath(RenderRun::kBlendFile), path);
     }
     if (failure) {
-        Q_EMIT this->told(tr("%1 is not saved: %2").arg(QFileInfo(path).fileName(), *failure));
+        Q_EMIT this->told(tr("%1 is not saved: %2").arg(shown_name(path), *failure));
         return;
     }
-    Q_EMIT this->told(tr("Saved %1").arg(shown(path)));
+    Q_EMIT this->told(tr("Saved %1").arg(shown_path(path)));
 }
 
 bool RenderStudio::find() { return check(std::nullopt); }
@@ -698,7 +696,7 @@ bool RenderStudio::check(const std::optional<QString>& path) {
                                             .arg(found->version.major)
                                             .arg(found->version.minor)
                                             .arg(found->version.patch)
-                                            .arg(shown(found->path)));
+                                            .arg(shown_path(found->path)));
                 } else if (path) {
                     Q_EMIT studio->told(found.error());
                 } else {

@@ -739,7 +739,8 @@ std::expected<MeshShape, GeometryError> import_stl(const std::filesystem::path& 
             return file_error(path, GeometryErrorKind::InvalidArgument,
                               core::marked("Message", "the file holds no triangle"));
         }
-        return shape_from_mesh(mesh_of(*triangles), core::Message::verbatim(utf8(path.filename())),
+        return shape_from_mesh(mesh_of(*triangles),
+                               core::Message::verbatim(detail::shown_name(path)),
                                MeshImportOptions{}, interrupt);
     });
 }
