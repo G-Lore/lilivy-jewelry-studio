@@ -299,6 +299,10 @@ private:
     /// returns whether it was written.
     bool save();
     bool choose_save_as();
+    /// Ends a command that waits, as Esc ends it, before a job starts: while
+    /// the job runs the command could finish no edit, and it would take the
+    /// first Esc, which is the job's.
+    void end_waiting_command();
     /// `export_to` for a `.3dm` name: the export of the objects `ids` as a
     /// job. Returns whether it started.
     bool export_in_job(const QString& path, std::span<const geometry::ObjectId> ids);

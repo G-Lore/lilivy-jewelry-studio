@@ -468,6 +468,9 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **Export for Printing ends a command that waits.** The command could finish
+  nothing while the file was written, and took the first Esc, which should
+  have stopped the export.
 - **`polyline` and `curve` wait for a second point.** Enter after the first
   one ran the command with a single point, which failed and lost it.
 - **A Rhino export says when Rhino renames a layer.** Rhino takes "gold" and
