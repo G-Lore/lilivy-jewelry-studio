@@ -468,6 +468,11 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A STEP file cannot freeze Lilivy by placing a part a billion times.** A
+  small file can name a part twice in an assembly named twice, and so on. A
+  file that places more than 10,000 parts, or nests its assemblies more than
+  64 deep, is refused, and the status bar says why. So is a design or a part
+  whose shape is built that way.
 - **A short drag onto a nearby point moves the object.** Dragged by the
   gumball onto a point a few pixels away, an object showed itself there and
   jumped back on release.

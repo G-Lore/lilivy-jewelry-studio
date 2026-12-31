@@ -45,6 +45,17 @@ inline constexpr std::size_t kStlTriangleCap = 50'000;
 /// its own (#44); a jewel's STEP file is a few megabytes.
 inline constexpr std::uintmax_t kStepFileCap = std::uintmax_t{256} * 1024 * 1024;
 
+/// The most parts a STEP file may place, counted over every level of its
+/// assemblies before the kernel makes a shape: an assembly that names one
+/// part twice, in one that names it twice, and so on doubles at each level,
+/// so that a file of a few kilobytes could otherwise place a billion (#43).
+/// As many as a Rhino file's blocks may.
+inline constexpr std::size_t kStepInstanceCap = 10'000;
+
+/// How deep the assemblies of a STEP file may nest, its parts counted as a
+/// level: the kernel goes down them by recursion.
+inline constexpr std::size_t kStepNestingCap = 64;
+
 /// The furthest from 0, on any axis, that an imported part or corner may
 /// reach: ten times the modeling extent. Not the extent itself, which caps
 /// what a factory takes, not what it makes: a sphere centred at the
@@ -79,8 +90,12 @@ inline constexpr core::Rgb kImportedColour{.red = 160, .green = 160, .blue = 160
 /// refused, and so is one with a part the
 /// kernel finds invalid or that reaches further than `kImportReach` from 0,
 /// and one that refers to other files (a part kept in another file), which
-/// the kernel would open from any path the file names; every error's
-/// message names the file.
+/// the kernel would open from any path the file names. So is one whose
+/// assemblies hold themselves, nest deeper than `kStepNestingCap` or place
+/// more than `kStepInstanceCap` parts, before any shape is made, or whose
+/// parts come to more together than its size accounts for (`import_refusal`),
+/// before any is walked. Every
+/// error's message names the file.
 [[nodiscard]] std::expected<std::vector<ImportedObject>, GeometryError> import_step(
     const std::filesystem::path& path) noexcept;
 

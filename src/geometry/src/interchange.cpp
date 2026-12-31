@@ -14,6 +14,7 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPConstruct_ExternRefs.hxx>
+#include <STEPControl_Reader.hxx>
 #include <Standard_Handle.hxx>
 #include <StlAPI_Writer.hxx>
 #include <TCollection_AsciiString.hxx>
@@ -79,6 +80,7 @@
 #include "make_handle.hpp"
 #include "replace_file.hpp"
 #include "shape_access.hpp"
+#include "step_placements.hpp"
 #include "validate.hpp"
 
 namespace lilivy::geometry {
@@ -279,7 +281,8 @@ Found describe(const XcafDocument& document, const TDF_Label& label, const TDF_L
 
 /// Every part of the document's tree, in the file's order, each placed where
 /// the assemblies above it put it. An explicit stack rather than recursion:
-/// a file decides how deep its assemblies nest.
+/// a file decides how deep its assemblies nest. Stops at one more than
+/// `kStepInstanceCap`, which is refused.
 std::vector<Found> flatten(const XcafDocument& document) {
     NCollection_Sequence<TDF_Label> tops;
     document.shapes().GetFreeShapes(tops);
@@ -290,7 +293,7 @@ std::vector<Found> flatten(const XcafDocument& document) {
     }
 
     std::vector<Found> found;
-    while (!pending.empty()) {
+    while (!pending.empty() && found.size() <= kStepInstanceCap) {
         const Pending next = pending.back();
         pending.pop_back();
         TDF_Label part = next.label;
@@ -536,6 +539,20 @@ std::optional<std::ifstream> open_step(const std::filesystem::path& path) {
     return file;
 }
 
+/// Makes the shapes of the file `reader` has parsed, which it keeps, and takes
+/// what they come to out of `budget`: false if that is more than it has.
+bool shapes_within(STEPControl_Reader& reader, detail::ExpansionBudget& budget) {
+    reader.TransferRoots();
+    for (int index = 1; index <= reader.NbShapes(); ++index) {
+        const TopoDS_Shape shape = reader.Shape(index);
+        // The assemblies' levels, and those of the shape each ends in.
+        if (!shape.IsNull() && !budget.take(shape, kStepNestingCap + detail::kShapeNestingCap)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Refuses part `index` of the file at `path`, named `name`, as
 /// `import_refusal` refuses a shape read from a file.
 std::expected<void, GeometryError> check_part(const std::filesystem::path& path,
@@ -606,6 +623,18 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
                 path, GeometryErrorKind::InvalidArgument,
                 core::marked("Message", "the file refers to other files, which are not read"));
         }
+        if (const auto why = detail::placement_refusal(reader)) {
+            return file_error(path, GeometryErrorKind::InvalidArgument, *why);
+        }
+        // The kernel makes each shape once, however often the file places it,
+        // and walks every place of it only as it fills the document: what
+        // that comes to is counted between the two.
+        detail::ExpansionBudget budget{*size};
+        if (!shapes_within(reader.ChangeReader(), budget)) {
+            return file_error(
+                path, GeometryErrorKind::InvalidArgument,
+                core::marked("Message", "its parts come to more than an import can hold"));
+        }
         if (!reader.Transfer(document.get())) {
             return file_error(path, GeometryErrorKind::KernelFailure,
                               core::marked("Message", "the shapes in the file could not be read"));
@@ -614,6 +643,9 @@ std::expected<std::vector<ImportedObject>, GeometryError> import_step(
         if (found.empty()) {
             return file_error(path, GeometryErrorKind::InvalidArgument,
                               core::marked("Message", "the file holds no shape"));
+        }
+        if (found.size() > kStepInstanceCap) {
+            return file_error(path, GeometryErrorKind::InvalidArgument, detail::too_many_placed());
         }
         const std::string stem = core::clean_name(utf8(path.stem()));
         std::vector<ImportedObject> objects;
