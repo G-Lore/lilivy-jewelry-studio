@@ -1526,6 +1526,22 @@
         <source>the mesh would have more than %1 triangles</source>
         <translation>le maillage aurait plus de %1 triangles</translation>
     </message>
+    <message>
+        <source>its parts come to more than an import can hold</source>
+        <translation>ses pièces dépassent au total ce qu&apos;une importation peut contenir</translation>
+    </message>
+    <message>
+        <source>it places more than %1 parts, the most a STEP import takes</source>
+        <translation>il place plus de %1 pièces, le maximum d&apos;une importation STEP</translation>
+    </message>
+    <message>
+        <source>an assembly in the file holds itself</source>
+        <translation>un assemblage du fichier se contient lui-même</translation>
+    </message>
+    <message>
+        <source>its assemblies nest deeper than %1, the most a STEP import takes</source>
+        <translation>ses assemblages s&apos;imbriquent sur plus de %1 niveaux, le maximum d&apos;une importation STEP</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>

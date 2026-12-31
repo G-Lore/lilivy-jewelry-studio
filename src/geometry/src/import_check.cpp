@@ -25,10 +25,6 @@ namespace lilivy::geometry::detail {
 
 namespace {
 
-/// How deep a shape may nest: a vertex of a solid in a compound is the
-/// eighth level down.
-constexpr std::size_t kShapeNestingCap = 64;
-
 /// `shape` and all it is made of, each once, as `expansion_of` takes them.
 Parts parts_of(const TopoDS_Shape& shape) {
     Parts parts(1);
@@ -52,9 +48,9 @@ Parts parts_of(const TopoDS_Shape& shape) {
 
 ExpansionBudget::ExpansionBudget(std::uintmax_t bytes) noexcept : left_{std::max(bytes, kFloor)} {}
 
-bool ExpansionBudget::take(const TopoDS_Shape& shape) {
+bool ExpansionBudget::take(const TopoDS_Shape& shape, std::size_t levels) {
     const auto whole = expansion_of(parts_of(shape), left_ + 1);
-    if (!whole || whole->depth > kShapeNestingCap || whole->leaves > left_) {
+    if (!whole || whole->depth > levels || whole->leaves > left_) {
         return false;
     }
     left_ -= whole->leaves;

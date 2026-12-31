@@ -26,6 +26,7 @@
 
 #include <array>
 #include <cfenv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -37,6 +38,7 @@
 #include <limits>
 #include <numbers>
 #include <random>
+#include <regex>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -301,6 +303,222 @@ TEST_F(Interchange, StepImportRefusesAFileThatRefersToAnother) {
     expect_refused(read, GeometryErrorKind::InvalidArgument, path);
     ASSERT_FALSE(read.has_value());
     EXPECT_NE(read.error().message.text().find("refers to other files"), std::string::npos)
+        << read.error().message.text();
+}
+
+/// The STEP file of one cube at `path`, for more entities to be put in: its
+/// text, and the entities of it that they refer to.
+struct CubeFile {
+    std::string text;
+    std::string definition;
+    std::string formation_context;
+    std::string definition_context;
+    std::string representation;
+    std::string placement;
+    std::string representation_context;
+};
+
+CubeFile cube_file(const std::filesystem::path& path) {
+    const std::array<ExportObject, 1> written{
+        ExportObject{.name = "Shank", .layer = "Metal", .colour = kGold, .shape = cube()}};
+    EXPECT_TRUE(export_step(path, written).has_value());
+    const std::vector<char> bytes = bytes_of(path);
+    CubeFile made;
+    made.text.assign(bytes.begin(), bytes.end());
+    const auto matched = [&made](const char* pattern) {
+        std::smatch found;
+        EXPECT_TRUE(std::regex_search(made.text, found, std::regex{pattern})) << pattern;
+        return found;
+    };
+    const std::smatch product = matched(R"(PRODUCT\('[^']*','[^']*','',\((#\d+)\)\))");
+    made.formation_context = product.str(1);
+    const std::smatch definition =
+        matched(R"((#\d+) = PRODUCT_DEFINITION\('[^']*','[^']*',#\d+,(#\d+)\))");
+    made.definition = definition.str(1);
+    made.definition_context = definition.str(2);
+    const std::smatch shape =
+        matched(R"((#\d+) = ADVANCED_BREP_SHAPE_REPRESENTATION\('',\((#\d+),#\d+\),(#\d+)\))");
+    made.representation = shape.str(1);
+    made.placement = shape.str(2);
+    made.representation_context = shape.str(3);
+    return made;
+}
+
+/// `file` with `entities` added at the end of its data.
+std::string with(const CubeFile& file, const std::string& entities) {
+    std::string text = file.text;
+    text.insert(text.rfind("ENDSEC;"), entities);
+    return text;
+}
+
+constexpr int kFirstNew = 900'000;  ///< Past every number of the cube's file.
+
+/// A product: its definition, added to `added` from the number `next` on, which
+/// goes past it.
+std::string product(const CubeFile& file, std::string& added, int& next) {
+    const int name = next++;
+    const int formation = next++;
+    const int definition = next++;
+    added += std::format(
+        "#{} = PRODUCT('P{}','P','',({}));\n#{} = PRODUCT_DEFINITION_FORMATION('','',#{});\n"
+        "#{} = PRODUCT_DEFINITION('design','',#{},{});\n",
+        name, name, file.formation_context, formation, name, definition, formation,
+        file.definition_context);
+    return std::format("#{}", definition);
+}
+
+/// That the shape of the product `definition` is `representation`.
+void give_shape(std::string& added, int& next, const std::string& definition,
+                const std::string& representation) {
+    const int shape = next++;
+    added += std::format(
+        "#{} = PRODUCT_DEFINITION_SHAPE('','',{});\n"
+        "#{} = SHAPE_DEFINITION_REPRESENTATION(#{},{});\n",
+        shape, definition, next++, shape, representation);
+}
+
+/// `levels` products, each an assembly of the one before it `copies` times,
+/// the first of `below`.
+std::string assemblies(const CubeFile& file, int levels, int copies, std::string below,
+                       int next = kFirstNew) {
+    std::string added;
+    for (int level = 0; level < levels; ++level) {
+        const std::string whole = product(file, added, next);
+        for (int copy = 0; copy < copies; ++copy) {
+            added += std::format("#{} = NEXT_ASSEMBLY_USAGE_OCCURRENCE('{}','','',{},{},$);\n",
+                                 next++, copy, whole, below);
+        }
+        below = whole;
+    }
+    return added;
+}
+
+/// As `assemblies`, twice each, every usage drawn with the shape of the one
+/// before, the first `below`. Every usage names a product that is nowhere
+/// else: the kernel goes by what it is drawn with.
+std::string drawn_assemblies(const CubeFile& file, int levels, std::string below,
+                             int next = kFirstNew) {
+    std::string added;
+    const std::string nobody = product(file, added, next);
+    for (int level = 0; level < levels; ++level) {
+        const std::string whole = product(file, added, next);
+        const std::string shape = std::format("#{}", next++);
+        added += std::format("{} = SHAPE_REPRESENTATION('',({}),{});\n", shape, file.placement,
+                             file.representation_context);
+        give_shape(added, next, whole, shape);
+        for (int copy = 0; copy < 2; ++copy) {
+            const int usage = next++;
+            const int of_usage = next++;
+            const int relation = next++;
+            added += std::format(
+                "#{} = NEXT_ASSEMBLY_USAGE_OCCURRENCE('{}','','',{},{},$);\n"
+                "#{} = PRODUCT_DEFINITION_SHAPE('','',#{});\n"
+                "#{} = SHAPE_REPRESENTATION_RELATIONSHIP('','',{},{});\n"
+                "#{} = CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{},#{});\n",
+                usage, copy, whole, nobody, of_usage, usage, relation, below, shape, next++,
+                relation, of_usage);
+        }
+        below = shape;
+    }
+    return added;
+}
+
+/// `levels` representations, each with the one before it twice, by mapped
+/// items, side by side. The last is numbered `kFirstNew`.
+std::string mapped(const CubeFile& file, int levels) {
+    std::string added;
+    std::string below = file.representation;
+    int next = kFirstNew + levels;
+    for (int level = levels - 1; level >= 0; --level) {
+        std::string items = file.placement;
+        for (int copy = 0; copy < 2; ++copy) {
+            const int map = next++;
+            const int item = next++;
+            const int point = next++;
+            const int place = next++;
+            added += std::format(
+                "#{} = CARTESIAN_POINT('',({:.1f},0.,0.));\n"
+                "#{} = AXIS2_PLACEMENT_3D('',#{},$,$);\n"
+                "#{} = REPRESENTATION_MAP({},{});\n#{} = MAPPED_ITEM('',#{},#{});\n",
+                point, 20.0 * copy * std::pow(2.0, levels - 1 - level), place, point, map,
+                file.placement, below, item, map, place);
+            items += std::format(",#{}", item);
+        }
+        added += std::format("#{} = SHAPE_REPRESENTATION('',({}),{});\n", kFirstNew + level, items,
+                             file.representation_context);
+        below = std::format("#{}", kFirstNew + level);
+    }
+    return added;
+}
+
+// A few kilobytes that would place a billion cubes are refused before the
+// kernel makes one: it walks them all (#43).
+TEST_F(Interchange, StepImportRefusesAssembliesThatDouble) {
+    const CubeFile base = cube_file(file("cube.step"));
+    const std::string too_many = "it places more than 10000 parts, the most a STEP import takes";
+    const std::array<std::string, 3> doubling{assemblies(base, 30, 2, base.definition),
+                                              drawn_assemblies(base, 30, base.representation),
+                                              mapped(base, 30)};
+    for (std::size_t index = 0; index < doubling.size(); ++index) {
+        SCOPED_TRACE(index);
+        const auto path = file("doubling.step");
+        write_text(path, with(base, doubling.at(index)));
+        const auto read = import_step(path);
+        expect_refused(read, GeometryErrorKind::InvalidArgument, path);
+        EXPECT_NE(read.error().message.text().find(too_many), std::string::npos)
+            << read.error().message.text();
+    }
+}
+
+// Few assemblies of a part that places few others: each count is small, and
+// what they come to together is not.
+TEST_F(Interchange, StepImportRefusesWhatItsPartsComeToTogether) {
+    const CubeFile base = cube_file(file("cube.step"));
+    constexpr int kMapped = 11;
+    constexpr int kAssembled = 8;
+    std::string added = mapped(base, kMapped);
+    int next = kFirstNew + 1'000;
+    const std::string part = product(base, added, next);
+    give_shape(added, next, part, std::format("#{}", kFirstNew));
+    added += drawn_assemblies(base, kAssembled, std::format("#{}", kFirstNew), next);
+    const auto path = file("together.step");
+    write_text(path, with(base, added));
+    const auto read = import_step(path);
+    expect_refused(read, GeometryErrorKind::InvalidArgument, path);
+    EXPECT_NE(read.error().message.text().find("its parts come to more than an import can hold"),
+              std::string::npos)
+        << read.error().message.text();
+}
+
+TEST_F(Interchange, StepImportRefusesAssembliesNestedTooDeep) {
+    const CubeFile base = cube_file(file("cube.step"));
+    const auto path = file("deep.step");
+    write_text(path,
+               with(base, assemblies(base, static_cast<int>(kStepNestingCap), 1, base.definition)));
+    const auto read = import_step(path);
+    expect_refused(read, GeometryErrorKind::InvalidArgument, path);
+    EXPECT_NE(read.error().message.text().find("nest deeper than 64"), std::string::npos)
+        << read.error().message.text();
+    // As deep as is taken: read, whatever the kernel makes of it.
+    const auto taken = file("taken.step");
+    write_text(taken, with(base, assemblies(base, static_cast<int>(kStepNestingCap) - 1, 1,
+                                            base.definition)));
+    const auto placed = import_step(taken);
+    ASSERT_TRUE(placed.has_value()) << placed.error().message.text();
+    EXPECT_EQ(placed->size(), 1U);
+}
+
+TEST_F(Interchange, StepImportRefusesAnAssemblyThatHoldsItself) {
+    const CubeFile base = cube_file(file("cube.step"));
+    const auto path = file("round.step");
+    // The second assembly placed in the first, which is placed in it.
+    write_text(path, with(base, assemblies(base, 2, 1, base.definition) +
+                                    std::format("#{} = NEXT_ASSEMBLY_USAGE_OCCURRENCE('r','','',"
+                                                "#{},#{},$);\n",
+                                                kFirstNew + 100, kFirstNew + 2, kFirstNew + 6)));
+    const auto read = import_step(path);
+    expect_refused(read, GeometryErrorKind::InvalidArgument, path);
+    EXPECT_NE(read.error().message.text().find("holds itself"), std::string::npos)
         << read.error().message.text();
 }
 
