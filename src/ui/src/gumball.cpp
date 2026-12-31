@@ -111,13 +111,18 @@ void Gumball::dragged(const PickRequest& request) {
     if (!drag_ || !centre_) {
         return;
     }
-    if (std::abs(request.x - drag_->x) + std::abs(request.y - drag_->y) >=
-        static_cast<float>(QApplication::startDragDistance())) {
+    const float travelled = std::abs(request.x - drag_->x) + std::abs(request.y - drag_->y);
+    const auto snap = snap_at(document_->document(), request, commands_->snap_kinds(), drag_->ids);
+    // A point to snap to can be nearer than what Qt takes for a drag, and to
+    // go onto one is to mean it: less is asked then, but more than the hand
+    // shakes in a click.
+    constexpr float kSnapDrag = 4.0F;
+    if (travelled >= static_cast<float>(QApplication::startDragDistance()) ||
+        (snap && travelled >= kSnapDrag)) {
         drag_->moved = true;
     }
     std::optional<core::Transform> placement;
-    if (const auto snap =
-            snap_at(document_->document(), request, commands_->snap_kinds(), drag_->ids)) {
+    if (snap) {
         placement = drag_->maths.at(snap->point);
         viewports_->set_marker(request.view, snap->point, snap_kind_name(snap->kind));
     } else {

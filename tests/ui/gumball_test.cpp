@@ -31,11 +31,13 @@
 #include "lilivy/core/layer.hpp"
 #include "lilivy/core/mat.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/vec.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/model.hpp"
+#include "lilivy/geometry/transform.hpp"
 #include "lilivy/ui/document_controller.hpp"
 #include "lilivy/ui/main_window.hpp"
 #include "lilivy/ui/viewport.hpp"
@@ -231,6 +233,48 @@ private Q_SLOTS:
         QTest::mouseRelease(&top, Qt::LeftButton, Qt::NoModifier, press + QPoint(2, 0));
         const double expected = 2.0 * scene.mm_per_pixel();
         QVERIFY2(std::abs(scene.bounds().min.x - expected) < 1e-3,
+                 qPrintable(u"min x %1, expected %2"_s.arg(scene.bounds().min.x).arg(expected)));
+    }
+
+    // A drag shorter than Qt's own distance counts once it snaps to a point,
+    // which can be that near; the shake of a click beside one does not (#52).
+    void a_short_drag_onto_a_point_moves() {
+        Cube scene;
+        QVERIFY(scene.open());
+        Viewport& top = scene.top();
+        const QPoint press = scene.on_x_arrow(0.85);
+        constexpr int kNear = 6;  // Pixels, under both distances.
+        const double pressed_x =
+            5.0 + (scene.mm_per_pixel() *
+                   (press.x() - pixel_of(top, {.x = 5.0, .y = 5.0, .z = 5.0}).x()));
+        const double corner_x = pressed_x + (kNear * scene.mm_per_pixel());
+        auto other =
+            geometry::make_box(core::Millimetres{10.0}, core::Millimetres{10.0},
+                               core::Millimetres{10.0})
+                .and_then([&](const geometry::Shape& shape) {
+                    return geometry::transform(
+                        shape,
+                        core::Transform::translation({.x = corner_x, .y = 5.0, .z = 0.0}).value());
+                })
+                .and_then([](const geometry::Shape& shape) {
+                    return geometry::Edit::add_object("Other", core::LayerTable::kDefaultLayer,
+                                                      shape, core::Millimetres{0.1});
+                });
+        QVERIFY(other.has_value());
+        QVERIFY(scene.document.push(*std::move(other)));
+        scene.document.set_selection(std::array{scene.cube});
+
+        QTest::mousePress(&top, Qt::LeftButton, Qt::NoModifier, press);
+        move_to(top, press + QPoint(2, 0), Qt::LeftButton);
+        QTest::mouseRelease(&top, Qt::LeftButton, Qt::NoModifier, press + QPoint(2, 0));
+        QVERIFY2(std::abs(scene.bounds().min.x) < 1e-9, "a click moved the cube");
+
+        QTest::mousePress(&top, Qt::LeftButton, Qt::NoModifier, press);
+        move_to(top, press + QPoint(kNear, 0), Qt::LeftButton);
+        QVERIFY(top.previewed(scene.cube));
+        QTest::mouseRelease(&top, Qt::LeftButton, Qt::NoModifier, press + QPoint(kNear, 0));
+        const double expected = corner_x - pressed_x;
+        QVERIFY2(std::abs(scene.bounds().min.x - expected) < scene.mm_per_pixel(),
                  qPrintable(u"min x %1, expected %2"_s.arg(scene.bounds().min.x).arg(expected)));
     }
 
