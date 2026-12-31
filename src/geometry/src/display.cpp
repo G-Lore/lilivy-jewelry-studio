@@ -246,11 +246,12 @@ std::vector<core::SnapCandidate> snap_candidates(const TopoDS_Shape& shape) {
 
 }  // namespace
 
-std::expected<Display, GeometryError> display(const Shape& shape,
-                                              core::Millimetres deflection) noexcept {
+std::expected<Display, GeometryError> display(const Shape& shape, core::Millimetres deflection,
+                                              const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<Display, GeometryError> {
         const TopoDS_Shape& occt = detail::ShapeAccess::occt(shape);
-        auto mesh = detail::triangulate(occt, deflection);
+        auto mesh =
+            detail::triangulate(occt, deflection, detail::kKernelAngularDeflection, interrupt);
         if (!mesh) {
             return std::unexpected{std::move(mesh).error()};
         }

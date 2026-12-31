@@ -9,6 +9,7 @@
 #include "lilivy/core/units.hpp"
 #include "lilivy/core/wireframe.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
 
 namespace lilivy::geometry {
@@ -49,7 +50,11 @@ struct Display {
 ///   in the plane.
 ///
 /// Seams and degenerated edges offer no `Mid`, `Centre` or `Quad`.
-[[nodiscard]] std::expected<Display, GeometryError> display(const Shape& shape,
-                                                            core::Millimetres deflection) noexcept;
+///
+/// `Cancelled` once `interrupt` is stopped, which is polled, and reported to,
+/// while the faces are meshed.
+[[nodiscard]] std::expected<Display, GeometryError> display(
+    const Shape& shape, core::Millimetres deflection,
+    const Interrupt& interrupt = Interrupt::never()) noexcept;
 
 }  // namespace lilivy::geometry

@@ -1542,6 +1542,10 @@
         <source>its assemblies nest deeper than %1, the most a STEP import takes</source>
         <translation>as suas montagens aninham-se em mais de %1 níveis, o máximo de uma importação STEP</translation>
     </message>
+    <message>
+        <source>the opening of %1 was cancelled</source>
+        <translation>a abertura de %1 foi cancelada</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>
@@ -3877,6 +3881,10 @@
     <message>
         <source>Later</source>
         <translation>Mais tarde</translation>
+    </message>
+    <message>
+        <source>Opening %1… (Esc cancels)</source>
+        <translation>A abrir %1… (Esc cancela)</translation>
     </message>
 </context>
 <context>

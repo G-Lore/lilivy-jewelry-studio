@@ -12,6 +12,7 @@
 #include <span>
 #include <vector>
 
+#include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/model.hpp"
 #include "lilivy/geometry/print.hpp"
 #include "lilivy/ui/document_controller.hpp"
@@ -221,14 +222,16 @@ public:
     bool print_to(const QString& path, const geometry::PrintOptions& options,
                   PrintLanded landed = {});
 
-    /// Reads the `.lilivy` file at `path` (`geometry::load_document`) into a
-    /// document that takes the place of the open one
-    /// (`DocumentController::replace_document`), fits the views to it, and
-    /// says what happened in the status bar. What File > Open does once its
+    /// Starts a job, "Open", that reads the `.lilivy` file at `path`
+    /// (`geometry::load_document`) into a document that takes the place of the
+    /// open one (`DocumentController::replace_document`) when the job lands;
+    /// fits the views to it, and says what happened in the status bar. A
+    /// refusal, or a cancel (Esc), leaves the open document as it is. Ends a
+    /// command that waits. What File > Open does once its
     /// dialog has a file, after any question about unsaved changes; asks
     /// none itself. A name with another extension than `.lilivy` (in any
     /// case), which Save could not write back to, is refused unread. Returns
-    /// whether the file was opened: if not, the open document stays.
+    /// whether the job started.
     bool open_from(const QString& path);
 
     /// Writes the document to the `.lilivy` file at `path`
@@ -299,10 +302,15 @@ private:
     /// returns whether it was written.
     bool save();
     bool choose_save_as();
+    /// A job started or ended: what the window holds back while one runs.
+    void busy_changed(bool busy);
     /// Ends a command that waits, as Esc ends it, before a job starts: while
     /// the job runs the command could finish no edit, and it would take the
     /// first Esc, which is the job's.
     void end_waiting_command();
+    /// Puts `opened`, read from `path`, in the open document's place: the
+    /// landing of `open_from`.
+    void show_opened(const QString& path, geometry::Document opened);
     /// `export_to` for a `.3dm` name: the export of the objects `ids` as a
     /// job. Returns whether it started.
     bool export_in_job(const QString& path, std::span<const geometry::ObjectId> ids);
@@ -363,6 +371,11 @@ private:
     bool close_after_job_ = false;
     /// Whether the window is closing for Lilivy to start again.
     bool restarting_ = false;
+    /// The design that the job "Open" reads, while it runs.
+    std::optional<QString> opening_;
+    /// What Lilivy is to open when it starts again: empty for what the window
+    /// holds by then.
+    QString reopened_;
     /// The design's `.lilivy` file, or empty before it has one.
     QString path_;
     /// The selection before the last click in a view, which a double-click

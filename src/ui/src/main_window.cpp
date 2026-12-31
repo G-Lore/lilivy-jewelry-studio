@@ -422,14 +422,7 @@ MainWindow::MainWindow(DocumentController& document)
         }
     });
     connect(document_, &DocumentController::rejected, this, &MainWindow::report);
-    connect(document_, &DocumentController::busy_changed, this, [this](bool busy) {
-        update_history_actions();
-        if (!busy && close_after_job_) {
-            close_after_job_ = false;
-            // Out of the job's landing, which this signal ends.
-            QTimer::singleShot(0, this, [this] { close(); });
-        }
-    });
+    connect(document_, &DocumentController::busy_changed, this, &MainWindow::busy_changed);
     document_changed();
 }
 
@@ -471,6 +464,8 @@ void MainWindow::choose_language(Language language) {
     question.exec();
     if (question.clickedButton() == restart) {
         restarting_ = true;
+        // The one being opened, if one is: closing cancels it.
+        reopened_ = opening_.value_or(path_);
         close();
     }
 }
@@ -534,11 +529,7 @@ void MainWindow::update_history_actions() {
 }
 
 bool MainWindow::refuses_while_busy() {
-    if (!document_->busy()) {
-        return false;
-    }
-    report(busy_refusal(document_->jobs().title()));
-    return true;
+    return document_->refuses_while_busy();  // `rejected` is reported.
 }
 
 void MainWindow::add_job_status() {
@@ -657,7 +648,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
     }
     if (std::exchange(restarting_, false) && event->isAccepted()) {
-        Q_EMIT this->restart_asked(path_);
+        // Saved under another name as the window closed, it is that file.
+        Q_EMIT this->restart_asked(reopened_.isEmpty() ? path_ : reopened_);
     }
 }
 
@@ -704,26 +696,55 @@ bool MainWindow::open_from(const QString& path) {
         report(*refused);
         return false;
     }
-    auto loaded = geometry::load_document(to_path(path), kDisplayDeflection);
-    if (!loaded) {
-        report(translated(loaded.error().message));
-        return false;
+    end_waiting_command();
+    const QPointer<MainWindow> window{this};
+    // The job is given nothing of the open document, and every kernel object
+    // of the one it lands it made itself (ADR024).
+    const bool started = document_->jobs().start(
+        tr("Open"), {},
+        [path, window](std::span<const JobInput> /*inputs*/, const geometry::Interrupt& interrupt)
+            -> std::expected<Landing, geometry::GeometryError> {
+            auto loaded = geometry::load_document(to_path(path), kDisplayDeflection, interrupt);
+            // A refusal is the landing's to say; a cancel, the runner's, which
+            // then drops the landing.
+            return Landing{[window, path, loaded = std::move(loaded)]() mutable {
+                if (!window) {
+                    return;
+                }
+                if (!loaded) {
+                    window->report(translated(loaded.error().message));
+                    return;
+                }
+                window->show_opened(path, *std::move(loaded));
+            }};
+        });
+    if (started) {
+        opening_ = path;
+        report(tr("Opening %1… (Esc cancels)").arg(shown_name(path)));
     }
+    return started;
+}
+
+void MainWindow::show_opened(const QString& path, geometry::Document opened) {
     // Before the replacement, whose `changed` sets the title; put back if
     // it is refused.
     QString previous = std::exchange(path_, path);
-    if (!document_->replace_document(*std::move(loaded))) {
+    if (!document_->replace_document(std::move(opened))) {
         path_ = std::move(previous);
-        return false;
+        return;
     }
     grid_->zoom_extents();
     report(tr("Opened %1").arg(shown_name(path)));
-    return true;
 }
 
 bool MainWindow::save() { return path_.isEmpty() ? choose_save_as() : save_to(path_); }
 
 bool MainWindow::choose_save_as() {
+    // An opening puts its design in this one's place when it lands, under the
+    // dialog too: what was then saved under the name chosen would be that one.
+    if (opening_ && refuses_while_busy()) {
+        return false;
+    }
     gumball_->cancel_drag();  // The dialog takes the mouse (`may_discard`).
     QFileDialog dialog(this, tr("Save As"));
     dialog.setAcceptMode(QFileDialog::AcceptSave);
@@ -760,6 +781,18 @@ bool MainWindow::save_to(const QString& path) {
     update_title();
     report(tr("Saved to %1").arg(shown_name(path)));
     return true;
+}
+
+void MainWindow::busy_changed(bool busy) {
+    update_history_actions();
+    if (busy) {
+        return;
+    }
+    opening_.reset();  // Landed, refused or cancelled.
+    if (std::exchange(close_after_job_, false)) {
+        // Out of the job's landing, which this signal ends.
+        QTimer::singleShot(0, this, [this] { close(); });
+    }
 }
 
 void MainWindow::end_waiting_command() {
@@ -1103,6 +1136,9 @@ void MainWindow::choose_export(bool selected_only) {
 }
 
 void MainWindow::choose_print() {
+    if (refuses_while_busy()) {
+        return;  // Before the dialogs, as every export.
+    }
     gumball_->cancel_drag();  // The dialogs take the mouse.
     QDialog dialog(this);
     dialog.setObjectName(u"print_options"_s);

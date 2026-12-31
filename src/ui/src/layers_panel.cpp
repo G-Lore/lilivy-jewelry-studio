@@ -453,6 +453,9 @@ void LayersPanel::activated(const QModelIndex& index) {
             document_->push(Edit::set_current_layer(*layer));
         }
     } else if (index.column() == LayerListModel::kColour) {
+        if (document_->refuses_while_busy()) {
+            return;  // Before the dialog: another design may open under it.
+        }
         const core::Rgb old = document_->document().layers().layer(*layer)->get().colour;
         const QColor chosen = QColorDialog::getColor(to_qcolor(old), this, tr("Layer colour"));
         if (chosen.isValid() && to_rgb(chosen) != old) {

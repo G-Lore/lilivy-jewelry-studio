@@ -64,6 +64,7 @@
 #include "lilivy/ui/studio_settings.hpp"
 #include "lilivy/ui/viewport_grid.hpp"
 #include "suites.hpp"
+#include "wait_for_job.hpp"
 #include "window_steps.hpp"
 
 namespace lilivy::ui::test {
@@ -516,6 +517,12 @@ private Q_SLOTS:
         QVERIFY(answer_question(u"batch_replace"_s, QMessageBox::Yes, press));
         QCOMPARE(asked.size(), 2);
         QCOMPARE(asked.last().first().toString(), u"batch replace"_s);
+        // While a job runs, another design may open under the question.
+        QVERIFY(start_endless_job(bench.document));
+        QVERIFY(!opens_a_dialog(press));
+        QCOMPARE(asked.size(), 2);
+        bench.document.jobs().cancel();
+        QVERIFY(wait_for_job(bench.document));
         child<QComboBox>(bench.panel, u"batch_kind"_s).setCurrentIndex(1);
         start.click();
         QCOMPARE(asked.last().first().toString(), u"turntable"_s);

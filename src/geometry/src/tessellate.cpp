@@ -3,6 +3,7 @@
 
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Tool.hxx>
+#include <IMeshTools_Parameters.hxx>
 #include <Poly_Triangulation.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -28,7 +29,9 @@
 #include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "progress.hpp"
 #include "shape_access.hpp"
 #include "triangulate.hpp"
 #include "validate.hpp"
@@ -139,11 +142,21 @@ void compute_normals(core::Mesh& mesh) {
 }
 
 std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
-                                                     core::Millimetres deflection, double angular) {
+                                                     core::Millimetres deflection, double angular,
+                                                     const Interrupt& interrupt) {
     if (auto checked = check_deflection(deflection); !checked) {
         return std::unexpected{std::move(checked).error()};
     }
-    const BRepMesh_IncrementalMesh mesher{shape, deflection.value(), false, angular};
+    IMeshTools_Parameters parameters;
+    parameters.Deflection = deflection.value();
+    parameters.Angle = angular;
+    parameters.InParallel = false;  // One thread of ours, not the kernel's (ADR024).
+    Progress progress{interrupt};
+    const BRepMesh_IncrementalMesh mesher{shape, parameters, progress.start()};
+    if (interrupt.stopped()) {
+        return fail(GeometryErrorKind::Cancelled,
+                    core::marked("Message", "the meshing was cancelled"));
+    }
     if (!mesher.IsDone()) {
         return fail(GeometryErrorKind::KernelFailure, core::marked("Message", "meshing failed"));
     }
