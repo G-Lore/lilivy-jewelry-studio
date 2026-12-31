@@ -32,6 +32,7 @@ add_library(lilivy_geometry STATIC
     src/profile_wire.cpp
     src/progress.cpp
     src/render_mesh.cpp
+    src/replace_file.cpp
     src/rhino_brep.cpp
     src/rhino_nurbs.cpp
     src/rhino_out.cpp

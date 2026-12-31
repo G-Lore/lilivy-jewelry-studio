@@ -77,6 +77,7 @@
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
 #include "names.hpp"
+#include "replace_file.hpp"
 #include "shape_access.hpp"
 #include "validate.hpp"
 
@@ -663,11 +664,9 @@ std::expected<void, GeometryError> export_step(const std::filesystem::path& path
             return file_error(path, GeometryErrorKind::KernelFailure,
                               core::marked("Message", "the shapes could not be put in STEP form"));
         }
-        if (writer.Write(utf8(path).c_str()) != IFSelect_RetDone) {
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              core::marked("Message", "the file cannot be written"));
-        }
-        return {};
+        return detail::replace_file(path, [&writer](const std::filesystem::path& name) {
+            return writer.Write(utf8(name).c_str()) == IFSelect_RetDone;
+        });
     });
 }
 
@@ -700,11 +699,9 @@ std::expected<void, GeometryError> export_stl(const std::filesystem::path& path,
         }
         StlAPI_Writer writer;
         writer.ASCIIMode() = !binary;
-        if (!writer.Write(faces, utf8(path).c_str())) {
-            return file_error(path, GeometryErrorKind::InvalidArgument,
-                              core::marked("Message", "the file cannot be written"));
-        }
-        return {};
+        return detail::replace_file(path, [&](const std::filesystem::path& name) {
+            return writer.Write(faces, utf8(name).c_str());
+        });
     });
 }
 

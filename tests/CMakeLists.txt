@@ -133,6 +133,7 @@ add_executable(lilivy_geometry_tests
     geometry/primitives_test.cpp
     geometry/print_test.cpp
     geometry/render_mesh_test.cpp
+    geometry/replace_file_test.cpp
     geometry/rhino_archive_test.cpp
     geometry/rhino_test.cpp
     geometry/rhino_writer_test.cpp

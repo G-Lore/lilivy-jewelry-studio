@@ -53,6 +53,7 @@
 #include "lilivy/geometry/transform.hpp"
 #include "print_checks.hpp"
 #include "shape_access.hpp"
+#include "unfinished.hpp"
 
 namespace lilivy::geometry {
 namespace {
@@ -160,9 +161,7 @@ void expect_refused(const std::expected<PrintReport, GeometryError>& report, Geo
     EXPECT_NE(report.error().message.text().find(words), std::string::npos)
         << report.error().message.text();
     EXPECT_FALSE(std::filesystem::exists(path));
-    std::filesystem::path beside = path;
-    beside += ".tmp";
-    EXPECT_FALSE(std::filesystem::exists(beside));
+    EXPECT_EQ(unfinished_in(path.parent_path()), 0U);
 }
 
 // A shank, the ring a casting house is sent, exports closed in one shell,

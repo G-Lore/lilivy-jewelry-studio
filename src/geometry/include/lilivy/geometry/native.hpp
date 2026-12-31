@@ -51,9 +51,11 @@ inline constexpr std::size_t kNativeObjectCap = 100'000;
 inline constexpr std::size_t kNativeNameCap = 1'024;
 
 /// Writes `document`'s layers, current layer and objects to `path` as a
-/// `.lilivy` file, replacing any file there. Written first to `path` with
-/// `.tmp` appended, then renamed over `path`: a save that fails leaves the
-/// file that was there as it was.
+/// `.lilivy` file, replacing any file there. Written first beside `path`,
+/// flushed to the disk, then renamed over `path`: a save that fails leaves
+/// the file that was there as it was, and a crash or a loss of power leaves
+/// that file or the new one, whole. A symbolic link at `path` stays, and the
+/// file it leads to is replaced.
 ///
 /// Refused as `InvalidArgument`, with nothing written, when the document
 /// holds what `load_document` would refuse: more layers or objects than the

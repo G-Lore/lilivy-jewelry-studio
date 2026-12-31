@@ -350,8 +350,8 @@ that differs only in case: a layer "gold" beside "Gold" comes back as
 "gold 02".
 
 **Writing.** The model is written to memory (`ON_Write3dmBufferArchive`),
-then to the target's name with `.tmp` added, closed and checked, and
-renamed over the target, as the `.lilivy` and print writers do; a failure
+then to a file beside the target, flushed to the disk and renamed over
+it, as every writer of the geometry layer does (ADR021); a failure
 on the way, a refusal or a cancel leaves the file that was there whole.
 The cancel is polled between objects. The ui runs the export as a job on
 isolated copies of the shapes (ADR024), into a staging folder beside the

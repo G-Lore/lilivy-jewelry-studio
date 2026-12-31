@@ -468,6 +468,12 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A crash or a power cut while you save cannot take your design.** Save and
+  every export put the new file on the disk before it takes the old one's
+  place, so what is there afterwards is the old file or the new one, whole.
+  A shortcut (a symbolic link) you save through stays one, and a file of your
+  own named like the design with `.tmp` after it is left alone; it used to be
+  lost.
 - **A pavé on a ring holds every stone.** On many ordinary rings `pave` and
   the Pavé form failed with "the union came out as an invalid shape", or set
   the stones with a seat not cut or a bead missing, and said nothing. The

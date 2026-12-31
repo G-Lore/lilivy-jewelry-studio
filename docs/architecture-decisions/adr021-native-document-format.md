@@ -77,10 +77,14 @@ the objects added (each meshed for display), then visibility, locks and the
 current layer; the history is then cleared and marked clean. The layer table
 and the edit records check a file's layers and objects as they check an edit
 in the editor, so a document read from a file is valid by construction.
-`save_document` writes to the path with `.tmp` appended and renames it over
-the path, so a save that fails leaves the old file whole (against an error the
-process sees, not yet against a crash or a power loss: #88); it refuses, with
-nothing written, a document holding what the reader would refuse, its byte
+`save_document` writes a file of a random name beside the path
+(`.lilivy-<16 hex digits>.tmp`, made only if no file has the name), flushes it
+to the disk, renames it over the path and, but on Windows, flushes the folder
+(`detail::replace_file`, which every writer of the geometry layer shares). So
+an error leaves the old file whole, and after a crash or a loss of power the
+path holds the old file or the new one, never part of one. Where the path is a
+symbolic link, the file it leads to is replaced and the link stays. It refuses,
+with nothing written, a document holding what the reader would refuse, its byte
 caps included (a name the editor accepted can be one: #87).
 
 **Security posture.** The file is untrusted:
