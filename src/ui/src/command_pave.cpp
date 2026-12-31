@@ -4,7 +4,6 @@
 // job (ADR024, ADR025).
 
 #include <QLocale>
-#include <QPointer>
 #include <QString>
 #include <QtLogging>
 
@@ -96,12 +95,6 @@ struct PaveOrder {
     std::string stone_name;
     std::string target_name;
     std::string region_name;
-};
-
-/// What a `pave` job lands: the edit, and the line the log gives.
-struct Paved {
-    Edit edit;
-    QString done;
 };
 
 /// The stones of one layout: each place laid out in the region's plane,
@@ -408,9 +401,9 @@ QString paved_line(std::size_t count, std::size_t dropped, const QString& target
 
 /// The edit a `pave` job makes on the worker from `inputs`, the solid and
 /// the region's curve, isolated, and the log's line.
-std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
-                                         const geometry::Interrupt& interrupt,
-                                         const PaveOrder& order) {
+std::expected<LoggedEdit, GeometryError> pave(std::span<const JobInput> inputs,
+                                              const geometry::Interrupt& interrupt,
+                                              const PaveOrder& order) {
     const JobInput& solid = inputs[0];
     const QString target = QString::fromStdString(order.target_name);
     interrupt.stage(0, kStages);
@@ -496,7 +489,7 @@ std::expected<Paved, GeometryError> pave(std::span<const JobInput> inputs,
     QString done = paved_line(stones.size(), spaced->layout.laid_out - stones.size(), target,
                               core::least_gap(spaced->layout.frames, order.spec.values().stone));
     // One edit, one undo step, the layer with it.
-    return Paved{.edit = Edit::group(std::move(parts)), .done = std::move(done)};
+    return LoggedEdit{.edit = Edit::group(std::move(parts)), .done = std::move(done)};
 }
 
 }  // namespace
@@ -563,9 +556,8 @@ void CommandPanel::run_pave(const ParsedCommand& command) {
     // and nothing changes the table while the job runs (busy).
     const core::LayerTable& layers = document_->document().layers();
     const std::optional<core::LayerId> existing = known_layer(layers, StandardLayer::Gems);
-    const QPointer<CommandPanel> panel{this};
-    run_job(tr("Pavé"), std::array{ids[0], ids[1]},
-            [panel, order = PaveOrder{.stone = *stone,
+    run_logged_job(tr("Pavé"), std::array{ids[0], ids[1]},
+                   [order = PaveOrder{.stone = *stone,
                                       .spec = *spec,
                                       .gems_layer = existing.value_or(layers.next_id()),
                                       .add_gems = !existing,
@@ -575,16 +567,9 @@ void CommandPanel::run_pave(const ParsedCommand& command) {
                                       .stone_name = gem_object_name(*stone),
                                       .target_name = target.name,
                                       .region_name = region.name}](
-                std::span<const JobInput> inputs,
-                const geometry::Interrupt& interrupt) -> std::expected<Landing, GeometryError> {
-                return pave(inputs, interrupt, order).transform([&panel](Paved paved) {
-                    return Landing{[panel, paved = std::move(paved)]() mutable {
-                        if (panel) {
-                            panel->push(std::move(paved.edit), paved.done);
-                        }
-                    }};
-                });
-            });
+                       std::span<const JobInput> inputs, const geometry::Interrupt& interrupt) {
+                       return pave(inputs, interrupt, order);
+                   });
 }
 
 }  // namespace lilivy::ui
