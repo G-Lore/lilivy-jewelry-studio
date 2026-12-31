@@ -4,19 +4,72 @@
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <Bnd_Box.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_TShape.hxx>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <unordered_map>
+#include <vector>
 
+#include "expansion.hpp"
 #include "lilivy/core/message.hpp"
 #include "lilivy/geometry/interchange.hpp"
 
 namespace lilivy::geometry::detail {
 
+namespace {
+
+/// How deep a shape may nest: a vertex of a solid in a compound is the
+/// eighth level down.
+constexpr std::size_t kShapeNestingCap = 64;
+
+/// `shape` and all it is made of, each once, as `expansion_of` takes them.
+Parts parts_of(const TopoDS_Shape& shape) {
+    Parts parts(1);
+    std::unordered_map<const TopoDS_TShape*, std::size_t> known{{shape.TShape().get(), 0}};
+    std::vector<TopoDS_Shape> met{shape};
+    for (std::size_t at = 0; at < met.size(); ++at) {
+        const TopoDS_Shape whole = met[at];
+        for (TopoDS_Iterator each{whole, false, false}; each.More(); each.Next()) {
+            const auto [found, added] = known.try_emplace(each.Value().TShape().get(), met.size());
+            if (added) {
+                met.push_back(each.Value());
+                parts.emplace_back();
+            }
+            parts[at].push_back(found->second);
+        }
+    }
+    return parts;
+}
+
+}  // namespace
+
+ExpansionBudget::ExpansionBudget(std::uintmax_t bytes) noexcept : left_{std::max(bytes, kFloor)} {}
+
+bool ExpansionBudget::take(const TopoDS_Shape& shape) {
+    const auto whole = expansion_of(parts_of(shape), left_ + 1);
+    if (!whole || whole->depth > kShapeNestingCap || whole->leaves > left_) {
+        return false;
+    }
+    left_ -= whole->leaves;
+    return true;
+}
+
 std::optional<core::Message> import_refusal(const TopoDS_Shape& shape) {
+    ExpansionBudget budget{0};
+    return import_refusal(shape, budget);
+}
+
+std::optional<core::Message> import_refusal(const TopoDS_Shape& shape, ExpansionBudget& budget) {
+    if (!budget.take(shape)) {
+        return core::phrase("Message", "is made of too many parts within parts");
+    }
     if (!BRepCheck_Analyzer{shape}.IsValid()) {
         return core::phrase("Message", "is not a valid shape");
     }

@@ -7,6 +7,7 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 
+#include <cstddef>
 #include <expected>
 
 #include "lilivy/core/mesh.hpp"
@@ -36,11 +37,17 @@ inline constexpr double kKernelAngularDeflection = 0.5;
 /// no triangle with an area does.
 void compute_normals(core::Mesh& mesh);
 
+/// The most triangles `triangulate` gives: more than any screen is drawn, and
+/// about a gigabyte. A face that a shape names many times is meshed once, but
+/// appended each time.
+inline constexpr std::size_t kTriangleCap = 20'000'000;
+
 /// Meshes `shape` to within `deflection`, and to `angular` radians between
 /// the normals at neighbouring nodes of a curved face, and returns its
 /// triangles, with the guarantees `tessellate` documents. The kernel keeps
 /// the triangulation on the shape's faces, and the polygons of their edges
-/// on it with them.
+/// on it with them. More than `kTriangleCap` triangles are refused, counted
+/// before they are gathered.
 ///
 /// It calls the kernel unguarded: run it inside `detail::guarded`.
 [[nodiscard]] std::expected<core::Mesh, GeometryError> triangulate(

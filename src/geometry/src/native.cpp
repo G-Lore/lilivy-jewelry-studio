@@ -1165,9 +1165,12 @@ std::expected<Document, std::string> build(const Manifest& manifest, std::span<c
     return document;
 }
 
-/// The shape a blob holds, as `import_refusal` takes it; or why not.
+/// The shape a blob holds, as `import_refusal` takes it; or why not. Each has
+/// a budget of its own: what a design may hold in all nobody limits, so a
+/// limit on the file would refuse one that was saved.
 std::expected<Shape, std::string> read_shape(std::string blob) {
-    auto read = detail::guarded([&blob]() -> std::expected<Shape, GeometryError> {
+    detail::ExpansionBudget budget{blob.size()};
+    auto read = detail::guarded([&blob, &budget]() -> std::expected<Shape, GeometryError> {
         std::istringstream stream{std::move(blob)};
         TopoDS_Shape shape;
         BinTools::Read(shape, stream);
@@ -1180,7 +1183,7 @@ std::expected<Shape, std::string> read_shape(std::string blob) {
             return detail::fail(GeometryErrorKind::InvalidArgument,
                                 core::Message::verbatim("goes on after its shape ends"));
         }
-        if (auto why = detail::import_refusal(shape)) {
+        if (auto why = detail::import_refusal(shape, budget)) {
             return detail::fail(GeometryErrorKind::InvalidArgument, *std::move(why));
         }
         return detail::ShapeAccess::wrap(shape);

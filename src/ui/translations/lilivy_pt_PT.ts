@@ -1518,6 +1518,14 @@
         <source>the angular deflection must be from %1 to %2 degrees, not %3</source>
         <translation>a deflexão angular deve estar entre %1 e %2 graus, não %3</translation>
     </message>
+    <message>
+        <source>is made of too many parts within parts</source>
+        <translation>contém demasiadas peças dentro de peças</translation>
+    </message>
+    <message>
+        <source>the mesh would have more than %1 triangles</source>
+        <translation>a malha teria mais de %1 triângulos</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>

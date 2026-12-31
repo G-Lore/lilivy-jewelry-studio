@@ -23,6 +23,8 @@ namespace lilivy::geometry {
 /// solid, or on its outside) bounds no outside, has no outward side, and is
 /// left out.
 ///
+/// More than twenty million triangles are refused as `InvalidArgument`.
+///
 /// The kernel keeps the triangulation on the shape (see `Shape`).
 [[nodiscard]] std::expected<core::Mesh, GeometryError> tessellate(
     const Shape& shape, core::Millimetres deflection) noexcept;

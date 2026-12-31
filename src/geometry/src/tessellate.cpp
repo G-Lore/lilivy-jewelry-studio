@@ -41,6 +41,18 @@ using Index = std::uint32_t;
 
 constexpr std::size_t kMaxPositions = std::numeric_limits<Index>::max();
 
+/// The triangles the kernel keeps on the faces of `shape`, each face counted
+/// as often as it is met.
+std::size_t triangles_of(const TopoDS_Shape& shape) {
+    std::size_t count = 0;
+    TopLoc_Location location;
+    for (TopExp_Explorer faces{shape, TopAbs_FACE}; faces.More(); faces.Next()) {
+        const auto& kept = BRep_Tool::Triangulation(TopoDS::Face(faces.Current()), location);
+        count += kept.IsNull() ? 0 : static_cast<std::size_t>(kept->NbTriangles());
+    }
+    return count;
+}
+
 }  // namespace
 
 namespace detail {
@@ -134,6 +146,12 @@ std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
     const BRepMesh_IncrementalMesh mesher{shape, deflection.value(), false, angular};
     if (!mesher.IsDone()) {
         return fail(GeometryErrorKind::KernelFailure, core::marked("Message", "meshing failed"));
+    }
+
+    if (triangles_of(shape) > kTriangleCap) {
+        return fail(GeometryErrorKind::InvalidArgument,
+                    core::marked("Message", "the mesh would have more than %1 triangles"),
+                    kTriangleCap);
     }
 
     core::Mesh mesh;
