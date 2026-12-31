@@ -468,6 +468,9 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A short drag onto a nearby point moves the object.** Dragged by the
+  gumball onto a point a few pixels away, an object showed itself there and
+  jumped back on release.
 - **Export for Printing ends a command that waits.** The command could finish
   nothing while the file was written, and took the first Esc, which should
   have stopped the export.
