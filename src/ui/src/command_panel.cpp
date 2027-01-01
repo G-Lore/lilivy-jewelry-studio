@@ -225,63 +225,6 @@ constexpr int kRatioDigits = 3;
 /// radius by 0.06 µm.
 constexpr Millimetres kAlongStep{0.05};
 
-double dot(const core::Vector3& lhs, const core::Vector3& rhs) noexcept {
-    return (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
-}
-
-core::Vector3 between(const core::Point3& from, const core::Point3& to) noexcept {
-    return {.x = to.x - from.x, .y = to.y - from.y, .z = to.z - from.z};
-}
-
-core::Vector3 reversed(const core::Vector3& vector) noexcept {
-    return {.x = -vector.x, .y = -vector.y, .z = -vector.z};
-}
-
-/// The normals of a row of stones on a surface that is no solid's, which
-/// has no outside, all turned to the one side the curve lies on: `nearest`
-/// either side. Each normal is first turned to agree with the one before
-/// it (a fold sharper than a right angle defeats this: #134), then the
-/// row takes the side its stations stand off the surface to, on average
-/// over the row; where the curve lies in the surface, the side its
-/// stations stand off `middle`, the middle of its points, to; else the
-/// side +Z is on. An average within the modeling tolerance is no side: a
-/// station on a chord between samples sags off a curved surface by far
-/// less, however many stations there are.
-/// side +Z is on. A sum within the modeling tolerance is no side.
-std::vector<core::Vector3> facing_the_curve(std::span<const geometry::SurfacePoint> nearest,
-                                            std::span<const core::Station> stations,
-                                            const core::Point3& middle) {
-    std::vector<core::Vector3> normals;
-    normals.reserve(nearest.size());
-    for (const geometry::SurfacePoint& each : nearest) {
-        const core::Vector3& normal = each.normal;
-        normals.push_back(!normals.empty() && dot(normal, normals.back()) < 0.0 ? reversed(normal)
-                                                                                : normal);
-    }
-    const auto side_of = [&](auto offset) {
-        double sum = 0.0;
-        for (std::size_t index = 0; index < normals.size(); ++index) {
-            sum += dot(offset(index), normals[index]);
-        }
-        return sum / static_cast<double>(normals.size());
-    };
-    const double tolerance = geometry::kModelingTolerance.value();
-    for (const double side :
-         {side_of(
-              [&](std::size_t index) { return between(nearest[index].point, stations[index].at); }),
-          side_of([&](std::size_t index) { return between(middle, stations[index].at); }),
-          side_of([](std::size_t /*index*/) { return kUp; })}) {
-        if (side < -tolerance) {
-            std::ranges::transform(normals, normals.begin(), reversed);
-            return normals;
-        }
-        if (side > tolerance) {
-            return normals;
-        }
-    }
-    return normals;
-}
-
 /// How far past a loop's even chord, as a share of it, a retry spaces its
 /// row: beyond the share `core::space_along` lets a chord fall short of
 /// the spacing and still take it, so the loop takes one stone fewer.
@@ -691,7 +634,8 @@ void CommandPanel::entered() {
             report_error(given.error().column, translated(given.error().message));
         } else if (const auto* typed = std::get_if<core::Point3>(&given->value)) {
             // A point argument parses to a point.
-            answer_surface(geometry::SurfacePoint{.point = *typed, .normal = kUp});
+            answer_surface(geometry::SurfacePoint{
+                .point = *typed, .normal = kUp, .face_normal = kUp, .sheet = std::nullopt});
         }
         say_surface_answer();
         return;
@@ -1723,7 +1667,6 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::spa
     const geometry::Interrupt& interrupt) {
     const QString along = QString::fromStdString(order.curve_name);
     const core::Point3 middle = middle_of(curve.points);
-    const bool solid = geometry::is_solids(surface);
     const double gap = order.gap.value();
     // Spaced on the curve, the stones set on the surface (and sunk by the
     // depth) can come nearer: on a convex surface their centres draw in.
@@ -1749,7 +1692,7 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::spa
                     core::marked("Message", "No %1 fits along '%2' with a %3 mm gap"), order.name,
                     order.curve_name, QLocale().toString(gap).toStdString()}});
         }
-        auto gems = row_along(surface, solid, stations, middle, order, interrupt);
+        auto gems = row_along(surface, stations, middle, order, interrupt);
         if (!gems) {
             return gems;
         }
@@ -1776,9 +1719,9 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::spa
 }
 
 std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::row_along(
-    const geometry::Shape& surface, bool solid, std::span<const core::Station> stations,
+    const geometry::Shape& surface, std::span<const core::Station> stations,
     const core::Point3& middle, const AlongOrder& order, const geometry::Interrupt& interrupt) {
-    std::vector<geometry::SurfacePoint> nearest;
+    std::vector<core::Footing> nearest;
     nearest.reserve(stations.size());
     for (std::size_t index = 0; index < stations.size(); ++index) {
         if (interrupt.stopped()) {
@@ -1795,16 +1738,11 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::row
                     core::marked("Message", "No point of '%1' for stone %2 along '%3': %4"),
                     order.target_name, index + 1, order.curve_name, found.error().message}});
         }
-        nearest.push_back(*found);
+        nearest.push_back(
+            {.point = found->point, .normal = found->face_normal, .sheet = found->sheet});
     }
-    std::vector<core::Vector3> normals;
-    if (solid) {
-        normals.reserve(nearest.size());
-        std::ranges::transform(nearest, std::back_inserter(normals),
-                               &geometry::SurfacePoint::normal);
-    } else {
-        normals = facing_the_curve(nearest, stations, middle);
-    }
+    const std::vector<core::Vector3> normals =
+        core::row_normals(nearest, stations, middle, geometry::kModelingTolerance);
     std::vector<core::Gem> gems;
     gems.reserve(stations.size());
     for (std::size_t index = 0; index < stations.size(); ++index) {

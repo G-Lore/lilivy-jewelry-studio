@@ -606,10 +606,11 @@ private:
         const AlongOrder& order, const geometry::Interrupt& interrupt);
     /// The gems of `order` at `stations`, each on `surface` nearest its
     /// station (`geometry::surface_frame`), its length along the curve: on
-    /// the outward normal if `solid`, else on the normals all turned to
-    /// the side the curve lies on, whose points' middle is `middle`.
+    /// the outward normal of a solid, else on the normals all turned to the
+    /// side the curve lies on (`core::row_normals`), whose points' middle is
+    /// `middle`.
     [[nodiscard]] static std::expected<std::vector<core::Gem>, geometry::GeometryError> row_along(
-        const geometry::Shape& surface, bool solid, std::span<const core::Station> stations,
+        const geometry::Shape& surface, std::span<const core::Station> stations,
         const core::Point3& middle, const AlongOrder& order, const geometry::Interrupt& interrupt);
     void run_ring_rail(const core::ParsedCommand& command);
     void run_ring_profile(const core::ParsedCommand& command);

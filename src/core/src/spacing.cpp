@@ -7,6 +7,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <vector>
@@ -47,6 +48,10 @@ Point3 moved(const Point3& from, const Vector3& by, double scale) noexcept {
 
 double dot(const Vector3& lhs, const Vector3& rhs) noexcept {
     return (lhs.x * rhs.x) + (lhs.y * rhs.y) + (lhs.z * rhs.z);
+}
+
+Vector3 reversed(const Vector3& vector) noexcept {
+    return {.x = -vector.x, .y = -vector.y, .z = -vector.z};
 }
 
 double norm(const Vector3& vector) noexcept { return std::hypot(vector.x, vector.y, vector.z); }
@@ -304,6 +309,53 @@ std::vector<Station> space_along(std::span<const Point3> points, bool closed, Mi
     }
     return closed ? space_closed(path, stone.value(), gap.value(), stopped)
                   : space_open(path, stone.value(), gap.value());
+}
+
+std::vector<Vector3> row_normals(std::span<const Footing> footings,
+                                 std::span<const Station> stations, const Point3& middle,
+                                 Millimetres tolerance) {
+    std::vector<Vector3> normals;
+    normals.reserve(footings.size());
+    std::vector<std::size_t> open;  // The stones on no solid, in the row's order.
+    bool turned = false;            // Whether the last of them was.
+    for (std::size_t index = 0; index < footings.size(); ++index) {
+        const Footing& footing = footings[index];
+        if (footing.sheet) {
+            if (!open.empty() && footings[open.back()].sheet != footing.sheet) {
+                turned = dot(footing.normal, normals[open.back()]) < 0.0;
+            }
+            open.push_back(index);
+        }
+        normals.push_back(footing.sheet && turned ? reversed(footing.normal) : footing.normal);
+    }
+    if (open.empty()) {
+        return normals;
+    }
+    const auto side_of = [&](const auto& offset) {
+        const double sum =
+            std::accumulate(open.begin(), open.end(), 0.0, [&](double total, std::size_t index) {
+                return total + dot(offset(index), normals[index]);
+            });
+        return sum / static_cast<double>(open.size());
+    };
+    constexpr Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
+    for (const double side :
+         {side_of([&](std::size_t index) {
+              return between(footings[index].point, stations[index].at);
+          }),
+          side_of([&](std::size_t index) { return between(middle, stations[index].at); }),
+          side_of([&kUp](std::size_t /*index*/) { return kUp; })}) {
+        if (side < -tolerance.value()) {
+            for (const std::size_t index : open) {
+                normals[index] = reversed(normals[index]);
+            }
+            return normals;
+        }
+        if (side > tolerance.value()) {
+            return normals;
+        }
+    }
+    return normals;
 }
 
 Millimetres girdle_gap(const Gem& first, const Gem& second) {
