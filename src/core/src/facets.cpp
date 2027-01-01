@@ -772,6 +772,16 @@ Tangent toward(const Fancy& fancy, double stretched) {
 /// Enough halvings to find a place to far below `kCoincidence`.
 constexpr std::size_t kHalvings = 60;
 
+/// How far the outline of `fancy` (a heart's half at +y) bulges past the
+/// chord from `from` to `to`, two places on it, counter-clockwise.
+double bulge(const Fancy& fancy, const Tangent& from, const Tangent& to) {
+    const double normal_x = to.y - from.y;
+    const double normal_y = from.x - to.x;
+    const Tangent farthest = tangent_at(fancy, std::atan2(normal_y, normal_x));
+    return ((normal_x * (farthest.x - from.x)) + (normal_y * (farthest.y - from.y))) /
+           std::hypot(normal_x, normal_y);
+}
+
 /// Where the facets of `fancy` (a heart's half at +y) are laid round its
 /// girdle, counter-clockwise: the bezels and the mains on `mains`, and the
 /// halves between two of them meeting on the hill between, the hill at each
@@ -781,18 +791,29 @@ struct Layout {
     std::vector<Tangent> hills;
 };
 
-/// The mains, one every 45° as `toward` stretches them, and the hills half
-/// way between.
+/// The mains, one every 45° as `toward` stretches them; and the hills,
+/// where the outline bulges as far past the chord from the main before as
+/// past the chord to the main after, so that neither half beside one cuts
+/// deeper into the girdle than the other. On a round, half way between.
 Layout layout_of(const Fancy& fancy) {
     const bool half = fancy.cut == Cut::Heart;
     const std::size_t gaps = half ? kHeartHalfMains - 1 : kSymmetry;
     const double step = 2.0 * kPi / static_cast<double>(kSymmetry);
-    const double half_step = step / 2.0;
     Layout layout;
     for (std::size_t index = 0; index < gaps; ++index) {
         const double angle = step * static_cast<double>(index);
-        layout.mains.push_back(toward(fancy, angle));
-        layout.hills.push_back(toward(fancy, angle + half_step));
+        const Tangent main = toward(fancy, angle);
+        const Tangent next = toward(fancy, angle + step);
+        double before = angle;
+        double after = angle + step;
+        for (std::size_t halving = 0; halving < kHalvings; ++halving) {
+            const double middle = (before + after) / 2.0;
+            const Tangent hill = toward(fancy, middle);
+            (bulge(fancy, main, hill) < bulge(fancy, hill, next) ? before : after) = middle;
+        }
+        const double level = (before + after) / 2.0;
+        layout.mains.push_back(main);
+        layout.hills.push_back(toward(fancy, level));
     }
     if (half) {
         layout.mains.push_back(toward(fancy, kPi));
@@ -979,9 +1000,9 @@ Polygon2 girdle_polygon(const Fancy& fancy, const std::vector<Tangent>& tangents
     return polygon;
 }
 
-/// The least a star leaves of the crown's half of the girdle's thickness,
-/// where it cuts deepest. Less than a round's halves leave: 0.43 of it at
-/// the standard proportions.
+/// The least a fancy brilliant's crown, or its pavilion, leaves of its half
+/// of the girdle's thickness, where the halves and the stars cut deepest.
+/// A round's halves leave 0.43 of it at the standard proportions.
 constexpr double kGirdleLeft = 0.25;
 
 /// A fancy brilliant's crown (`up` 1) or its pavilion (`up` −1): half the
@@ -1057,13 +1078,40 @@ Point3 corner_of_table(const Plane& bezel, const Tangent& main, double z) noexce
     return {.x = main.x - (in * main.normal_x), .y = main.y - (in * main.normal_y), .z = z};
 }
 
-/// The two halves between the mains of `gap`, meeting at `tip` and, at the
-/// edge of the girdle, on the hill.
-std::array<Plane, 2> halves_between(const Flank& flank, const Gap& gap, const Point3& tip,
-                                    const Point3& inside) noexcept {
-    const Point3 hill = raised(flank, gap.hill.x, gap.hill.y, 0.0);
+/// The two halves between the mains of `gap`, meeting at `tip` and over the
+/// hill, `over_hill` beyond the edge of the girdle there.
+std::array<Plane, 2> halves_over(const Flank& flank, const Gap& gap, const Point3& tip,
+                                 double over_hill, const Point3& inside) noexcept {
+    const Point3 hill = raised(flank, gap.hill.x, gap.hill.y, over_hill);
     return {plane_through(raised(flank, gap.main.x, gap.main.y, 0.0), tip, hill, inside),
             plane_through(tip, raised(flank, gap.next.x, gap.next.y, 0.0), hill, inside)};
+}
+
+/// The two halves between the mains of `gap`, meeting at `tip`: over the
+/// hill at the edge of the girdle, as on a round, or as far beyond it as it
+/// takes to leave `kGirdleLeft` of the girdle all along `outline`. Raised
+/// that way a half turns about the line from its main to the tip, toward
+/// the plane on `main_side` (`next_side`), which cuts no girdle: no farther
+/// than that is ever needed.
+std::array<Plane, 2> halves_between(const Flank& flank, const Gap& gap, const Point3& tip,
+                                    const Polygon2& outline, const Point3& inside) {
+    const double left = kGirdleLeft * flank.half_girdle;
+    std::array<double, 2> most{};
+    double over_hill = 0.0;
+    for (std::size_t which = 0; which < most.size(); ++which) {
+        const Tangent& side = which == 0 ? gap.main_side : gap.next_side;
+        most.at(which) = flank.slope * (support(side) - (side.normal_x * gap.hill.x) -
+                                        (side.normal_y * gap.hill.y));
+        const auto too_deep = [&](double rise) {
+            return girdle_left(halves_over(flank, gap, tip, rise, inside).at(which), outline) <
+                   left;
+        };
+        if (too_deep(0.0)) {
+            over_hill = std::max(over_hill, last_good(most.at(which), 0.0, too_deep));
+        }
+    }
+    return {halves_over(flank, gap, tip, std::min(over_hill, most.front()), inside).front(),
+            halves_over(flank, gap, tip, std::min(over_hill, most.back()), inside).back()};
 }
 
 /// The planes of the fancy brilliant `fancy` with a girdle `girdle` thick
@@ -1178,7 +1226,7 @@ std::vector<Plane> fancy_planes(const Fancy& fancy, double girdle,
         const double star_inset = first_good(wanted, highest, star_too_low).value_or(wanted);
         const Point3 tip = star_tip_at(star_inset);
         stars.push_back(star_through(tip));
-        std::ranges::copy(halves_between(above, gap, tip, inside),
+        std::ranges::copy(halves_between(above, gap, tip, outline, inside),
                           std::back_inserter(upper_halves));
 
         // Where two mains and two lower halves meet: on the mains' ridge, as
@@ -1191,7 +1239,7 @@ std::vector<Plane> fancy_planes(const Fancy& fancy, double girdle,
         };
         const auto shallower_than_pavilion = [&](double inset) {
             return std::ranges::any_of(
-                halves_between(below, gap, lower_tip_at(inset), inside),
+                halves_over(below, gap, lower_tip_at(inset), 0.0, inside),
                 [&](const Plane& half) { return -half.normal.z > std::cos(pavilion); });
         };
         // On a long or pointed cut the mains' ridge can leave the wedge
@@ -1205,7 +1253,7 @@ std::vector<Plane> fancy_planes(const Fancy& fancy, double girdle,
         const double as_on_a_round = std::min(lower_inset, deepest);
         const Point3 lower_tip = lower_tip_at(
             first_good(as_on_a_round, deepest, shallower_than_pavilion).value_or(as_on_a_round));
-        std::ranges::copy(halves_between(below, gap, lower_tip, inside),
+        std::ranges::copy(halves_between(below, gap, lower_tip, outline, inside),
                           std::back_inserter(lower_halves));
 
         bezels.push_back(main_plane(above, main, gap.main_side, tip));

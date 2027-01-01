@@ -492,6 +492,48 @@ std::size_t upright_faces(const Polyhedron& polyhedron) {
         }));
 }
 
+/// The thinnest place of a girdle between two of its facets; 0 where one is
+/// cut through, and so is not two upright edges wide.
+double girdle_all_round(const Polyhedron& polyhedron) {
+    double thinnest = std::numeric_limits<double>::infinity();
+    for (const auto& face : polyhedron.faces) {
+        if (std::abs(plane_of(polyhedron, face).first.z) > kTolerance) {
+            continue;
+        }
+        std::size_t upright = 0;
+        for (std::size_t index = 0; index < face.size(); ++index) {
+            const Point3& from = polyhedron.positions.at(face.at(index));
+            const Point3& to = polyhedron.positions.at(face.at((index + 1) % face.size()));
+            if (std::hypot(from.x - to.x, from.y - to.y) < kTolerance) {
+                ++upright;
+                thinnest = std::min(thinnest, std::abs(from.z - to.z));
+            }
+        }
+        if (upright < 2) {
+            return 0.0;
+        }
+    }
+    return thinnest;
+}
+
+// #105: at the standard proportions the halves cut 16 of an 8 mm cushion's
+// 48 girdle facets through.
+TEST(FancyFacets, TheGirdleKeepsAQuarterOfItsThicknessAllRound) {
+    for (const Cut cut : kFancyCuts) {
+        for (const auto& [length, width] : sizes_of(cut, 9.0)) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+            const Gem gem = fancy(cut, length, width);
+            EXPECT_GE(girdle_all_round(facets(gem)),
+                      (0.25 * gem.girdle_thickness().value()) - kTolerance);
+        }
+    }
+    // As many as a round has, and hardly thinner than a round's 0.43.
+    const Gem cushion = fancy(Cut::Cushion, 8.0, 8.0);
+    EXPECT_EQ(upright_faces(facets(cushion)), kGirdleFacets);
+    EXPECT_NEAR(girdle_all_round(facets(cushion)) / cushion.girdle_thickness().value(), 0.41,
+                0.005);
+}
+
 // #104: by a point the stars were up to 9° steeper than the bezels, and
 // the point's own bezel and main lay under the halves beside them.
 TEST(FancyFacets, APointHasTheFacetsOfARoundAndNoSteeperStars) {
@@ -504,6 +546,32 @@ TEST(FancyFacets, APointHasTheFacetsOfARoundAndNoSteeperStars) {
                       standard_values().crown_angle.value() + kAngleTolerance);
         }
     }
+}
+
+/// The shallowest facet under the girdle of `polyhedron` but a culet, in
+/// degrees from the girdle plane.
+double shallowest_below(const Polyhedron& polyhedron) {
+    double shallowest = std::numeric_limits<double>::infinity();
+    for (const auto& face : polyhedron.faces) {
+        const Normal normal = plane_of(polyhedron, face).first;
+        if (normal.z < -kTolerance && normal.z > kTolerance - 1.0) {
+            shallowest = std::min(shallowest, std::acos(-normal.z) * 180.0 / std::numbers::pi);
+        }
+    }
+    return shallowest;
+}
+
+// The corner halves of a long cushion are a little shallower than its mains
+// wherever their tip is: it stays where the proportion puts it.
+TEST(FancyFacets, ALongCushionsLowerHalvesFollowTheirProportion) {
+    ProportionValues shorter = standard_values();
+    shorter.lower_half = 0.8;
+    ProportionValues longer = standard_values();
+    longer.lower_half = 0.9;
+    const Polyhedron one = facets(fancy(Cut::Cushion, 7.5, 5.0, shorter));
+    const Polyhedron other = facets(fancy(Cut::Cushion, 7.5, 5.0, longer));
+    EXPECT_GT(std::abs(volume(one) - volume(other)), 1e-4 * volume(one));
+    EXPECT_GT(shallowest_below(one), shorter.pavilion_angle.value() - 0.5);
 }
 
 // A long star lowers the tip the point's bezel passes through, until the
@@ -731,7 +799,10 @@ TEST(FancyFacets, EveryCornerOfTheProportionRangesKeepsTheLayout) {
             SCOPED_TRACE(testing::Message() << facts(cut).key << " corner " << corner);
             // At its longest, the hardest place to keep the girdle.
             const double width = 8.0 / maximum_ratio(cut);
-            const Polyhedron polyhedron = facets(fancy(cut, 8.0, width, values));
+            const Gem gem = fancy(cut, 8.0, width, values);
+            const Polyhedron polyhedron = facets(gem);
+            EXPECT_GE(girdle_all_round(polyhedron),
+                      (0.25 * gem.girdle_thickness().value()) - kTolerance);
             expect_closed(polyhedron);
             expect_planar(polyhedron, 8.0);
             const Extent extent = extent_of(polyhedron);
