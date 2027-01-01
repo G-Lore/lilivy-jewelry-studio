@@ -70,6 +70,16 @@ keys, `metal` among the unknown ones, and its objects are plain; a
 version 2 file must state `metal` for every object. Its golden file,
 `v2.lilivy`, holds the version 1 design with its Shank in 18k rose gold.
 
+Version 4 states nothing version 3 does not. It marks the files whose gems
+have the facets that are made today: the fancy brilliants' were laid anew
+for #104 and #105, so that what `core::facets` makes of a gem is no longer
+the solid an older file holds of it. In a file older than version 4 a
+gem's solid may therefore be of the earlier layout, as long, wide and high
+as today's and of nearly its volume (`is_earlier_solid_of`), and is then
+made again from the gem. `v3-cuts.lilivy` holds three such gems as the
+version 3 writer saved them. The next change to a cut's facets needs the
+same: a new version, and a file of the cuts as they were.
+
 **Reading.** `load_document` returns the document only when all of the file
 has been read. It builds the document by pushing edits, in an order a locked
 layer cannot refuse: layer 0 renamed and recoloured, the other layers added,

@@ -191,7 +191,8 @@ from a `.lilivy` file.
   manifest of layers and objects read through a SAX handler, and each
   shape in OpenCASCADE's binary B-rep; every length and count checked
   before anything is allocated, every shape checked as a STEP part is:
-  ADR021; format version 3 keeps each gem beside its solid), the gem
+  ADR021; format version 3 keeps each gem beside its solid, and version 4 marks
+  the files whose gems have today's facets), the gem
   solid of `gem.hpp` (`make_gem`: a `core::Gem`'s facets as planar faces
   joined by shared edges into one closed solid, with no sewing; a
   cabochon's dome as the kernel's sphere cut at its base, an oval's

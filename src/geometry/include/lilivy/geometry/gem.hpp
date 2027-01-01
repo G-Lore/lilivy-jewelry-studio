@@ -38,4 +38,12 @@ namespace lilivy::geometry {
 [[nodiscard]] std::expected<bool, GeometryError> is_solid_of(const Shape& shape,
                                                              const core::Gem& gem) noexcept;
 
+/// Whether `shape` may be the solid that an earlier Lilivy, which laid the
+/// facets of some cuts otherwise, made of `gem`: a solid as long, as wide
+/// and as high as its facets in the gem's frame, to a thousandth of its
+/// length, that encloses their volume to a tenth. The layouts so far differ
+/// by 7 % at most. Never true of a cabochon, which has no facets.
+[[nodiscard]] std::expected<bool, GeometryError> is_earlier_solid_of(const Shape& shape,
+                                                                     const core::Gem& gem) noexcept;
+
 }  // namespace lilivy::geometry

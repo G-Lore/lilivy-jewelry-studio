@@ -74,7 +74,9 @@ command can part them:
   version 3, ADR021); on reading, the gem is made again by
   `core::Gem::make`, and a solid that is not its solid refuses the file,
   so that an edited file cannot carry a false carat or a gem away from
-  its stone. The solid read is the file's, checked, not made again.
+  its stone. The solid read is the file's, checked, not made again, but
+  for one of an earlier layout of the facets in a file older than version 4
+  (ADR021).
 - **Cutters (A9) are plain solids with no link to their gem**: a link is
   a feature history by another name (ADR013).
 

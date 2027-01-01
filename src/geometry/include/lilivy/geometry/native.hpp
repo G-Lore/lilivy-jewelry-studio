@@ -34,8 +34,10 @@ namespace lilivy::geometry {
 
 /// The format version this build writes, and the newest it reads. Every
 /// older one is read too: a version 1 file's objects are plain, and no
-/// object of a version 1 or 2 file is a gem.
-inline constexpr std::uint32_t kNativeVersion = 3;
+/// object of a version 1 or 2 file is a gem. Version 4 states nothing more
+/// than version 3: the facets of its gems are laid as they are today, where
+/// an older file may hold solids of an earlier layout.
+inline constexpr std::uint32_t kNativeVersion = 4;
 
 /// The largest `.lilivy` file read, in bytes: 512 MiB, refused unread.
 inline constexpr std::uintmax_t kNativeFileCap = std::uintmax_t{512} * 1024 * 1024;
@@ -88,7 +90,9 @@ inline constexpr std::size_t kNativeNameCap = core::kNameCap;
 /// gem `core::Gem::make` refuses, or one whose solid is not its solid
 /// (`is_solid_of`); or if the layer table refuses its layers (two of
 /// one name). A gem keeps the solid the file holds, checked, not one made
-/// again (ADR022). The document
+/// again (ADR022), but for one in a file older than version 4 whose solid is
+/// of an earlier layout of its facets (`is_earlier_solid_of`): that is made
+/// again from the gem. The document
 /// is returned only when all of the file has been read. `Cancelled` once
 /// `interrupt` is stopped, which is polled between the shapes as they are read,
 /// and while each is meshed.

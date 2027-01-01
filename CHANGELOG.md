@@ -172,7 +172,8 @@ Headings within a section, in this order, omitting any that are empty:
   ribbon. A gem can be moved, rotated and scaled, but union, difference,
   intersection, fillet, chamfer and `metal` refuse a selection that holds
   one: a stone keeps the shape of its cut and is never metal. Files saved
-  now are format version 3, which keeps each gem; older files still open.
+  now are format version 4, which keeps each gem; older files still open, and
+  a gem in one takes the facets its cut is given now.
 - **Cutters.** Select gems and type `cutter` (or press Cutter on the Gems
   tab) for a cutting solid round each: the whole stone with at least 0.05 mm to
   spare round its girdle and under its pavilion, a straight wall rising 2

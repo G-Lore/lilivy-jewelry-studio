@@ -141,6 +141,10 @@ bool spans_dome(const Shape& shape, const core::Gem& gem, const core::Dome& cap)
 /// cabochon the kernel's adaptive integration, held to 1e-9 (`volume`),
 /// meets the cap's closed form. Both far below this.
 constexpr double kVolumeAgreement = 1e-6;
+/// The same for a solid of an earlier layout of the facets, and how far,
+/// against its length, each side of its box may be from today's.
+constexpr double kEarlierVolume = 0.1;
+constexpr double kEarlierBounds = 1e-3;
 
 }  // namespace
 
@@ -208,6 +212,33 @@ std::expected<bool, GeometryError> is_solid_of(const Shape& shape, const core::G
             }
         }
         return true;
+    });
+}
+
+std::expected<bool, GeometryError> is_earlier_solid_of(const Shape& shape,
+                                                       const core::Gem& gem) noexcept {
+    if (!is_solids(shape) || core::dome(gem)) {
+        return false;
+    }
+    const auto enclosed = volume(shape);
+    if (!enclosed) {
+        return std::unexpected(enclosed.error());
+    }
+    return detail::guarded([&]() -> std::expected<bool, GeometryError> {
+        const core::Polyhedron polyhedron = core::facets(gem);
+        const double expected = core::volume(polyhedron);
+        if (std::abs(*enclosed - expected) > expected * kEarlierVolume) {
+            return false;
+        }
+        const gp_Trsf home = detail::placement_of(gem.frame()).Inverted();
+        Bnd_Box facets;
+        for (const core::Point3& corner : polyhedron.positions) {
+            facets.Add(to_pnt(corner).Transformed(home));
+        }
+        const Bnd_Box solid = box_of(detail::ShapeAccess::occt(shape), home);
+        const double slack = kEarlierBounds * gem.size().length().value();
+        return !solid.IsVoid() && solid.CornerMin().Distance(facets.CornerMin()) <= slack &&
+               solid.CornerMax().Distance(facets.CornerMax()) <= slack;
     });
 }
 
