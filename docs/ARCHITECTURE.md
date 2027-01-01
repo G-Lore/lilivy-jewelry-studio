@@ -637,10 +637,10 @@ from a `.lilivy` file.
   row along a curve is, and if eight tries do not keep the gap, the one
   that keeps the most once `core::drop_crowded` has dropped the crowded
   stones is taken. The beads (`core::bead_points`) are cast as the stones
-  are; the seats are cut in one difference, then the beads united in
-  one union, and a union in more pieces than the seats left
-  (`geometry::solid_count`: a bead that missed the metal) is refused;
-  the seats may cut the metal apart, as `cut gems` may.
+  are; the seats are cut in one difference, each bead is looked at to share
+  volume with what they leave (`geometry::which_overlap`), refused if one does
+  not, and the beads are united in one union, refused if it leaves more pieces
+  than the seats did; the seats may cut the metal apart, as `cut gems` may.
   The result replaces the solid with its name, layer and role, the
   stones go on the Gems layer, one group, one undo step.
 - **Depends on:** `geometry`, `render`, `core`, and Qt and KDDockWidgets, both

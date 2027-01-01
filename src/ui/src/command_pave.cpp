@@ -310,10 +310,12 @@ std::expected<Spaced, GeometryError> spaced_layout(const geometry::PlaneOutline&
     return *std::move(best);
 }
 
-/// The beads of a pavé, and a point of each above the metal.
+/// The beads of a pavé, a point of each above the metal, and one of each in it
+/// where no seat has been cut.
 struct Beads {
     std::vector<geometry::Shape> shapes;
     std::vector<core::Point3> tips;
+    std::vector<std::vector<core::Point3>> roots;
 };
 
 /// The beads of `spaced` between its stones, cast by `cast` onto `solid`
@@ -336,6 +338,8 @@ std::expected<Beads, GeometryError> beads_between(const Cast& cast, const JobInp
         const core::Vector3 up = scaled(at->normal, across.value() / 4.0);
         beads.tips.push_back(
             {.x = at->point.x + up.x, .y = at->point.y + up.y, .z = at->point.z + up.z});
+        beads.roots.push_back(
+            {{.x = at->point.x - up.x, .y = at->point.y - up.y, .z = at->point.z - up.z}});
     }
     return beads;
 }
@@ -355,6 +359,18 @@ std::expected<geometry::Shape, GeometryError> raise_beads(const geometry::Shape&
     if (beads.shapes.empty()) {
         return metal;
     }
+    // A bead that missed the metal would be a ball of its own. Each is looked
+    // at before they are united: the pieces of the whole do not always tell, for
+    // another bead may join two that the seats cut apart.
+    const auto held = geometry::which_overlap(metal, beads.shapes, beads.roots, interrupt);
+    if (!held) {
+        return std::unexpected(held.error());
+    }
+    if (!std::ranges::all_of(*held, std::identity{})) {
+        return std::unexpected(
+            refused(core::marked("Message", "A bead would stand apart from '%1': nothing was set"),
+                    target));
+    }
     std::vector<geometry::Shape> parts;
     parts.reserve(beads.shapes.size() + 1);
     parts.push_back(metal);
@@ -365,20 +381,14 @@ std::expected<geometry::Shape, GeometryError> raise_beads(const geometry::Shape&
     if (!united && united.error().kind != GeometryErrorKind::KernelFailure) {
         return united;
     }
-    // The kernel may lose a bead and call the metal it leaves valid.
-    if (!united || !all_stand(*united, beads)) {
+    // The kernel may lose a bead, or leave it beside the metal it runs into, and
+    // call what it made valid.
+    if (!united || geometry::solid_count(*united) > geometry::solid_count(metal) ||
+        !all_stand(*united, beads)) {
         return std::unexpected(refused(
             core::marked("Message",
                          "Not every bead came out on '%1': try a wider gap between the stones"),
             target));
-    }
-    // A bead that missed the metal would be a ball of its own. Counted from
-    // the seats, which may cut the metal apart as `cut gems` may: the beads
-    // must add no piece of their own to what they leave.
-    if (geometry::solid_count(*united) > geometry::solid_count(metal)) {
-        return std::unexpected(
-            refused(core::marked("Message", "A bead would stand apart from '%1': nothing was set"),
-                    target));
     }
     return united;
 }
