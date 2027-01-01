@@ -139,7 +139,7 @@ along y:
   meet in the cleft on the x axis. The one outline that is not convex.
 
 The girdle is flat facets tangent to these curves: where a bezel, a main,
-or a hill between them touches it; where the outline is longest and
+or a hill between them (below) touches it; where the outline is longest and
 widest, so it is exactly the gem's length and width; on both sides of
 every point and of the cleft, which stay sharp; and wherever the curve's
 normal has turned by another 5.625° (a round's 64 facets), unless one of
@@ -156,8 +156,9 @@ table is as high as a round's of the width. A star's tip is on the
 bezels' ridge, nearest the star share of the way from the table's edge to
 the girdle, which leaves no star steeper than the bezels. A lower half's
 tip is on the mains' ridge as far in as on a round as wide, but deeper
-where needed so that no lower half is shallower than the mains. Either
-tip stays inside the girdle and on its own side of the keel.
+where that keeps a lower half from being shallower than the mains; it
+cannot at the corners of a long cushion, where some are, by 0.7° at most.
+Either tip stays inside the girdle and on its own side of the keel.
 
 On a point, two arcs meet, and the facets beside it are laid as each arc
 leaves it. Its own bezel passes through the tips of the two stars beside
@@ -178,12 +179,18 @@ table, notched at the cleft, is then not convex, and the cleft stays a
 crease between the lobes' facets. No face is split into
 triangles.
 
-Where the outline bulges far past the line from a main to a hill (a
-cushion's corners, a heart's lobes, the arcs by a point), the upper and
-lower halves cut the girdle through, which a round's halves only thin:
-at the standard proportions an 8 mm cushion keeps 32 of its 48 girdle
-facets whole, an 8 mm heart 58 of 66
-([#105](https://github.com/G-Lore/lilivy-jewelry-studio/issues/105)).
+The upper and the lower halves thin the girdle between a main and a hill,
+where the outline bulges past the straight line from one to the other: a
+round's keep 0.43 of its thickness at the standard proportions. A hill is
+laid where the bulge on either side of it is the same, so that neither
+half cuts deeper than the other. Where the halves would still leave less
+than a **quarter** of the girdle's thickness (an oval or a cushion much
+longer than wide, a heart's lobes, the arcs by a point), they are raised
+over the hill until they leave that much. The girdle is then thicker
+there than its proportion says: at the standard proportions about twice as
+thick on a heart's lobes and on the longest oval and cushion, and no thicker
+on a pear or a marquise. No girdle is cut through, at any proportions
+a gem can have.
 
 ### Carat estimate
 

@@ -166,10 +166,11 @@ struct Dome {
 /// construction. The girdle's thickness is where the
 /// bezels and the mains meet it (at the eight places GIA measures it) and
 /// where the upper and lower halves meet it between them; between those
-/// points it is a little thinner, as a real girdle's scallops are. On a
-/// fancy brilliant, where the outline bulges far past the line from a
-/// main to a hill (a cushion's corners, a heart's lobes, the arcs by a
-/// point), the halves cut the girdle through (issue #105).
+/// points it is a little thinner, as a real girdle's scallops are. A fancy
+/// brilliant's halves meet where the outline bulges as far past the line
+/// from one main as past the line to the next, and over the edge of the
+/// girdle if need be, so that they and the stars leave a quarter of its
+/// thickness everywhere.
 [[nodiscard]] Polyhedron facets(const Gem& gem);
 
 /// The volume `polyhedron` encloses, in cubic millimetres, by the
