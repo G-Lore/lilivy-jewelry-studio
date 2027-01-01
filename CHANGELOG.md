@@ -468,6 +468,8 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A hole near the edge of a ring leaves the ring's faces whole.** Some came
+  out cut in slices, which a click or a fillet then met one by one.
 - **`halo` says when its stones run into a head.** A head and a halo on one
   stone overlap at the usual gap, and nothing told of it.
 - **A print of united parts says what it weighs.** With a plain prong head

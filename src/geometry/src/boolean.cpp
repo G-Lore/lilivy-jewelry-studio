@@ -85,10 +85,14 @@ int solids_in(const TopoDS_Shape& shape) {
     return count;
 }
 
-/// The volume `shape` encloses, signed as the kernel computes it.
+/// The volume `shape` encloses, signed as the kernel computes it. To a precision
+/// of its own: without one the kernel takes as many steps as it thinks a face
+/// needs, too few for one with a hole near its edge, and a ring bored there
+/// measured a five-hundredth less than it is (#223).
 double enclosed(const TopoDS_Shape& shape) {
+    constexpr double kPrecision = 1e-6;
     GProp_GProps properties;
-    BRepGProp::VolumeProperties(shape, properties);
+    BRepGProp::VolumeProperties(shape, properties, kPrecision);
     return properties.Mass();
 }
 
