@@ -206,12 +206,30 @@ published sizes within 10 %:
 
 | Stone | Published | Estimated | Source |
 |---|---|---|---|
-| Oval 7.96 × 5.6 mm | 1.01 ct | 1.022 ct | International Gem Society, ["Diamond Measurements"](https://www.gemsociety.org/article/diamond-measurements/), updated 2023-05-16 |
-| Marquise 9.83 × 5.05 mm | 1.01 ct | 0.934 ct | the same |
+| Oval 7.96 × 5.6 mm | 1.01 ct | 1.023 ct | International Gem Society, ["Diamond Measurements"](https://www.gemsociety.org/article/diamond-measurements/), updated 2023-05-16 |
+| Marquise 9.83 × 5.05 mm | 1.01 ct | 0.930 ct | the same |
 | Oval 8 × 5.5 mm | 1 ct | 0.996 ct | Brilliant Earth, ["MM to Carat Weight Conversion Charts"](https://www.brilliantearth.com/guides/mm-to-carat-conversion/), updated 2026-12-11 |
 
-No published size for a cushion, a pear or a heart could be checked
-against its source, so those three have no carat reference yet.
+For the pear, the heart and the cushion the same chart (read again as
+updated on 2026-12-16) gives eleven sizes each from 0.5 to 5 ct, rounded
+to half a millimetre but for the cushion's. Rounding alone moves a weight
+by more than 10 %, so the whole chart is compared, by the mean of
+estimated over published weight. Two rows are left out as misprints, out
+of step with those beside them: the 4.5 ct pear (15 × 7 mm) and the 4.5 ct
+heart (11.5 × 7.5 mm).
+
+| Cut | Rows | Mean | Lightest | Heaviest |
+|---|---|---|---|---|
+| Pear | 10 | 1.03 | 1.00 (2 ct) | 1.09 (4 ct) |
+| Heart | 10 | 0.91 | 0.86 (1 ct) | 0.98 (2 ct) |
+| Cushion | 11 | 0.85 | 0.81 (0.5 ct) | 0.91 (2.5 ct) |
+
+The pear and the heart are within 10 %. A **cushion is estimated 15 % too
+light**: the project cuts it to a round's proportions, 61.2 % of its width
+deep, where cushions on sale are 61 to 68 % deep (International Gem
+Society, above). Depth does not explain it all: with a 43° pavilion, the
+steepest in the range, an 8 mm cushion weighs 4 % more
+([#231](https://github.com/G-Lore/lilivy-jewelry-studio/issues/231)).
 
 ## The step cuts
 

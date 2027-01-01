@@ -734,6 +734,64 @@ TEST(FancyFacets, CaratsAgainstPublishedSizes) {
     EXPECT_NEAR(estimate_carat(fancy(Cut::Oval, 8.0, 5.5)).value(), 1.0, 0.1);
 }
 
+struct Published {
+    double length;
+    double width;
+    double carats;
+};
+
+/// The mean, over `chart`, of the estimated against the published weight.
+double estimated_over_published(Cut cut, const std::vector<Published>& chart) {
+    double sum = 0.0;
+    for (const Published& stone : chart) {
+        sum += estimate_carat(fancy(cut, stone.length, stone.width)).value() / stone.carats;
+    }
+    return sum / static_cast<double>(chart.size());
+}
+
+// Brilliant Earth's chart (above, updated 2026-12-16), whole but for two
+// rows out of step with those beside them: a 4.5 ct pear of 15 x 7 mm and a
+// 4.5 ct heart of 11.5 x 7.5 mm. Its sizes are rounded to half a millimetre,
+// which moves a weight by over 10 %: so the mean of them all.
+TEST(FancyFacets, CaratsAgainstAPublishedChart) {
+    EXPECT_NEAR(estimated_over_published(Cut::Pear, {{7.0, 4.5, 0.5},
+                                                     {9.0, 5.5, 1.0},
+                                                     {9.5, 6.0, 1.25},
+                                                     {10.0, 6.5, 1.5},
+                                                     {11.0, 7.0, 2.0},
+                                                     {12.0, 7.5, 2.5},
+                                                     {13.0, 8.0, 3.0},
+                                                     {13.5, 8.5, 3.5},
+                                                     {14.5, 9.0, 4.0},
+                                                     {15.5, 9.5, 5.0}}),
+                1.0, 0.1);
+    EXPECT_NEAR(estimated_over_published(Cut::Heart, {{5.5, 5.0, 0.5},
+                                                      {7.0, 6.0, 1.0},
+                                                      {7.6, 6.5, 1.25},
+                                                      {8.0, 7.0, 1.5},
+                                                      {9.0, 8.0, 2.0},
+                                                      {9.5, 8.5, 2.5},
+                                                      {10.0, 9.0, 3.0},
+                                                      {10.5, 9.5, 3.5},
+                                                      {11.0, 10.0, 4.0},
+                                                      {12.0, 10.5, 5.0}}),
+                1.0, 0.1);
+    // Cut to a round's proportions, a cushion is lighter than those on sale
+    // (docs/gems.md, #231): this holds the estimate where it is known to be.
+    EXPECT_NEAR(estimated_over_published(Cut::Cushion, {{4.5, 4.5, 0.5},
+                                                        {5.7, 5.7, 1.0},
+                                                        {6.2, 6.2, 1.25},
+                                                        {6.5, 6.5, 1.5},
+                                                        {7.3, 7.3, 2.0},
+                                                        {8.0, 8.0, 2.5},
+                                                        {8.3, 8.3, 3.0},
+                                                        {8.7, 8.7, 3.5},
+                                                        {9.0, 9.0, 4.0},
+                                                        {9.5, 9.5, 4.5},
+                                                        {10.0, 10.0, 5.0}}),
+                0.85, 0.02);
+}
+
 // A marquise whose points' sides turn by a hair less than a whole number
 // of the girdle's 5.625° steps: that step's tangent touches the arc a hair
 // beside the point, and must not add a sliver facet there. With the width
