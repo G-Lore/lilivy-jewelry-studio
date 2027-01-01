@@ -185,9 +185,10 @@ solid. Made from the prongs' seats, round a round centre it is a
 torus.
 
 A head on the same centre puts its prongs a wire's radius off the
-centre's girdle, into a halo set at the default gap: the halo frame and
-the head are made apart, and nothing checks the one against the other
-yet (#137).
+centre's girdle, into a halo set at the default gap. The halo frame and the
+head are made apart, and may be: a halo's own frame can hold the centre
+too. So `halo` looks whether its stones run into a solid that is there and
+says into which, and it is for the person to say which one goes.
 
 A 1.5 mm round centre with 0.8 mm stones takes 8; a 6.5 mm round with
 1.3 mm stones takes 17. When the frame was written, a halo of 1 mm

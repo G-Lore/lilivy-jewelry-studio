@@ -27,6 +27,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -220,6 +221,57 @@ constexpr int kRatioDigits = 3;
 /// centre lies on the chords between the samples, which stand off a 5 mm
 /// radius by 0.06 µm.
 constexpr Millimetres kAlongStep{0.05};
+
+/// Points in the round brilliant `gem`, near enough to each other that a prong
+/// or a rail which runs about a tenth of a millimetre into it holds one: its
+/// girdle's outline, the same drawn in to the middle, and the same again up the
+/// crown to the table and down the pavilion to the culet, just inside them.
+std::vector<core::Point3> points_in(const core::Gem& gem) {
+    /// The outline drawn in to `share` of itself, `z` above the girdle.
+    struct Level {
+        double share;
+        double z;
+    };
+    const core::ProportionValues& cut = gem.proportions().values();
+    const double radius = gem.size().width().value() / 2.0;
+    const auto slope = [](core::Degrees angle) {
+        constexpr double kHalfTurn = 180.0;
+        return std::tan(angle.value() * std::numbers::pi / kHalfTurn);
+    };
+    const double table = radius * (1.0 - cut.table) * slope(cut.crown_angle);
+    const double culet = -radius * slope(cut.pavilion_angle);
+    // The circle in the table, which is as wide as it says across its eight
+    // corners.
+    const double flat = cut.table * std::cos(std::numbers::pi / 8.0);
+    std::vector<Level> levels{{.share = 1.0, .z = 0.0}};
+    constexpr double kApart = 0.25;
+    constexpr int kFewest = 4;
+    constexpr double kShortOfTheMiddle = 0.95;
+    const int steps = std::max(kFewest, static_cast<int>(std::ceil(radius / kApart)));
+    for (int step = 1; step <= steps; ++step) {
+        const double in = std::min(static_cast<double>(step) / steps, kShortOfTheMiddle);
+        levels.push_back({.share = 1.0 - in, .z = 0.0});
+        levels.push_back({.share = 1.0 - in, .z = in * culet});
+        levels.push_back({.share = std::lerp(1.0, flat, in), .z = in * table});
+    }
+    const core::Outline outline = core::girdle_outline(gem);
+    std::vector<core::Point3> inside;
+    inside.reserve(levels.size() * outline.points.size());
+    for (const Level& level : levels) {
+        std::ranges::transform(
+            outline.points, std::back_inserter(inside), [&gem, &level](const core::Point2& point) {
+                return gem.frame().place(
+                    {.x = level.share * point.x, .y = level.share * point.y, .z = level.z});
+            });
+    }
+    return inside;
+}
+
+/// Whether `point` is in `box`, or on it.
+bool in_box(const core::Aabb& box, const core::Point3& point) {
+    return box.min.x <= point.x && point.x <= box.max.x && box.min.y <= point.y &&
+           point.y <= box.max.y && box.min.z <= point.z && point.z <= box.max.z;
+}
 
 /// The line the log gives for `count` seats cut in `metal`, and the gems
 /// named `missing`, which do not touch it and have none: the first few by
@@ -1568,11 +1620,13 @@ void CommandPanel::run_halo(const ParsedCommand& command) {
     const core::LayerId gems_layer = gems_existing.value_or(layers.next_id());
     const core::LayerId settings_layer = settings_existing.value_or(
         core::LayerId{layers.next_id().value() + (gems_existing ? 0U : 1U)});
-    const QString done = tr("Added a halo of %1 stones about '%2'")
-                             .arg(QString::number(layout->stones.size()),
-                                  QString::fromStdString(centre_object.name));
-    run_edit_job(
-        tr("Halo"), {},
+    const std::vector<geometry::ObjectId> near = solids_near(layout->stones);
+    std::vector<std::string> near_names;
+    near_names.reserve(near.size());
+    std::ranges::transform(near, std::back_inserter(near_names),
+                           [this](geometry::ObjectId id) { return selected_object(id).name; });
+    run_logged_job(
+        tr("Halo"), near,
         [order =
              HaloOrder{
                  .centre = *centre,
@@ -1585,11 +1639,19 @@ void CommandPanel::run_halo(const ParsedCommand& command) {
                  .gems_layer = gems_layer,
                  .settings_layer = settings_layer,
                  .add_gems = !gems_existing,
-                 .add_settings = !settings_existing}](std::span<const JobInput> /*inputs*/,
-                                                      const geometry::Interrupt& interrupt) {
-            return halo_edit(order, interrupt);
-        },
-        done);
+                 .add_settings = !settings_existing,
+                 .centre_name = centre_object.name,
+                 .near_names = std::move(near_names)}](std::span<const JobInput> inputs,
+                                                       const geometry::Interrupt& interrupt)
+            -> std::expected<LoggedEdit, geometry::GeometryError> {
+            auto edit = halo_edit(order, interrupt);
+            if (!edit) {
+                return std::unexpected(std::move(edit).error());
+            }
+            return halo_line(order, inputs, interrupt).transform([&edit](QString line) {
+                return LoggedEdit{.edit = *std::move(edit), .done = std::move(line)};
+            });
+        });
 }
 
 std::expected<Edit, geometry::GeometryError> CommandPanel::halo_edit(
@@ -1602,9 +1664,10 @@ std::expected<Edit, geometry::GeometryError> CommandPanel::halo_edit(
     if (order.add_settings) {
         parts.push_back(add_standard_layer(StandardLayer::Settings));
     }
-    // The frame's union is most of the job: half of it, the stones'
-    // meshes the other half.
-    interrupt.stage(0, 2);
+    // A stage for the frame's union, one for the stones' meshes, and one for
+    // each solid the stones are then looked for in (`halo_line`).
+    const std::size_t stages = order.near_names.size() + 2;
+    interrupt.stage(0, stages);
     const auto frame = geometry::make_halo_frame(order.centre, order.halo, order.prongs, interrupt);
     if (!frame) {
         if (frame.error().kind == geometry::GeometryErrorKind::Cancelled) {
@@ -1615,7 +1678,7 @@ std::expected<Edit, geometry::GeometryError> CommandPanel::halo_edit(
             .message = core::Message{core::marked("Message", "No halo frame: %1"),
                                      frame.error().message}});
     }
-    interrupt.stage(1, 2);
+    interrupt.stage(1, stages);
     for (std::size_t index = 0; index < order.stones.size(); ++index) {
         if (interrupt.stopped()) {
             return std::unexpected(geometry::GeometryError{
@@ -1638,6 +1701,77 @@ std::expected<Edit, geometry::GeometryError> CommandPanel::halo_edit(
     parts.push_back(*std::move(added));
     // One edit, one undo step, the layers with them.
     return Edit::group(std::move(parts));
+}
+
+std::vector<geometry::ObjectId> CommandPanel::solids_near(std::span<const core::Gem> stones) const {
+    core::Aabb about{.min = stones.front().frame().origin(),
+                     .max = stones.front().frame().origin()};
+    for (const core::Gem& stone : stones) {
+        for (const core::Point3& point : points_in(stone)) {
+            about.min = {.x = std::min(about.min.x, point.x),
+                         .y = std::min(about.min.y, point.y),
+                         .z = std::min(about.min.z, point.z)};
+            about.max = {.x = std::max(about.max.x, point.x),
+                         .y = std::max(about.max.y, point.y),
+                         .z = std::max(about.max.z, point.z)};
+        }
+    }
+    std::vector<geometry::ObjectId> near;
+    for (const geometry::Object& object : document_->document().model().objects()) {
+        const auto box = core::bounds(object.mesh);
+        const bool meets = box && box->min.x <= about.max.x && about.min.x <= box->max.x &&
+                           box->min.y <= about.max.y && about.min.y <= box->max.y &&
+                           box->min.z <= about.max.z && about.min.z <= box->max.z;
+        if (meets && core::body_role(object.role) && geometry::is_solids(object.shape)) {
+            near.push_back(object.id);
+        }
+    }
+    return near;
+}
+
+std::expected<QString, geometry::GeometryError> CommandPanel::halo_line(
+    const HaloOrder& order, std::span<const JobInput> near, const geometry::Interrupt& interrupt) {
+    QString done =
+        tr("Added a halo of %1 stones about '%2'")
+            .arg(QString::number(order.stones.size()), QString::fromStdString(order.centre_name));
+    std::vector<core::Point3> points;
+    for (const core::Gem& stone : order.stones) {
+        std::ranges::copy(points_in(stone), std::back_inserter(points));
+    }
+    QStringList met;
+    QStringList unknown;
+    for (std::size_t index = 0; index < near.size(); ++index) {
+        interrupt.stage(index + 2, near.size() + 2);
+        // The kernel looks at the solid's every face for each point: only at
+        // those in its box.
+        std::vector<core::Point3> close;
+        if (const auto box = core::bounds(near[index].mesh)) {
+            std::ranges::copy_if(points, std::back_inserter(close),
+                                 [&box](const core::Point3& point) { return in_box(*box, point); });
+        }
+        const auto inside = geometry::points_inside(near[index].shape, close, interrupt);
+        const QString name = u"'%1'"_s.arg(QString::fromStdString(order.near_names[index]));
+        if (!inside && inside.error().kind == geometry::GeometryErrorKind::Cancelled) {
+            return std::unexpected(inside.error());
+        }
+        if (!inside) {
+            unknown.append(name);  // The halo is made all the same.
+        } else if (std::ranges::any_of(*inside, std::identity{})) {
+            met.append(name);
+        }
+    }
+    if (!met.isEmpty()) {
+        done =
+            tr("%1. %2").arg(done, tr("Its stones run into %1: set the halo further out, or leave "
+                                      "that part out")
+                                       .arg(met.join(u", "_s)));
+    }
+    if (!unknown.isEmpty()) {
+        done = tr("%1. %2").arg(
+            done,
+            tr("Whether its stones run into %1 could not be told").arg(unknown.join(u", "_s)));
+    }
+    return done;
 }
 
 void CommandPanel::run_gems_along(const ParsedCommand& command) {

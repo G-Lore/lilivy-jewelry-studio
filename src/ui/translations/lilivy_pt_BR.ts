@@ -3299,6 +3299,14 @@
         <source>%1 gems do not touch &apos;%2&apos; and have no seat: %3</source>
         <translation>%1 gemas não tocam “%2” e não têm assento: %3</translation>
     </message>
+    <message>
+        <source>Its stones run into %1: set the halo further out, or leave that part out</source>
+        <translation>Suas pedras batem em %1: afaste mais o halo ou retire essa peça</translation>
+    </message>
+    <message>
+        <source>Whether its stones run into %1 could not be told</source>
+        <translation>Não foi possível saber se suas pedras batem em %1</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::DocumentController</name>
