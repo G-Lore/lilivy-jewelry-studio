@@ -285,6 +285,10 @@ Document design_of_cuts(std::span<const core::Cut> cuts) {
 /// facets of the fancy brilliants were laid anew.
 constexpr std::array kCutsOfVersion3{core::Cut::Oval, core::Cut::Marquise, core::Cut::Heart};
 
+/// The cuts of `v4-cuts.lilivy`: every one whose facets version 4 laid anew.
+constexpr std::array kCutsOfVersion4{core::Cut::Oval, core::Cut::Pear, core::Cut::Marquise,
+                                     core::Cut::Cushion, core::Cut::Heart};
+
 /// That `read` holds a gem of each of `cuts`, each on the solid that is made
 /// of it today.
 void expect_cuts(const Document& read, std::span<const core::Cut> cuts) {
@@ -753,6 +757,16 @@ TEST_F(Native, ReadsTheCutsOfAVersion3File) {
     expect_cuts(*read, kCutsOfVersion3);
 }
 
+// And one saved by version 4. If this fails once the facets of a cut are
+// laid otherwise, designs that hold one no longer open: the format needs a
+// new version (ADR021).
+TEST_F(Native, ReadsTheCutsOfAVersion4File) {
+    const auto read = load_document(
+        std::filesystem::path{LILIVY_TEST_DATA_DIR} / "native" / "v4-cuts.lilivy", kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    expect_cuts(*read, kCutsOfVersion4);
+}
+
 // A solid whose facets are laid a little otherwise than its gem's is one an
 // older Lilivy may have made: made again in a file of its version, and
 // refused in one of this version. One of another size is refused in both.
@@ -787,6 +801,15 @@ TEST_F(Native, DISABLED_WriteTheGoldenFileOfThisVersion) {
     const auto path = golden(kNativeVersion);
     ASSERT_FALSE(std::filesystem::exists(path)) << path << " is kept as it was first written";
     const auto saved = save_document(path, design_with_gem());
+    ASSERT_TRUE(saved.has_value()) << saved.error().message.text();
+}
+
+// The same for the file of every cut whose facets that version laid anew.
+TEST_F(Native, DISABLED_WriteTheCutsOfThisVersion) {
+    const auto path = std::filesystem::path{LILIVY_TEST_DATA_DIR} / "native" /
+                      std::format("v{}-cuts.lilivy", kNativeVersion);
+    ASSERT_FALSE(std::filesystem::exists(path)) << path << " is kept as it was first written";
+    const auto saved = save_document(path, design_of_cuts(kCutsOfVersion4));
     ASSERT_TRUE(saved.has_value()) << saved.error().message.text();
 }
 
