@@ -769,22 +769,51 @@ Tangent toward(const Fancy& fancy, double stretched) {
     std::abort();  // A fancy brilliant only.
 }
 
+/// Enough halvings to find a place to far below `kCoincidence`.
+constexpr std::size_t kHalvings = 60;
+
+/// Where the facets of `fancy` (a heart's half at +y) are laid round its
+/// girdle, counter-clockwise: the bezels and the mains on `mains`, and the
+/// halves between two of them meeting on the hill between, the hill at each
+/// index after the main there.
+struct Layout {
+    std::vector<Tangent> mains;
+    std::vector<Tangent> hills;
+};
+
+/// The mains, one every 45° as `toward` stretches them, and the hills half
+/// way between.
+Layout layout_of(const Fancy& fancy) {
+    const bool half = fancy.cut == Cut::Heart;
+    const std::size_t gaps = half ? kHeartHalfMains - 1 : kSymmetry;
+    const double step = 2.0 * kPi / static_cast<double>(kSymmetry);
+    const double half_step = step / 2.0;
+    Layout layout;
+    for (std::size_t index = 0; index < gaps; ++index) {
+        const double angle = step * static_cast<double>(index);
+        layout.mains.push_back(toward(fancy, angle));
+        layout.hills.push_back(toward(fancy, angle + half_step));
+    }
+    if (half) {
+        layout.mains.push_back(toward(fancy, kPi));
+    }
+    return layout;
+}
+
 /// The tangents the girdle facets of `fancy` (a heart's half at +y) are
 /// laid on: where the bezels, the mains and the halves between them touch
-/// it, as on a round; the two sides of every corner; and where the normal
-/// turns by every 5.625° on its curves, but for any within half that of
-/// one of those.
-std::vector<Tangent> girdle_tangents(const Fancy& fancy) {
+/// it, `layout`; the two sides of every corner; and where the normal turns
+/// by every 5.625° on its curves, but for any within half that of one of
+/// those.
+std::vector<Tangent> girdle_tangents(const Fancy& fancy, const Layout& layout) {
     const double step = 2.0 * kPi / static_cast<double>(kGirdleTangents);
     std::vector<Tangent> laid;
-    if (fancy.cut != Cut::RoundBrilliant) {
-        const std::size_t places = 2 * (fancy.cut == Cut::Heart ? kHeartHalfMains - 1 : kSymmetry);
-        const double half_step = kPi / static_cast<double>(kSymmetry);
-        for (std::size_t index = 0; index <= places; ++index) {
-            const Tangent tangent = toward(fancy, half_step * static_cast<double>(index));
-            if (!tangent.corner && (index < places || fancy.cut == Cut::Heart)) {
-                laid.push_back(tangent);
-            }
+    for (std::size_t index = 0; index < layout.mains.size(); ++index) {
+        if (!layout.mains.at(index).corner) {
+            laid.push_back(layout.mains.at(index));
+        }
+        if (index < layout.hills.size()) {
+            laid.push_back(layout.hills.at(index));
         }
     }
     // The longest and widest places, where no laid tangent already touches.
@@ -841,9 +870,6 @@ double inset_nearest(const Tangent& first, const Tangent& second, const Point2& 
                       least, most);
 }
 
-/// Enough halvings to find a tip to far below `kCoincidence`.
-constexpr std::size_t kHalvings = 60;
-
 /// Where, between `good` (an inset `wrong` refuses not) and `bad` (one it
 /// refuses), `wrong` begins to refuse: the last inset found that it does
 /// not, after `kHalvings` halvings.
@@ -854,6 +880,28 @@ double last_good(double good, double bad, const Wrong& wrong) {
         (wrong(middle) ? bad : good) = middle;
     }
     return good;
+}
+
+/// How many places between two insets are tried for one that will do.
+constexpr std::size_t kTries = 32;
+
+/// The inset nearest `from`, on the way to `to`, that `wrong` does not
+/// refuse; none if it refuses every one tried.
+template <typename Wrong>
+std::optional<double> first_good(double from, double to, const Wrong& wrong) {
+    if (!wrong(from)) {
+        return from;
+    }
+    double refused = from;
+    for (std::size_t tried = 1; tried <= kTries; ++tried) {
+        const double at =
+            from + ((to - from) * static_cast<double>(tried) / static_cast<double>(kTries));
+        if (!wrong(at)) {
+            return last_good(at, refused, wrong);
+        }
+        refused = at;
+    }
+    return std::nullopt;
 }
 
 /// How far in the ridge of `first` and `second` crosses the line through
@@ -913,6 +961,111 @@ double inset_within_chords(const Tangent& first, const Tangent& second, const Ta
     return least;
 }
 
+/// The outline of `fancy`, the polygon the girdle facets on `tangents`
+/// make; a heart's half at +y, closed along y = 0.
+Polygon2 girdle_polygon(const Fancy& fancy, const std::vector<Tangent>& tangents) {
+    const double reach = fancy.length;
+    Polygon2 polygon{{.x = -reach, .y = -reach},
+                     {.x = reach, .y = -reach},
+                     {.x = reach, .y = reach},
+                     {.x = -reach, .y = reach}};
+    const double on_line = kOnPlane * fancy.length;
+    for (const Tangent& tangent : tangents) {
+        clip(polygon, line_of(tangent), on_line);
+    }
+    if (fancy.cut == Cut::Heart) {
+        clip(polygon, {.normal_x = 0.0, .normal_y = -1.0, .offset = 0.0}, on_line);
+    }
+    return polygon;
+}
+
+/// The least a star leaves of the crown's half of the girdle's thickness,
+/// where it cuts deepest. Less than a round's halves leave: 0.43 of it at
+/// the standard proportions.
+constexpr double kGirdleLeft = 0.25;
+
+/// A fancy brilliant's crown (`up` 1) or its pavilion (`up` −1): half the
+/// girdle's thickness, and how far its bezels or its mains rise away from
+/// the girdle plane for each millimetre in.
+struct Flank {
+    double up;
+    double half_girdle;
+    double slope;
+};
+
+/// The point above (`x`, `y`) of the girdle plane, `rise` beyond the edge
+/// of the girdle.
+Point3 raised(const Flank& flank, double x, double y, double rise) noexcept {
+    return {.x = x, .y = y, .z = flank.up * (flank.half_girdle + rise)};
+}
+
+/// How far beyond the edge of the girdle `point` is.
+double rise_of(const Flank& flank, const Point3& point) noexcept {
+    return (flank.up * point.z) - flank.half_girdle;
+}
+
+/// How far `plane` leaves the girdle standing, from the girdle plane, where
+/// it cuts `outline` deepest.
+double girdle_left(const Plane& plane, const Polygon2& outline) {
+    double least = std::numeric_limits<double>::infinity();
+    for (const Point2& point : outline) {
+        const double reach = (plane.normal.x * point.x) + (plane.normal.y * point.y);
+        least = std::min(least, (plane.offset - reach) / std::abs(plane.normal.z));
+    }
+    return least;
+}
+
+/// The stretch of girdle between two mains: the mains, the hill between
+/// them, and the tangent each main meets the other with (`facing`).
+struct Gap {
+    Tangent main;
+    Tangent next;
+    Tangent hill;
+    Tangent main_side;
+    Tangent next_side;
+};
+
+/// Whether `main` lies on a point, where the outline leaves it otherwise
+/// than the main faces: `side` is the tangent it leaves by.
+bool on_point(const Tangent& main, const Tangent& side) noexcept {
+    return main.normal_x != side.normal_x || main.normal_y != side.normal_y;
+}
+
+/// The plane of the bezel or the main that touches the girdle at `main`:
+/// at the flank's slope; or, on a point, through `tip`, where the stars or
+/// the lower halves beside it meet the halves, as every bezel and main of a
+/// round does of itself. That is shallower.
+Plane main_plane(const Flank& flank, const Tangent& main, const Tangent& side, const Point3& tip) {
+    double slope = flank.slope;
+    if (on_point(main, side)) {
+        slope = rise_of(flank, tip) /
+                ((main.normal_x * (main.x - tip.x)) + (main.normal_y * (main.y - tip.y)));
+    }
+    const double norm = std::hypot(slope, 1.0);
+    return plane_at({.x = slope * main.normal_x / norm,
+                     .y = slope * main.normal_y / norm,
+                     .z = flank.up / norm},
+                    raised(flank, main.x, main.y, 0.0));
+}
+
+/// Where `bezel`, which touches the girdle at `main`, reaches the height
+/// `z`, straight in from there: a corner of the table.
+Point3 corner_of_table(const Plane& bezel, const Tangent& main, double z) noexcept {
+    const double lean = (bezel.normal.x * main.normal_x) + (bezel.normal.y * main.normal_y);
+    const double at_main = (bezel.normal.x * main.x) + (bezel.normal.y * main.y);
+    const double in = (at_main + (bezel.normal.z * z) - bezel.offset) / lean;
+    return {.x = main.x - (in * main.normal_x), .y = main.y - (in * main.normal_y), .z = z};
+}
+
+/// The two halves between the mains of `gap`, meeting at `tip` and, at the
+/// edge of the girdle, on the hill.
+std::array<Plane, 2> halves_between(const Flank& flank, const Gap& gap, const Point3& tip,
+                                    const Point3& inside) noexcept {
+    const Point3 hill = raised(flank, gap.hill.x, gap.hill.y, 0.0);
+    return {plane_through(raised(flank, gap.main.x, gap.main.y, 0.0), tip, hill, inside),
+            plane_through(tip, raised(flank, gap.next.x, gap.next.y, 0.0), hill, inside)};
+}
+
 /// The planes of the fancy brilliant `fancy` with a girdle `girdle` thick
 /// and `proportions` (fractions of its width), girdle first, then crown,
 /// then pavilion; for `upper_half`, a heart's half at +y, the plane y = 0
@@ -923,126 +1076,123 @@ std::vector<Plane> fancy_planes(const Fancy& fancy, double girdle,
     const double half_girdle = girdle / 2.0;
     const double crown = radians(proportions.crown_angle.value());
     const double pavilion = radians(proportions.pavilion_angle.value());
+    const Flank above{.up = 1.0, .half_girdle = half_girdle, .slope = std::tan(crown)};
+    const Flank below{.up = -1.0, .half_girdle = half_girdle, .slope = std::tan(pavilion)};
     // The crown as high, from the girdle to the table, as a round's of the
     // width: the bezels reach the table this far in from the girdle.
     const double table_inset = half_width * (1.0 - proportions.table);
-    const double table_height = half_girdle + (table_inset * std::tan(crown));
-    const double step = 2.0 * kPi / static_cast<double>(kSymmetry);
-    const double half_step = step / 2.0;
+    const double table_height = half_girdle + (table_inset * above.slope);
+    const double half_step = kPi / static_cast<double>(kSymmetry);
     // How far in from the girdle, square to the mains, a round brilliant as
     // wide has its lower halves' tips.
     const double lower_inset =
         (1.0 - ((1.0 - proportions.lower_half) * std::cos(half_step))) * half_width;
     const Point3 inside{
         .x = layout_centre(fancy), .y = upper_half ? fancy.width / 4.0 : 0.0, .z = 0.0};
-    const std::size_t mains = upper_half ? kHeartHalfMains : kSymmetry;
-    const std::size_t pairs = upper_half ? kHeartHalfMains - 1 : kSymmetry;
     // A star's tip stays clear of the table and of the girdle.
     constexpr double kClear = 0.05;
 
+    const Layout layout = layout_of(fancy);
+    const std::vector<Tangent> tangents = girdle_tangents(fancy, layout);
+    const Polygon2 outline = girdle_polygon(fancy, tangents);
     std::vector<Plane> planes;
     if (upper_half) {
         planes.push_back({.normal = {.x = 0.0, .y = -1.0, .z = 0.0}, .offset = 0.0});
     }
-    for (const Tangent& tangent : girdle_tangents(fancy)) {
+    for (const Tangent& tangent : tangents) {
         const Line line = line_of(tangent);
         planes.push_back(
             {.normal = {.x = line.normal_x, .y = line.normal_y, .z = 0.0}, .offset = line.offset});
     }
-
-    std::vector<Tangent> at_mains;
-    at_mains.reserve(mains);
-    for (std::size_t index = 0; index < mains; ++index) {
-        at_mains.push_back(toward(fancy, step * static_cast<double>(index)));
-    }
-    const auto next_of = [&](std::size_t index) { return (index + 1) % at_mains.size(); };
-    const auto on_girdle = [](const Tangent& tangent, double z) {
-        return Point3{.x = tangent.x, .y = tangent.y, .z = z};
-    };
-
     planes.push_back({.normal = {.x = 0.0, .y = 0.0, .z = 1.0}, .offset = table_height});
-    std::ranges::transform(at_mains, std::back_inserter(planes), [&](const Tangent& main) {
-        return plane_at({.x = std::sin(crown) * main.normal_x,
-                         .y = std::sin(crown) * main.normal_y,
-                         .z = std::cos(crown)},
-                        on_girdle(main, half_girdle));
-    });
-    // The table's corners lie on the bezels, at the table's height, straight
-    // up each bezel from where it touches the girdle.
-    const auto table_corner = [&](const Tangent& main) {
-        return Point2{.x = main.x - (table_inset * main.normal_x),
-                      .y = main.y - (table_inset * main.normal_y)};
-    };
+
+    std::vector<Plane> bezels;
     std::vector<Plane> stars;
     std::vector<Plane> upper_halves;
+    std::vector<Plane> lower_mains;
     std::vector<Plane> lower_halves;
-    for (std::size_t index = 0; index < pairs; ++index) {
-        const Tangent& main = at_mains.at(index);
-        const Tangent& next = at_mains.at(next_of(index));
-        const Tangent hill = toward(fancy, (step * static_cast<double>(index)) + half_step);
-        // A main on a corner meets its neighbour as the arc leaving it does.
-        const Tangent main_side = facing(fancy, main, next);
-        const Tangent next_side = facing(fancy, next, main);
+    for (std::size_t index = 0; index < layout.hills.size(); ++index) {
+        const Tangent& main = layout.mains.at(index);
+        const Tangent& next = layout.mains.at((index + 1) % layout.mains.size());
+        const Gap gap{.main = main,
+                      .next = next,
+                      .hill = layout.hills.at(index),
+                      .main_side = facing(fancy, main, next),
+                      .next_side = facing(fancy, next, main)};
+        const Tangent& hill = gap.hill;
 
         // The star's tip, where two bezels and two upper halves meet: on the
         // bezels' ridge, nearest the share `star` of the way from the
-        // table's edge to the girdle, as GIA measures a star; but lower, if
-        // need be, so that no star is steeper than the bezels beside it.
-        const Point2 first_corner = table_corner(main);
-        const Point2 second_corner = table_corner(next);
+        // table's edge to the girdle, as GIA measures a star.
+        const auto star_tip_at = [&](double inset) {
+            const Point2 at = ridge_at(gap.main_side, gap.next_side, inset);
+            return raised(above, at.x, at.y, inset * above.slope);
+        };
+        const auto table_corner_at = [&](const Tangent& touched, const Tangent& side,
+                                         const Point3& tip) {
+            return corner_of_table(main_plane(above, touched, side, tip), touched, table_height);
+        };
+        const auto star_through = [&](const Point3& tip) {
+            return plane_through(table_corner_at(main, gap.main_side, tip),
+                                 table_corner_at(next, gap.next_side, tip), tip, inside);
+        };
+        // The middle of the table's edge, a corner of it on a point taken
+        // where the ridge of the arcs that meet there reaches the table.
+        const auto straight_in = [&](const Tangent& from, const Tangent& side) {
+            const double inset =
+                table_inset / ((from.normal_x * side.normal_x) + (from.normal_y * side.normal_y));
+            return Point2{.x = from.x - (inset * from.normal_x),
+                          .y = from.y - (inset * from.normal_y)};
+        };
+        const Point2 first_corner = straight_in(main, gap.main_side);
+        const Point2 second_corner = straight_in(next, gap.next_side);
         const Point2 edge{.x = (first_corner.x + second_corner.x) / 2.0,
                           .y = (first_corner.y + second_corner.y) / 2.0};
         const Point2 star_target{.x = edge.x + (proportions.star * (hill.x - edge.x)),
                                  .y = edge.y + (proportions.star * (hill.y - edge.y))};
-        const auto star_at = [&](double inset) {
-            const Point2 at = ridge_at(main_side, next_side, inset);
-            return Point3{.x = at.x, .y = at.y, .z = half_girdle + (inset * std::tan(crown))};
-        };
-        const auto star_through = [&](const Point3& tip) {
-            return plane_through({.x = first_corner.x, .y = first_corner.y, .z = table_height},
-                                 {.x = second_corner.x, .y = second_corner.y, .z = table_height},
-                                 tip, inside);
-        };
-        const auto steeper_than_crown = [&](double inset) {
-            return star_through(star_at(inset)).normal.z < std::cos(crown);
-        };
         // Never so low that it lies outside the girdle between the main and
         // the hill, or the hill and the next main, which would turn an upper
         // half over.
-        const double lowest =
-            inset_within_chords(main_side, next_side, main, hill, next) + (kClear * table_inset);
+        const double lowest = inset_within_chords(gap.main_side, gap.next_side, main, hill, next) +
+                              (kClear * table_inset);
         // On a long or pointed cut the chords can hold it farther in than
         // the table's edge: then it lies there, at `lowest`.
-        double star_inset = inset_nearest(main_side, next_side, star_target, lowest,
-                                          std::max(lowest, (1.0 - kClear) * table_inset));
-        if (steeper_than_crown(star_inset)) {
-            star_inset = last_good(lowest, star_inset, steeper_than_crown);
-        }
-        const Point3 tip = star_at(star_inset);
+        const double highest = std::max(lowest, (1.0 - kClear) * table_inset);
+        // Nor, by a point, so low that the star comes down to the girdle, or
+        // that the point's bezel, which the tip makes shallower, no longer
+        // reaches past the corners of the table beside its own.
+        const auto short_of = [&](const Tangent& touched, const Point3& own, const Point3& other) {
+            return ((own.x - other.x) * touched.normal_x) + ((own.y - other.y) * touched.normal_y) <
+                   kClear * table_inset;
+        };
+        const auto star_too_low = [&](double inset) {
+            const Point3 tip = star_tip_at(inset);
+            const Point3 first = table_corner_at(main, gap.main_side, tip);
+            const Point3 second = table_corner_at(next, gap.next_side, tip);
+            return (on_point(main, gap.main_side) && short_of(main, first, second)) ||
+                   (on_point(next, gap.next_side) && short_of(next, second, first)) ||
+                   girdle_left(star_through(tip), outline) < kGirdleLeft * half_girdle;
+        };
+        const double wanted =
+            inset_nearest(gap.main_side, gap.next_side, star_target, lowest, highest);
+        const double star_inset = first_good(wanted, highest, star_too_low).value_or(wanted);
+        const Point3 tip = star_tip_at(star_inset);
         stars.push_back(star_through(tip));
-        upper_halves.push_back(
-            plane_through(on_girdle(main, half_girdle), tip, on_girdle(hill, half_girdle), inside));
-        upper_halves.push_back(
-            plane_through(tip, on_girdle(next, half_girdle), on_girdle(hill, half_girdle), inside));
+        std::ranges::copy(halves_between(above, gap, tip, inside),
+                          std::back_inserter(upper_halves));
 
         // Where two mains and two lower halves meet: on the mains' ridge, as
         // far down the pavilion as on a round of these proportions; but
         // deeper, if need be, so that no lower half is shallower than the
         // mains beside it and cuts into the keel or the culet.
         const auto lower_tip_at = [&](double inset) {
-            const Point2 at = ridge_at(main_side, next_side, inset);
-            return Point3{.x = at.x, .y = at.y, .z = -half_girdle - (inset * std::tan(pavilion))};
-        };
-        const auto lower_halves_through = [&](const Point3& lower_tip) {
-            return std::array<Plane, 2>{plane_through(on_girdle(main, -half_girdle), lower_tip,
-                                                      on_girdle(hill, -half_girdle), inside),
-                                        plane_through(lower_tip, on_girdle(next, -half_girdle),
-                                                      on_girdle(hill, -half_girdle), inside)};
+            const Point2 at = ridge_at(gap.main_side, gap.next_side, inset);
+            return raised(below, at.x, at.y, inset * below.slope);
         };
         const auto shallower_than_pavilion = [&](double inset) {
-            const std::array<Plane, 2> halves = lower_halves_through(lower_tip_at(inset));
             return std::ranges::any_of(
-                halves, [&](const Plane& half) { return -half.normal.z > std::cos(pavilion); });
+                halves_between(below, gap, lower_tip_at(inset), inside),
+                [&](const Plane& half) { return -half.normal.z > std::cos(pavilion); });
         };
         // On a long or pointed cut the mains' ridge can leave the wedge
         // from the centre between this pair of mains before it is that far
@@ -1050,30 +1200,30 @@ std::vector<Plane> fancy_planes(const Fancy& fancy, double girdle,
         // reach across the keel.
         const double deepest =
             (1.0 - kClear) *
-            std::min(half_width, inset_leaving_wedge(main_side, next_side,
+            std::min(half_width, inset_leaving_wedge(gap.main_side, gap.next_side,
                                                      {.x = inside.x, .y = 0.0}, main, next));
-        double tip_inset = std::min(lower_inset, deepest);
-        if (shallower_than_pavilion(tip_inset)) {
-            tip_inset = last_good(deepest, tip_inset, shallower_than_pavilion);
-        }
-        const std::array<Plane, 2> halves = lower_halves_through(lower_tip_at(tip_inset));
-        lower_halves.insert(lower_halves.end(), halves.begin(), halves.end());
-    }
-    planes.insert(planes.end(), stars.begin(), stars.end());
-    planes.insert(planes.end(), upper_halves.begin(), upper_halves.end());
+        const double as_on_a_round = std::min(lower_inset, deepest);
+        const Point3 lower_tip = lower_tip_at(
+            first_good(as_on_a_round, deepest, shallower_than_pavilion).value_or(as_on_a_round));
+        std::ranges::copy(halves_between(below, gap, lower_tip, inside),
+                          std::back_inserter(lower_halves));
 
-    std::ranges::transform(at_mains, std::back_inserter(planes), [&](const Tangent& main) {
-        return plane_at({.x = std::sin(pavilion) * main.normal_x,
-                         .y = std::sin(pavilion) * main.normal_y,
-                         .z = -std::cos(pavilion)},
-                        on_girdle(main, -half_girdle));
-    });
-    planes.insert(planes.end(), lower_halves.begin(), lower_halves.end());
+        bezels.push_back(main_plane(above, main, gap.main_side, tip));
+        lower_mains.push_back(main_plane(below, main, gap.main_side, lower_tip));
+        if (upper_half && index + 1 == layout.hills.size()) {
+            bezels.push_back(main_plane(above, next, gap.next_side, tip));
+            lower_mains.push_back(main_plane(below, next, gap.next_side, lower_tip));
+        }
+    }
+    for (const std::vector<Plane>* laid :
+         {&bezels, &stars, &upper_halves, &lower_mains, &lower_halves}) {
+        planes.insert(planes.end(), laid->begin(), laid->end());
+    }
     if (proportions.culet > 0.0) {
         // As on a round, across the width.
         const double flat = proportions.culet * half_width * std::cos(half_step);
         planes.push_back({.normal = {.x = 0.0, .y = 0.0, .z = -1.0},
-                          .offset = half_girdle + (std::tan(pavilion) * (half_width - flat))});
+                          .offset = half_girdle + (below.slope * (half_width - flat))});
     }
     return planes;
 }
@@ -1570,20 +1720,12 @@ Outline girdle_outline(const Gem& gem) {
             break;
     }
     const bool is_heart = fancy.cut == Cut::Heart;
-    const double reach = fancy.length;
-    Polygon2 polygon{{.x = -reach, .y = -reach},
-                     {.x = reach, .y = -reach},
-                     {.x = reach, .y = reach},
-                     {.x = -reach, .y = reach}};
-    const double on_line = kOnPlane * fancy.length;
-    for (const Tangent& tangent : girdle_tangents(fancy)) {
-        clip(polygon, line_of(tangent), on_line);
-    }
+    const Layout layout = fancy.cut == Cut::RoundBrilliant ? Layout{} : layout_of(fancy);
+    Polygon2 polygon = girdle_polygon(fancy, girdle_tangents(fancy, layout));
     if (!is_heart) {
         return {.points = std::move(polygon)};
     }
     // The half at +y, from its point round to its cleft, then its mirror.
-    clip(polygon, {.normal_x = 0.0, .normal_y = -1.0, .offset = 0.0}, on_line);
     const double on_join = kOnJoin * fancy.length;
     for (Point2& point : polygon) {
         if (std::abs(point.y) <= on_join) {

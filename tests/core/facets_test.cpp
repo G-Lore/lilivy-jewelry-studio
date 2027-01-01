@@ -465,6 +465,64 @@ std::array<std::pair<double, double>, 3> sizes_of(Cut cut, double length) {
              {length, length / maximum_ratio(cut)}}};
 }
 
+/// Degrees: an angle found again from positions rounded to doubles.
+constexpr double kAngleTolerance = 1e-6;
+
+/// The steepest facet of `polyhedron` that touches its table, a star or a
+/// bezel, in degrees from the girdle plane.
+double steepest_by_the_table(const Polyhedron& polyhedron) {
+    const double table = std::ranges::max(polyhedron.positions, {}, &Point3::z).z;
+    double steepest = 0.0;
+    for (const auto& face : polyhedron.faces) {
+        const auto [normal, centre] = plane_of(polyhedron, face);
+        const bool on_table = std::ranges::any_of(face, [&](std::uint32_t corner) {
+            return polyhedron.positions.at(corner).z > table - kTolerance;
+        });
+        if (on_table && normal.z > kTolerance) {
+            steepest = std::max(steepest, std::acos(normal.z) * 180.0 / std::numbers::pi);
+        }
+    }
+    return steepest;
+}
+
+std::size_t upright_faces(const Polyhedron& polyhedron) {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(polyhedron.faces, [&polyhedron](const auto& face) {
+            return std::abs(plane_of(polyhedron, face).first.z) < kTolerance;
+        }));
+}
+
+// #104: by a point the stars were up to 9° steeper than the bezels, and
+// the point's own bezel and main lay under the halves beside them.
+TEST(FancyFacets, APointHasTheFacetsOfARoundAndNoSteeperStars) {
+    for (const Cut cut : {Cut::Pear, Cut::Marquise}) {
+        for (const auto& [length, width] : sizes_of(cut, 9.0)) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+            const Polyhedron polyhedron = facets(fancy(cut, length, width));
+            EXPECT_EQ(polyhedron.faces.size() - upright_faces(polyhedron), kBrilliantFacets);
+            EXPECT_LE(steepest_by_the_table(polyhedron),
+                      standard_values().crown_angle.value() + kAngleTolerance);
+        }
+    }
+}
+
+// A long star lowers the tip the point's bezel passes through, until the
+// stars on either side of it would meet over the bezel and bury it.
+TEST(FancyFacets, ALongStarLeavesAPointItsBezel) {
+    ProportionValues values = standard_values();
+    values.star = Proportions::kStarMaximum;
+    for (const double table : {Proportions::kTableMinimum, values.table}) {
+        values.table = table;
+        for (const Cut cut : {Cut::Pear, Cut::Marquise}) {
+            for (const double ratio : {standard_ratio(cut), maximum_ratio(cut)}) {
+                SCOPED_TRACE(testing::Message() << facts(cut).key << " " << ratio << " " << table);
+                const Polyhedron polyhedron = facets(fancy(cut, 8.0, 8.0 / ratio, values));
+                EXPECT_EQ(polyhedron.faces.size() - upright_faces(polyhedron), kBrilliantFacets);
+            }
+        }
+    }
+}
+
 TEST(FancyFacets, EveryFancyCutIsClosedAndPlanar) {
     for (const Cut cut : kFancyCuts) {
         for (const auto& [length, width] : sizes_of(cut, 9.0)) {
@@ -679,6 +737,8 @@ TEST(FancyFacets, EveryCornerOfTheProportionRangesKeepsTheLayout) {
             const Extent extent = extent_of(polyhedron);
             EXPECT_NEAR(extent.length, 8.0, kTolerance * 8.0);
             EXPECT_NEAR(extent.width, width, kTolerance * 8.0);
+            EXPECT_LE(steepest_by_the_table(polyhedron),
+                      values.crown_angle.value() + kAngleTolerance);
         }
     }
 }
