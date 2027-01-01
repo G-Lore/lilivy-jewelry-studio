@@ -77,8 +77,9 @@ the solid an older file holds of it. In a file older than version 4 a
 gem's solid may therefore be of the earlier layout, as long, wide and high
 as today's and of nearly its volume (`is_earlier_solid_of`), and is then
 made again from the gem. `v3-cuts.lilivy` holds three such gems as the
-version 3 writer saved them. The next change to a cut's facets needs the
-same: a new version, and a file of the cuts as they were.
+version 3 writer saved them, and `v4-cuts.lilivy` the five cuts as version
+4 lays them: a test that fails to open it says that a cut's facets have
+changed again, which needs another version.
 
 **Reading.** `load_document` returns the document only when all of the file
 has been read. It builds the document by pushing edits, in an order a locked
