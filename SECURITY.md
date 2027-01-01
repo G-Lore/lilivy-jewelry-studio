@@ -2,15 +2,26 @@
 
 ## Reporting a vulnerability
 
-Please report suspected vulnerabilities **privately**, never in a public issue:
-through GitHub's
-[private vulnerability reporting](https://github.com/G-Lore/lilivy-jewelry-studio/security/advisories/new),
-or by email to **lorena.godoy.sartorio@gmail.com**. Include what you can: the affected component, reproduction
-steps or a proof of concept, and impact as you understand it.
+Please report suspected vulnerabilities **privately, on GitHub**: open the
+repository's
+[Security tab](https://github.com/G-Lore/lilivy-jewelry-studio/security) and
+choose *Report a vulnerability*, or go
+[straight to the form](https://github.com/G-Lore/lilivy-jewelry-studio/security/advisories/new).
+Only you and the maintainers can see the report, and the conversation stays
+in it. Don't open a public issue, pull request, discussion or comment for
+anything security-sensitive: a report there discloses the problem before it
+can be fixed.
 
-You will receive an acknowledgement within **7 days**. Please allow a reasonable
-window for a fix before any public disclosure; you will be credited in the fix's
-release notes unless you prefer otherwise.
+Include what you can: the affected component, steps to reproduce or a proof of
+concept (a file that triggers the problem is ideal), and the impact as you
+understand it.
+
+You will get an acknowledgment within **7 days**. Please allow a reasonable
+window for a fix before any public disclosure; you will be credited in the
+fix's release notes unless you prefer otherwise.
+
+Bugs that are not security-sensitive go in the public
+[issue tracker](https://github.com/G-Lore/lilivy-jewelry-studio/issues).
 
 ## Supported versions
 
