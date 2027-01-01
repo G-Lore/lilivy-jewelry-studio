@@ -59,6 +59,7 @@ if [ ${#sources[@]} -gt 0 ]; then
 	# Each job exits 1, never clang-tidy's own status: a 255 would make xargs
 	# stop launching the remaining files. `|| tidy=$?` keeps set -e from
 	# exiting before the logs below are printed.
+	# shellcheck disable=SC2016 # the inner sh expands them
 	printf '%s\0' "${sources[@]}" |
 		ct=$ct db=$db logs=$logs xargs -0 -n 1 -P "$jobs" sh -c '
 			mkdir -p "$logs/${1%/*}"

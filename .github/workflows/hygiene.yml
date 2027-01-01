@@ -102,6 +102,25 @@ jobs:
       - name: Hook tests
         run: scripts/test-hooks.sh
 
+      # Shellcheck of a pinned version, checked against the SHA-256 of its
+      # release: the runner image's own moves with the image, and would change
+      # the verdict with no change here. It reports down to style notes, and
+      # each one fails the step: fix it, or say why not in a
+      # `# shellcheck disable=` comment on the line.
+      - name: Shellcheck
+        env:
+          SHELLCHECK_VERSION: v0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' -o shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
+          echo "$SHELLCHECK_SHA256  shellcheck.tar.xz" | sha256sum --check --quiet
+          tar -xJf shellcheck.tar.xz
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/shellcheck-$SHELLCHECK_VERSION/shellcheck" scripts/*.sh .githooks/*
+
       # A hook that is not executable is not a hook: git skips it with a hint on
       # stderr that nobody reads, so the guard stops existing without ever
       # failing: a hook committed 100644 is inert from the day it lands. The
