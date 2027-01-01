@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <expected>
+#include <optional>
 
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/geometry/error.hpp"
@@ -11,8 +13,15 @@ namespace lilivy::geometry {
 
 /// A point on a shape's faces and the surface normal there, of unit length.
 struct SurfacePoint {
-    core::Point3 point;
-    core::Vector3 normal;
+    core::Point3 point{};
+    core::Vector3 normal{};
+    /// The normal on the side its face is turned to in the shape, whatever
+    /// side was asked for: `normal` or its reverse. The faces of one sheet are
+    /// turned to one side of it, over its folds too. Outward on a solid.
+    core::Vector3 face_normal{};
+    /// Which of the shape's sheets its face is of, by a number of no other
+    /// meaning: a shell, or a face in none. None for a face of a solid.
+    std::optional<std::size_t> sheet;
 };
 
 /// The point of `shape`'s faces nearest `near`, and the normal there: where

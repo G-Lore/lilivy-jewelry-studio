@@ -662,6 +662,37 @@ private Q_SLOTS:
                  qPrintable(QString::number(second->frame().z().y)));
     }
 
+    // Nor does a fold sharper than a right angle: a row over the ridge of a
+    // roof faces out of it on both sides (#134).
+    void gems_along_a_folded_sheet_face_out() {
+        Bench bench;
+        bench.type(u"polyline 0,0,0 2,5,0 4,0,0"_s);
+        const geometry::ObjectId outline = bench.last_added();
+        bench.select(std::array{outline});
+        bench.type(u"extrude 0,0,10"_s);
+        const geometry::ObjectId roof = bench.last_added();
+        QVERIFY(!geometry::is_solids(bench.object(roof).shape));
+        bench.type(u"polyline -0.8,0,5 2,6.8,5 4.8,0,5"_s);
+        const geometry::ObjectId over = bench.last_added();
+        bench.select(std::array{roof, over});
+        bench.type(u"gems along round 1.5 0.3"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QVERIFY2(bench.last_logged().startsWith(u"Added "_s), qPrintable(bench.last_logged()));
+        int left = 0;
+        int right = 0;
+        for (const geometry::Object& object : bench.objects()) {
+            if (const auto* gem = std::get_if<core::Gem>(&object.role)) {
+                const core::Frame& frame = gem->frame();
+                const bool on_the_left = frame.origin().x < 2.0;
+                (on_the_left ? left : right) += 1;
+                QVERIFY2(
+                    on_the_left ? frame.z().x < 0.0 : frame.z().x > 0.0,
+                    qPrintable(u"at x %1, facing %2"_s.arg(frame.origin().x).arg(frame.z().x)));
+            }
+        }
+        QVERIFY(left > 1 && right > 1);
+    }
+
     // Round a loop the gaps are even, so spacing the row a little wider
     // gives the same row until a stone is dropped. Six stones round a
     // 2.06 mm cylinder, sunk 0.475 mm, draw in under the gap: the row

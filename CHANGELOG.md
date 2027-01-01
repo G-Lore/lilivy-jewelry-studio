@@ -468,6 +468,10 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A row of gems faces one way over a sharp fold.** `gems along` on a sheet
+  folded tighter than a right angle set the stones past the fold facing into
+  it, and on an imported solid with a loose line beside it could turn a row
+  into the metal. Esc also stops it while it works out the spacing.
 - **Opening a design no longer freezes the window.** It is read in the
   background, with its progress in the status bar, and Esc or Cancel stops
   it. The design you had open stays until the new one is ready. Cancel stops

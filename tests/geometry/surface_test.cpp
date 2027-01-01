@@ -2,6 +2,7 @@
 #include "lilivy/geometry/surface.hpp"
 
 #include <gtest/gtest.h>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRep_Builder.hxx>
 #include <Geom_BezierSurface.hxx>
@@ -9,6 +10,7 @@
 #include <Standard_Handle.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax2.hxx>
@@ -160,6 +162,43 @@ TEST(SurfaceFrame, OnAnOpenSurfaceTheNormalFacesTheEye) {
     const auto from_below = surface_frame(*sheet, near, Vector3{.x = 0.0, .y = 0.0, .z = -2.0});
     ASSERT_TRUE(from_below.has_value()) << from_below.error().message.text();
     expect_direction(from_below->normal, reversed(up), 1e-12);
+}
+
+// The faces of one sheet are turned to one side of it over a fold, and a face
+// of a solid is of none, whatever else the shape holds.
+TEST(SurfaceFrame, TellsWhichSheetAFaceIsOf) {
+    const std::array roof{Point3{.x = 0.0, .y = 0.0, .z = 0.0},
+                          Point3{.x = 2.0, .y = 5.0, .z = 0.0},
+                          Point3{.x = 4.0, .y = 0.0, .z = 0.0}};
+    const auto outline = make_polyline(roof, false);
+    ASSERT_TRUE(outline.has_value()) << outline.error().message.text();
+    const auto sheet = extrude(*outline, Vector3{.x = 0.0, .y = 0.0, .z = 10.0}, false);
+    ASSERT_TRUE(sheet.has_value()) << sheet.error().message.text();
+    // From one side, so that the two are not both seen from their own.
+    const Vector3 eye{.x = 1.0, .y = 0.0, .z = 0.0};
+    const auto left = surface_frame(*sheet, Point3{.x = 0.9, .y = 2.6, .z = 5.0}, eye);
+    const auto right = surface_frame(*sheet, Point3{.x = 3.1, .y = 2.6, .z = 5.0}, eye);
+    ASSERT_TRUE(left.has_value() && right.has_value());
+    ASSERT_TRUE(left->sheet.has_value());
+    EXPECT_EQ(left->sheet, right->sheet);
+    // Both out of the roof, or both into it.
+    EXPECT_GT(left->face_normal.y * right->face_normal.y, 0.0);
+    EXPECT_LT(left->face_normal.x * right->face_normal.x, 0.0);
+
+    const auto box = make_box(Millimetres{4.0}, Millimetres{4.0}, Millimetres{4.0});
+    ASSERT_TRUE(box.has_value()) << box.error().message.text();
+    TopoDS_Compound both;
+    const BRep_Builder builder;
+    builder.MakeCompound(both);
+    builder.Add(both, detail::ShapeAccess::occt(*box));
+    builder.Add(both, BRepBuilderAPI_MakeEdge{gp_Pnt{9.0, 0.0, 0.0}, gp_Pnt{9.0, 4.0, 0.0}}.Edge());
+    const Shape with_an_edge = detail::ShapeAccess::wrap(both);
+    EXPECT_FALSE(is_solids(with_an_edge));
+    const auto top = surface_frame(with_an_edge, Point3{.x = 2.0, .y = 2.0, .z = 4.1},
+                                   Vector3{.x = 0.0, .y = 0.0, .z = -1.0});
+    ASSERT_TRUE(top.has_value()) << top.error().message.text();
+    EXPECT_FALSE(top->sheet.has_value());
+    expect_direction(top->face_normal, Vector3{.x = 0.0, .y = 0.0, .z = 1.0}, 1e-12);
 }
 
 // On the edge between two faces of a box, the face that turns more toward

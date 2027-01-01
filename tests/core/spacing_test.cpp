@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 #include "lilivy/core/frame.hpp"
@@ -21,7 +22,8 @@ namespace {
 constexpr double kTolerance = 1e-6;
 constexpr Millimetres kStone{1.5};
 constexpr Millimetres kGap{0.3};
-constexpr double kPitch = 1.8;  // kStone + kGap.
+constexpr double kPitch = 1.8;          // kStone + kGap.
+constexpr Millimetres kSideless{1e-3};  // What is no side of a surface.
 
 double distance(const Point3& from, const Point3& to) {
     return std::hypot(to.x - from.x, to.y - from.y, to.z - from.z);
@@ -160,6 +162,90 @@ TEST(SpaceAlong, StopsWhenAskedTo) {
     EXPECT_TRUE(space_along(loop, true, kStone, kGap, at_the_third).empty());
     EXPECT_EQ(asked, 3);
     EXPECT_FALSE(space_along(loop, true, kStone, kGap).empty());
+}
+
+/// The stations of a row at `points`, its line along x.
+std::vector<Station> stations_at(std::span<const Point3> points) {
+    std::vector<Station> stations;
+    for (const Point3& point : points) {
+        stations.push_back({.at = point, .tangent = {.x = 1.0, .y = 0.0, .z = 0.0}});
+    }
+    return stations;
+}
+
+void expect_way(const Vector3& normal, const Vector3& way) {
+    const double along = (normal.x * way.x) + (normal.y * way.y) + (normal.z * way.z);
+    EXPECT_GT(along, 0.0) << normal.x << ", " << normal.y << ", " << normal.z;
+}
+
+// A roof steeper than a right angle, its two faces one sheet, and a row over
+// its ridge: by the normals alone the second face seemed turned about (#134).
+TEST(RowNormals, FollowASheetOverASharpFold) {
+    const Vector3 left{.x = -0.93, .y = 0.37, .z = 0.0};
+    const Vector3 right{.x = 0.93, .y = 0.37, .z = 0.0};
+    const std::vector<Footing> footings{
+        {.point = {.x = 1.0, .y = 2.5, .z = 0.0}, .normal = left, .sheet = 1},
+        {.point = {.x = 3.0, .y = 2.5, .z = 0.0}, .normal = right, .sheet = 1},
+        {.point = {.x = 3.5, .y = 1.2, .z = 0.0}, .normal = right, .sheet = 1}};
+    for (const double side : {0.5, -0.5}) {
+        SCOPED_TRACE(side);
+        std::vector<Point3> line;
+        for (const Footing& each : footings) {
+            line.push_back({.x = each.point.x + (side * each.normal.x),
+                            .y = each.point.y + (side * each.normal.y),
+                            .z = 0.0});
+        }
+        const auto normals =
+            row_normals(footings, stations_at(line), {.x = 2.0, .y = 2.0, .z = 0.0}, kSideless);
+        ASSERT_EQ(normals.size(), footings.size());
+        for (std::size_t index = 0; index < normals.size(); ++index) {
+            const Vector3& own = footings[index].normal;
+            expect_way(normals[index], {.x = side * own.x, .y = side * own.y, .z = 0.0});
+        }
+    }
+}
+
+// Two sheets need not be turned alike: the second agrees with the first by the
+// nearer of its two ways.
+TEST(RowNormals, TurnASecondSheetToAgreeWithTheFirst) {
+    const std::vector<Footing> footings{{.point = {.x = 0.0, .y = 0.0, .z = 0.0},
+                                         .normal = {.x = 0.0, .y = 0.0, .z = 1.0},
+                                         .sheet = 1},
+                                        {.point = {.x = 2.0, .y = 0.0, .z = 0.0},
+                                         .normal = {.x = 0.1, .y = 0.0, .z = -1.0},
+                                         .sheet = 2},
+                                        {.point = {.x = 4.0, .y = 0.0, .z = 0.0},
+                                         .normal = {.x = 0.1, .y = 0.0, .z = -1.0},
+                                         .sheet = 2}};
+    const std::vector<Point3> above{{.x = 0.0, .y = 0.0, .z = 0.5},
+                                    {.x = 2.0, .y = 0.0, .z = 0.5},
+                                    {.x = 4.0, .y = 0.0, .z = 0.5}};
+    for (const Vector3& normal :
+         row_normals(footings, stations_at(above), {.x = 2.0, .y = 0.0, .z = 0.5}, kSideless)) {
+        expect_way(normal, {.x = 0.0, .y = 0.0, .z = 1.0});
+    }
+}
+
+// A solid's stones face out whatever side the curve lies on, and whatever a
+// sheet beside it does: here the curve lies in the surface, and its middle on
+// the axis of a bore, which is where they must face (#132).
+TEST(RowNormals, LeaveASolidsStonesFacingOut) {
+    const Vector3 in{.x = -1.0, .y = 0.0, .z = 0.0};
+    const Vector3 back{.x = 1.0, .y = 0.0, .z = 0.0};
+    const Vector3 up{.x = 0.0, .y = 0.0, .z = 1.0};
+    const std::vector<Footing> footings{
+        {.point = {.x = 8.0, .y = 0.0, .z = 0.0}, .normal = in, .sheet = std::nullopt},
+        {.point = {.x = -8.0, .y = 0.0, .z = 0.0}, .normal = back, .sheet = std::nullopt},
+        {.point = {.x = 0.0, .y = 8.0, .z = 0.0}, .normal = up, .sheet = 3}};
+    const std::vector<Point3> on{{.x = 8.0, .y = 0.0, .z = 0.0},
+                                 {.x = -8.0, .y = 0.0, .z = 0.0},
+                                 {.x = 0.0, .y = 8.0, .z = -0.5}};
+    const auto normals =
+        row_normals(footings, stations_at(on), {.x = 0.0, .y = 0.0, .z = 0.0}, kSideless);
+    ASSERT_EQ(normals.size(), footings.size());
+    expect_way(normals[0], in);
+    expect_way(normals[1], back);
+    expect_way(normals[2], {.x = 0.0, .y = 0.0, .z = -1.0});  // The curve's side.
 }
 
 // A line shorter than a stone takes none, and so does a loop too small

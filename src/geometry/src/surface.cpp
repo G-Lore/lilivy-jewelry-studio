@@ -8,6 +8,7 @@
 #include <GeomLib_Tool.hxx>
 #include <Geom_Surface.hxx>
 #include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <Standard_Handle.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -26,6 +27,7 @@
 #include <gp_Vec.hxx>
 
 #include <algorithm>
+#include <cstddef>
 #include <expected>
 #include <optional>
 #include <utility>
@@ -63,13 +65,15 @@ struct Candidate {
     double distance;
     gp_Pnt point;
     std::optional<gp_Dir> normal;
+    bool turned;  ///< Whether `normal` is the reverse of the face's own.
+    std::optional<std::size_t> sheet;
 };
 
 /// What `face` offers the click at `click`: its nearest point and the
-/// normal there, outward if the face `bounds_a_solid`, else on the side
+/// normal there, outward if the face is of no `sheet`, else on the side
 /// `eye` looks from; none if the kernel finds no point.
 std::optional<Candidate> candidate_on(const TopoDS_Face& face, const TopoDS_Vertex& click,
-                                      const gp_Dir& eye, bool bounds_a_solid) {
+                                      const gp_Dir& eye, std::optional<std::size_t> sheet) {
     const BRepExtrema_DistShapeShape nearest{click, face};
     if (!nearest.IsDone() || nearest.NbSolution() == 0) {
         return std::nullopt;
@@ -95,11 +99,52 @@ std::optional<Candidate> candidate_on(const TopoDS_Face& face, const TopoDS_Vert
         normal = detail::face_normal(face, *lent, to_model, u, v);
     }
     // An open surface has no outside: the side the click saw.
-    if (normal && !bounds_a_solid && normal->Dot(eye) < 0.0) {
+    const bool turned = normal && sheet && normal->Dot(eye) < 0.0;
+    if (turned) {
         normal->Reverse();
     }
-    return Candidate{.distance = nearest.Value(), .point = point, .normal = normal};
+    return Candidate{.distance = nearest.Value(),
+                     .point = point,
+                     .normal = normal,
+                     .turned = turned,
+                     .sheet = sheet};
 }
+
+using Ancestors = NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                                             TopTools_ShapeMapHasher>;
+
+/// The sheets of a shape (`SurfacePoint::sheet`), for its faces in turn.
+class Sheets {
+public:
+    explicit Sheets(const TopoDS_Shape& whole) {
+        TopExp::MapShapesAndAncestors(whole, TopAbs_FACE, TopAbs_SOLID, solids_);
+        TopExp::MapShapesAndAncestors(whole, TopAbs_FACE, TopAbs_SHELL, shells_);
+        TopExp::MapShapes(whole, TopAbs_SHELL, numbers_);
+    }
+
+    /// The sheet of `face`, the next of the shape's: none if it bounds a solid,
+    /// and so has an outside; else its shell's number, or, in none, one past
+    /// theirs.
+    [[nodiscard]] std::optional<std::size_t> next(const TopoDS_Face& face) {
+        if (has(solids_, face)) {
+            return std::nullopt;
+        }
+        if (has(shells_, face)) {
+            return static_cast<std::size_t>(numbers_.FindIndex(shells_.FindFromKey(face).First()));
+        }
+        return static_cast<std::size_t>(numbers_.Extent()) + ++loose_;
+    }
+
+private:
+    static bool has(const Ancestors& ancestors, const TopoDS_Face& face) {
+        return ancestors.Contains(face) && !ancestors.FindFromKey(face).IsEmpty();
+    }
+
+    Ancestors solids_;
+    Ancestors shells_;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> numbers_;
+    std::size_t loose_ = 0;  ///< The faces of no shell met so far.
+};
 
 }  // namespace
 
@@ -117,11 +162,7 @@ std::expected<SurfacePoint, GeometryError> surface_frame(const Shape& shape,
             return std::unexpected{eye.error()};
         }
         const TopoDS_Shape& whole = detail::ShapeAccess::occt(shape);
-        // Which faces bound a solid: those have an outside.
-        NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
-                                   TopTools_ShapeMapHasher>
-            solids_of;
-        TopExp::MapShapesAndAncestors(whole, TopAbs_FACE, TopAbs_SOLID, solids_of);
+        Sheets sheets{whole};
 
         const TopoDS_Vertex click = BRepBuilderAPI_MakeVertex{detail::to_gp(near)}.Vertex();
         std::vector<Candidate> candidates;
@@ -131,9 +172,7 @@ std::expected<SurfacePoint, GeometryError> surface_frame(const Shape& shape,
         for (TopExp_Explorer explorer{whole, TopAbs_FACE}; explorer.More(); explorer.Next()) {
             any_face = true;
             const TopoDS_Face& face = TopoDS::Face(explorer.Current());
-            const bool bounds_a_solid =
-                solids_of.Contains(face) && !solids_of.FindFromKey(face).IsEmpty();
-            if (auto candidate = candidate_on(face, click, *eye, bounds_a_solid)) {
+            if (auto candidate = candidate_on(face, click, *eye, sheets.next(face))) {
                 candidates.push_back(*candidate);
             }
         }
@@ -162,9 +201,12 @@ std::expected<SurfacePoint, GeometryError> surface_frame(const Shape& shape,
                 return candidate.normal.value_or(eye->Reversed()).Dot(*eye);
             });
         const gp_Dir normal = chosen.normal.value_or(*eye);
+        const gp_Dir own = chosen.turned ? normal.Reversed() : normal;
         return SurfacePoint{
             .point = {.x = chosen.point.X(), .y = chosen.point.Y(), .z = chosen.point.Z()},
-            .normal = {.x = normal.X(), .y = normal.Y(), .z = normal.Z()}};
+            .normal = {.x = normal.X(), .y = normal.Y(), .z = normal.Z()},
+            .face_normal = {.x = own.X(), .y = own.Y(), .z = own.Z()},
+            .sheet = chosen.sheet};
     });
 }
 

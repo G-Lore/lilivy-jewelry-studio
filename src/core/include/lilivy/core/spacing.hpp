@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -51,6 +53,31 @@ struct Station {
 /// As above, and never stopped.
 [[nodiscard]] std::vector<Station> space_along(std::span<const Point3> points, bool closed,
                                                Millimetres stone, Millimetres gap);
+
+/// Where a stone of a row meets a surface: the point, and the normal of the
+/// face there. On a solid, the outward one, and no `sheet`; on a surface that
+/// is no solid's, which has no outside, the one its face is turned to, and the
+/// sheet the face is of, whose faces are all turned to one side.
+struct Footing {
+    Point3 point{};
+    Vector3 normal{};
+    std::optional<std::size_t> sheet;
+};
+
+/// The way each stone of a row faces, from its `footings`: on a solid, its
+/// outward normal. The rest all face one side of their surface: the side the
+/// curve lies on, whose `stations` the stones are at. Each normal is first
+/// turned to agree with the one before it, as its sheet says if they are of
+/// one, however sharp a fold is between them, else by the nearer of its two
+/// ways. Then they take the side their stations stand off the surface to, on
+/// average over the row; where the curve lies in the surface, the side its
+/// stations stand off `middle`, the middle of its points, to; else the side
+/// +Z is on. An average within `tolerance` is no side: a station on a chord
+/// between samples sags off a curved surface by far less, however many
+/// stations there are. As many footings as stations.
+[[nodiscard]] std::vector<Vector3> row_normals(std::span<const Footing> footings,
+                                               std::span<const Station> stations,
+                                               const Point3& middle, Millimetres tolerance);
 
 /// How near the girdles of two placed gems come: the least distance
 /// between their girdle outlines (`girdle_outline`), each placed by its
