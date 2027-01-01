@@ -152,6 +152,13 @@ run · `convention` = discipline, not machine-checked.
   `git update-index --chmod=+x`, verified with `git ls-files -s`, never `ls -l`.
   `CI` (the executability step in `hygiene.yml`) ·
   [CONTRIBUTING.md](../CONTRIBUTING.md) §Local hooks
+- **Every GitHub action is pinned to a full commit hash**, with its release tag
+  in a comment beside it, and is of the node24 generation. A tag can be moved
+  to other code; a commit cannot. Dependabot moves the hashes once a month,
+  and its commit is reworded before the merge, since `commit-msg` refuses its
+  subject. `convention` · the headers of
+  [ci.yml](../.github/workflows/ci.yml) and
+  [dependabot.yml](../.github/dependabot.yml)
 - **The gate list is run before every merge**, in the order
   [CONTRIBUTING.md](../CONTRIBUTING.md) §Gates gives. CI runs the same list; if
   the two disagree the doc is the contract and CI is the bug. Valgrind

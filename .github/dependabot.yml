@@ -1,0 +1,25 @@
+# Dependabot — keeps the actions of .github/workflows/ current. Each is pinned
+# to a commit hash with its release tag in a comment beside it (ci.yml says
+# why). Once a month Dependabot opens one pull request that moves every hash
+# with a newer release, and its comment with it.
+#
+# Its commit fails the `commits and hooks` check, and that is wanted. The
+# subject it writes ("build(deps): Bump the actions group …") is not the house
+# grammar, and a rebase-merge would put it on master as it stands. Before the
+# merge, reword the commit on its branch, such as "ci: Update checkout to
+# v7.0.1" (CONTRIBUTING.md §Commit messages), and force-push. A new major also
+# needs the node24 check that ci.yml describes.
+#
+# Only the actions are watched: the libraries come from vcpkg, at the baseline
+# of vcpkg.json, which Dependabot is not asked to move.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - '*'

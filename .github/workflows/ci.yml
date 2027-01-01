@@ -34,6 +34,12 @@
 #   gh api repos/<owner>/<repo>/contents/action.yml?ref=<tag> \
 #     --jq .content | base64 -d | grep using:
 #
+# ── Every action is pinned to a commit ──────────────────────────────────────
+# A tag can be moved to other code, a commit cannot: `uses:` names the full
+# hash, with its release tag in a comment on the same line. Dependabot
+# (.github/dependabot.yml) moves both once a month. By hand:
+#   gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
+#
 # ── Do NOT use gitleaks/gitleaks-action on a self-hosted runner ─────────────
 # It downloads its scanner to the FIXED path /tmp/gitleaks.tmp. Correct on a
 # hosted runner, which is destroyed after every job; wrong on a persistent one,
@@ -109,7 +115,7 @@ jobs:
     steps:
       # Full history: the tag-verification step below walks every tag, and a
       # depth-1 checkout fetches none, which would pass as "all signed".
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
 
@@ -162,7 +168,7 @@ jobs:
 
       - name: Restore the vcpkg binary cache
         id: vcpkg-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}
@@ -179,7 +185,7 @@ jobs:
 
       - name: Save the vcpkg binary cache
         if: steps.vcpkg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
@@ -235,7 +241,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # Each native command is checked: under pwsh a failing one does not stop
       # the script (see the configure and build steps below).
@@ -261,7 +267,7 @@ jobs:
 
       - name: Restore the vcpkg binary cache
         id: vcpkg-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: ${{ env.VCPKG_CACHE_KEY }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}
@@ -278,7 +284,7 @@ jobs:
 
       - name: Save the vcpkg binary cache
         if: steps.vcpkg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/vcpkg-cache
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
