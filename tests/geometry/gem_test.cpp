@@ -35,12 +35,14 @@
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/gem_material.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/transform.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/box.hpp"
 #include "lilivy/geometry/display.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
+#include "lilivy/geometry/transform.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -338,6 +340,24 @@ TEST(MakeGem, AnOvalCabochonIsTheRoundOfItsWidthStretched) {
     const auto drawn = display(*made, Millimetres{0.01});
     ASSERT_TRUE(drawn.has_value()) << drawn.error().message.text();
     EXPECT_FALSE(drawn->mesh.triangles.empty());
+}
+
+// A turn too small for the eye moves the dome further than a facet's corner
+// may be off: 0.02 degrees is 1.4 µm at the end of this oval (#108).
+TEST(MakeGem, AnOvalCabochonTurnedALittleIsNotItsGems) {
+    const Gem gem = fancy(Cut::OvalCabochon, 8.0, 6.0, tilted());
+    const auto made = make_gem(gem);
+    ASSERT_TRUE(made.has_value()) << made.error().message.text();
+    EXPECT_TRUE(is_solid_of(*made, gem).value_or(false));
+    for (const double degrees : {0.02, -0.1, 0.17}) {
+        SCOPED_TRACE(degrees);
+        const auto turn = core::Transform::rotation(gem.frame().origin(), gem.frame().z(),
+                                                    core::Degrees{degrees});
+        ASSERT_TRUE(turn.has_value());
+        const auto turned = transform(*made, *turn);
+        ASSERT_TRUE(turned.has_value()) << turned.error().message.text();
+        EXPECT_FALSE(is_solid_of(*turned, gem).value_or(true));
+    }
 }
 
 // The corners of a cabochon's range: the lowest dome and a half sphere,
