@@ -116,14 +116,16 @@ struct Dome {
 /// cleft as the lobe does. A star's tip lies on the bezels' ridge nearest
 /// the share `star` of the way from the table's edge to the girdle,
 /// which leaves no star steeper than the bezels; a lower half's tip lies on
-/// the mains' ridge as far in as on a round as wide, deeper if need be so that no lower half
-/// is shallower than the mains. Either tip stays inside the girdle and on
-/// its own side of the keel. On a point, the bezel passes through the tips
-/// of the stars beside it and the main through those of the lower halves,
-/// as all of a round's do, which makes both shallower than the crown and
-/// the pavilion angle; a long star's tip stays high enough to leave the
-/// bezel its place and the girdle its thickness. The table's height
-/// comes from the width. The heart is built as two convex halves, each
+/// the mains' ridge as far in as on a round as wide, deeper where that
+/// keeps a lower half from being shallower than the mains (at the corners of
+/// a long cushion it cannot, and some are, by less than a degree). Either
+/// tip stays inside the girdle and on its own side of the keel. On a point,
+/// the bezel passes through the tips of the stars beside it and the main
+/// through those of the lower halves, as all of a round's do, which makes
+/// both shallower than the crown and the pavilion angle; a long star's tip
+/// stays high enough to leave the bezel its place and the girdle its
+/// thickness. The table's height comes from the width. The heart is built
+/// as two convex halves, each
 /// clipped at the plane y = 0 through its point and its cleft, and joined
 /// there: a facet of one half that lies in the same plane as its mirror
 /// (the table, those on the point, a culet) is one face across the join,
@@ -163,7 +165,12 @@ struct Dome {
 ///
 /// Built by clipping a box with the facets' planes, so every face is
 /// planar and, but for the heart's faces across its join, convex by
-/// construction. The girdle's thickness is where the
+/// construction. A stone two of whose corners come closer than
+/// `kCoincidence` without meeting is cut with its table, star, lower
+/// halves and culet a few ten-thousandths smaller, and its mains turned as
+/// little, so that they do not; a culet under 0.02 µm across is left out,
+/// and a length under 0.01 µm more than the width is the width.
+/// The girdle's thickness is where the
 /// bezels and the mains meet it (at the eight places GIA measures it) and
 /// where the upper and lower halves meet it between them; between those
 /// points it is a little thinner, as a real girdle's scallops are. A fancy

@@ -125,16 +125,17 @@ std::vector<Polygon> box(double half, double bottom, double top) {
     };
 }
 
-/// `points` less any within `kCoincidence` of one kept before it.
-Polygon distinct(const Polygon& points) {
+/// How many times as far apart as a point may be from a plane and lie on it
+/// two roundings of one point may be.
+constexpr double kOnePoint = 10.0;
+
+/// `points` less any closer than `apart` to one kept before it.
+Polygon distinct(const Polygon& points, double apart) {
     Polygon kept;
-    for (const Point3& point : points) {
-        if (std::ranges::none_of(kept, [&point](const Point3& each) {
-                return distance(each, point) < kCoincidence;
-            })) {
-            kept.push_back(point);
-        }
-    }
+    std::ranges::copy_if(points, std::back_inserter(kept), [&kept, apart](const Point3& point) {
+        return std::ranges::none_of(
+            kept, [&point, apart](const Point3& each) { return distance(each, point) < apart; });
+    });
     return kept;
 }
 
@@ -222,7 +223,10 @@ void clip(std::vector<Polygon>& faces, const Plane& plane, double on_plane) {
             kept.push_back(std::move(inside));
         }
     }
-    const Polygon rim = distinct(cap);
+    // Only roundings of one point are made one here, and not corners that
+    // nearly meet: the faces beside this one keep both, and would no longer
+    // meet it.
+    const Polygon rim = distinct(cap, kOnePoint * on_plane);
     if (rim.size() >= 3) {
         kept.push_back(ordered(rim, plane));
     }
@@ -390,9 +394,12 @@ Tangent on_disc(const Disc& disc, double x, double y) noexcept {
 
 /// A gem's outline: its cut, length (along x) and width (along y).
 struct Fancy {
-    Cut cut;
-    double length;
-    double width;
+    Cut cut = Cut::RoundBrilliant;
+    double length = 0.0;
+    double width = 0.0;
+    /// How far, in radians as `toward` takes them, a brilliant's mains between
+    /// its ends and its sides are turned toward its ends.
+    double turn = 0.0;
 };
 
 /// The arc through (`centre_x`, width / 2), level there, its centre below,
@@ -791,7 +798,8 @@ struct Layout {
     std::vector<Tangent> hills;
 };
 
-/// The mains, one every 45° as `toward` stretches them; and the hills,
+/// The mains, one every 45° as `toward` stretches them, but for the outline's
+/// `turn`; and the hills,
 /// where the outline bulges as far past the chord from the main before as
 /// past the chord to the main after, so that neither half beside one cuts
 /// deeper into the girdle than the other. On a round, half way between.
@@ -800,12 +808,24 @@ Layout layout_of(const Fancy& fancy) {
     const std::size_t gaps = half ? kHeartHalfMains - 1 : kSymmetry;
     const double step = 2.0 * kPi / static_cast<double>(kSymmetry);
     Layout layout;
-    for (std::size_t index = 0; index < gaps; ++index) {
+    const auto angle_of = [&](std::size_t index) {
         const double angle = step * static_cast<double>(index);
+        switch (index % 4) {
+            case 1:
+                return angle - fancy.turn;
+            case 3:
+                return angle + fancy.turn;
+            default:
+                return angle;  // On an end or a side.
+        }
+    };
+    for (std::size_t index = 0; index < gaps; ++index) {
+        const double angle = angle_of(index);
+        const double next_angle = angle_of(index + 1);
         const Tangent main = toward(fancy, angle);
-        const Tangent next = toward(fancy, angle + step);
+        const Tangent next = toward(fancy, next_angle);
         double before = angle;
-        double after = angle + step;
+        double after = next_angle;
         for (std::size_t halving = 0; halving < kHalvings; ++halving) {
             const double middle = (before + after) / 2.0;
             const Tangent hill = toward(fancy, middle);
@@ -1298,6 +1318,8 @@ struct Indexed {
     std::vector<std::vector<std::uint32_t>> faces;
     /// For each face, the index of the polygon it was made from.
     std::vector<std::size_t> made_from;
+    /// The farthest any point was moved to make it one with another.
+    double moved = 0.0;
 };
 
 /// `faces` as one position per point, within `kCoincidence`, and each face
@@ -1314,6 +1336,8 @@ Indexed indexed(const std::vector<Polygon>& faces) {
                 })));
             if (found == result.positions.size()) {
                 result.positions.push_back(point);
+            } else {
+                result.moved = std::max(result.moved, distance(result.positions.at(found), point));
             }
             const auto index = static_cast<std::uint32_t>(found);
             if (indices.empty() || indices.back() != index) {
@@ -1736,10 +1760,51 @@ Polygon2 base_outline(const Fancy& fancy) {
 constexpr double kCapBaseTerms = 3.0;
 constexpr double kCapVolumeDivisor = 6.0;
 
+/// A gem less than this longer than wide, in millimetres, is cut as long as
+/// it is wide: its pavilion would end in a keel too short for its two ends
+/// to stay apart.
+constexpr double kLeastKeel = 1e-5;
+
 Fancy fancy_of(const Gem& gem) noexcept {
-    return {.cut = gem.cut(),
-            .length = gem.size().length().value(),
-            .width = gem.size().width().value()};
+    const double longer = gem.size().length().value();
+    const double width = gem.size().width().value();
+    return {
+        .cut = gem.cut(), .length = longer - width < kLeastKeel ? width : longer, .width = width};
+}
+
+/// A culet narrower than this, in millimetres, is a point: its sides would
+/// be too short to stay apart from each other.
+constexpr double kLeastCulet = 2e-5;
+/// How far, against the length, a stone's points may be moved to make them
+/// one with their neighbours and its faces still lie in their planes.
+constexpr double kMovedAtMost = 1e-10;
+/// How many times a stone is cut again when they were moved farther, and
+/// the step its table, its star, its lower halves and its culet are made
+/// smaller by each time: hundredths of what a jeweller reads them to. Unlike
+/// steps, or corners that all follow them would stay as near. Where the
+/// mains meet follows none of them, all being as steep, but the outline
+/// alone: a fancy brilliant's are also turned (`Fancy::turn`).
+constexpr std::size_t kCutsAgain = 8;
+constexpr double kTableStep = 1e-4;
+constexpr double kTurnStep = 1e-4;
+constexpr double kStarStep = 2e-4;
+constexpr double kLowerHalfStep = 3e-4;
+constexpr double kCuletStep = 5e-4;
+
+/// `gem`, which is no cabochon, cut with `proportions` in its local frame, a
+/// fancy brilliant's mains turned by `turn` (`Fancy::turn`).
+Indexed cut_stone(const Gem& gem, const ProportionValues& proportions, double turn) {
+    const double girdle = gem.girdle_thickness().value();
+    Fancy fancy = fancy_of(gem);
+    fancy.turn = turn;
+    if (family(gem.cut()) == CutFamily::Step) {
+        return indexed(step_cut(fancy, girdle, proportions));
+    }
+    if (gem.cut() == Cut::RoundBrilliant) {
+        return indexed(round_brilliant(fancy.width, girdle, proportions));
+    }
+    return gem.cut() == Cut::Heart ? heart(fancy, girdle, proportions)
+                                   : indexed(fancy_brilliant(fancy, girdle, proportions, false));
 }
 
 }  // namespace
@@ -1800,31 +1865,30 @@ Outline girdle_outline(const Gem& gem) {
 }
 
 Polyhedron facets(const Gem& gem) {
-    const double girdle = gem.girdle_thickness().value();
-    const ProportionValues& proportions = gem.proportions().values();
-    Indexed stone;
-    switch (gem.cut()) {
-        case Cut::RoundBrilliant:
-            stone = indexed(round_brilliant(gem.size().width().value(), girdle, proportions));
-            break;
-        case Cut::Oval:
-        case Cut::Pear:
-        case Cut::Marquise:
-        case Cut::Cushion:
-            stone = indexed(fancy_brilliant(fancy_of(gem), girdle, proportions, false));
-            break;
-        case Cut::Heart:
-            stone = heart(fancy_of(gem), girdle, proportions);
-            break;
-        case Cut::Emerald:
-        case Cut::Asscher:
-        case Cut::Baguette:
-        case Cut::Princess:
-            stone = indexed(step_cut(fancy_of(gem), girdle, proportions));
-            break;
-        case Cut::RoundCabochon:
-        case Cut::OvalCabochon:
-            return {};  // No facets: `dome` describes it.
+    if (family(gem.cut()) == CutFamily::Cabochon) {
+        return {};  // No facets: `dome` describes it.
+    }
+    ProportionValues proportions = gem.proportions().values();
+    if (proportions.culet * gem.size().width().value() < kLeastCulet) {
+        proportions.culet = 0.0;
+    }
+    // Corners that nearly but not quite coincide are made one, which moves
+    // faces off their planes: such a stone is cut again a hair otherwise,
+    // until none has to be. Should none of them do, it is the one asked for,
+    // and not whichever a rounding favours: a file keeps its solid, and
+    // another machine must make the same.
+    const double at_most = kMovedAtMost * gem.size().length().value();
+    Indexed stone = cut_stone(gem, proportions, 0.0);
+    for (std::size_t again = 1; again <= kCutsAgain && stone.moved > at_most; ++again) {
+        const auto steps = static_cast<double>(again);
+        ProportionValues nudged = proportions;
+        nudged.table *= 1.0 - (kTableStep * steps);
+        nudged.star *= 1.0 - (kStarStep * steps);
+        nudged.lower_half *= 1.0 - (kLowerHalfStep * steps);
+        nudged.culet *= 1.0 - (kCuletStep * steps);
+        if (Indexed other = cut_stone(gem, nudged, kTurnStep * steps); other.moved <= at_most) {
+            stone = std::move(other);
+        }
     }
 
     Polyhedron result;

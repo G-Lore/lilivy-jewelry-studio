@@ -13,6 +13,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -754,6 +755,100 @@ TEST(FancyFacets, AGirdleStepOnAPointsSideAddsNoSliver) {
         }
     }
     EXPECT_GT(shortest, 1e-3);
+}
+
+// #101: at these proportions two corners of the stone come within a
+// millionth of a millimetre of each other and are made one, which left the
+// faces round them up to 1.6e-7 of the length off their planes.
+TEST(FancyFacets, CornersThatNearlyMeetLeaveEveryFaceInItsPlane) {
+    struct Case {
+        double length;
+        double width;
+        double table;
+        double crown;
+        double pavilion;
+        double girdle;
+        double star;
+        double lower_half;
+        double culet;
+    };
+    for (const Case& each : {Case{1.7, 0.6, 0.52, 37.0, 42.0, 0.075, 0.45, 0.75, 0.03935251184},
+                             Case{2.4, 0.9, 0.59, 37.0, 39.5, 0.045, 0.65, 0.75, 0.01750685763},
+                             Case{2.5, 1.0, 0.60, 34.5, 41.0, 0.07, 0.5, 0.65, 0.01595472144},
+                             Case{3.3, 1.3, 0.61, 26.0, 39.5, 0.03, 0.5, 0.75, 0.00317394402},
+                             Case{7.0, 2.5, 0.65, 37.0, 40.0, 0.05, 0.45, 0.85, 0.03521360637}}) {
+        SCOPED_TRACE(testing::Message() << each.length << "x" << each.width);
+        const Polyhedron polyhedron = facets(fancy(Cut::Cushion, each.length, each.width,
+                                                   {.table = each.table,
+                                                    .crown_angle = Degrees{each.crown},
+                                                    .pavilion_angle = Degrees{each.pavilion},
+                                                    .girdle = each.girdle,
+                                                    .star = each.star,
+                                                    .lower_half = each.lower_half,
+                                                    .culet = each.culet}));
+        expect_closed(polyhedron);
+        expect_planar(polyhedron, each.length);
+    }
+}
+
+// #101: with a table of 60 %, a point where a bezel crosses the table's
+// height lay within a millionth of a millimetre of the top of a girdle edge,
+// of the box still being cut. The table's face left one of the two out, and
+// these ovals were open.
+TEST(FancyFacets, AnOvalTwiceAsLongAsWideIsClosedWithAnyTable) {
+    ProportionValues values = standard_values();
+    for (const double table : {0.56, 0.59, 0.60, 0.61}) {
+        values.table = table;
+        for (int tenths = 10; tenths <= 50; tenths += 2) {
+            const double width = static_cast<double>(tenths) / 10.0;
+            SCOPED_TRACE(testing::Message() << width << " " << table);
+            const Polyhedron polyhedron = facets(fancy(Cut::Oval, 2.0 * width, width, values));
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, 2.0 * width);
+        }
+    }
+}
+
+// An oval half a nanometre longer than wide would have a keel as short.
+TEST(FancyFacets, AGemAHairLongerThanWideEndsInAPoint) {
+    for (const double over : {1e-9, 1e-7, 5e-7, 2e-6, 9e-6, 1.1e-5, 1e-4}) {
+        for (const Cut cut : kFancyCuts) {
+            SCOPED_TRACE(testing::Message() << facts(cut).key << " " << over);
+            const Polyhedron polyhedron = facets(fancy(cut, 5.0 + over, 5.0));
+            expect_closed(polyhedron);
+            expect_planar(polyhedron, 5.0);
+            EXPECT_NEAR(extent_of(polyhedron).length, 5.0 + over, 1e-5);
+        }
+    }
+}
+
+// #101: at these ratios the corners that nearly meet are the mains', which
+// no table, star, lower half or culet moves.
+TEST(FancyFacets, MainsThatNearlyMeetLeaveEveryFaceInItsPlane) {
+    for (const auto& [cut, length, width] :
+         {std::tuple{Cut::Cushion, 5.96, 5.788}, std::tuple{Cut::Cushion, 8.752592, 8.5},
+          std::tuple{Cut::Cushion, 29.99, 11.77}, std::tuple{Cut::Heart, 11.38, 10.19}}) {
+        SCOPED_TRACE(testing::Message() << facts(cut).key << " " << length << "x" << width);
+        const Polyhedron polyhedron = facets(fancy(cut, length, width));
+        expect_closed(polyhedron);
+        expect_planar(polyhedron, length);
+    }
+}
+
+// A culet of a few millionths of a millimetre has sides too short to tell
+// apart: it left stones open, and is made as the point it is.
+TEST(Facets, ACuletTooSmallToHaveSidesIsAPoint) {
+    ProportionValues values = standard_values();
+    for (const double across : {1e-7, 1e-6, 2e-6, 5e-6, 1e-5}) {
+        SCOPED_TRACE(across);
+        values.culet = across;
+        const Polyhedron polyhedron = facets(round_with(1.0, values));
+        EXPECT_EQ(polyhedron.faces.size(), kBrilliantFacets + kGirdleFacets);
+        expect_closed(polyhedron);
+        expect_planar(polyhedron, 1.0);
+    }
+    values.culet = 1e-4;  // A tenth of a micrometre: still a culet.
+    EXPECT_EQ(facets(round_with(1.0, values)).faces.size(), kBrilliantFacets + 1 + kGirdleFacets);
 }
 
 TEST(FancyFacets, TheSmallestAndLargestStonesAreWhole) {

@@ -266,6 +266,14 @@ TEST(MakeGem, ACushionOfAnySizeIsTheSolidOfItsFacets) {
     expect_solid_of_facets(fancy(Cut::Cushion, 1.5, 1.5));
 }
 
+// #101: two corners where these stones' mains meet come within a millionth
+// of a millimetre, and the kernel refused the solid.
+TEST(MakeGem, ACushionWhoseMainsNearlyMeetIsTheSolidOfItsFacets) {
+    expect_solid_of_facets(fancy(Cut::Cushion, 5.96, 5.788));
+    expect_solid_of_facets(fancy(Cut::Cushion, 3.777, 3.668));
+    expect_solid_of_facets(fancy(Cut::Cushion, 7.45, 7.235));
+}
+
 TEST(MakeGem, AnOvalIsNotTheSolidOfAPearOfItsSize) {
     const auto made = make_gem(fancy(Cut::Oval, 7.0, 5.0));
     ASSERT_TRUE(made.has_value()) << made.error().message.text();
