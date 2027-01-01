@@ -4903,10 +4903,6 @@
         <translation>Nenhum objeto é de metal: sem peso</translation>
     </message>
     <message>
-        <source>Metal: about %1 g cast (weighed part by part, before uniting)</source>
-        <translation>Metal: cerca de %1 g fundido (pesado peça por peça, antes de unir)</translation>
-    </message>
-    <message>
         <source>Metal: %1 g cast</source>
         <translation>Metal: %1 g fundido</translation>
     </message>
@@ -4941,6 +4937,10 @@
     <message>
         <source>and %1 more in the Command log</source>
         <translation>e mais %1 no registro do painel Comando</translation>
+    </message>
+    <message>
+        <source>Metal: about %1 g cast (parts of different alloys overlap)</source>
+        <translation>Metal: cerca de %1 g fundido (peças de ligas diferentes se sobrepõem)</translation>
     </message>
 </context>
 </TS>

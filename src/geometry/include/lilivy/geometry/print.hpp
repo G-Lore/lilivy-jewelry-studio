@@ -5,6 +5,7 @@
 #include <expected>
 #include <filesystem>
 #include <span>
+#include <vector>
 
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/core/units.hpp"
@@ -55,6 +56,17 @@ struct PrintOptions {
 };
 
 /// What `export_print_stl` wrote.
+/// Solids that overlap, united into one (`PrintOptions::unite_overlaps`): the
+/// shapes they came from, by their place among those printed, from 0, in
+/// order and each once; the volume of what each of those put in, in cubic
+/// millimetres; and the volume of the whole, the overlaps counted once. As
+/// designed, without the shrinkage allowance.
+struct PrintUnion {
+    std::vector<std::size_t> inputs;
+    std::vector<double> parts;
+    double volume = 0.0;
+};
+
 struct PrintReport {
     /// The solids in the file, every shape's together: a union of solids
     /// that overlap counts as one, unless solids that overlap by less than
@@ -63,6 +75,11 @@ struct PrintReport {
     /// The solids that went into a union (`PrintOptions::unite_overlaps`):
     /// 0 when none overlap, or when they are refused.
     std::size_t united = 0;
+    /// The unions they went into.
+    std::vector<PrintUnion> unions;
+    /// For each shape printed, the volume of its solids that went into none, in
+    /// cubic millimetres, as designed.
+    std::vector<double> apart;
     /// Its triangles.
     std::size_t triangles = 0;
     /// The volume its triangles enclose, in cubic millimetres, as written:

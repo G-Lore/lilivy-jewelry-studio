@@ -1091,9 +1091,9 @@ private Q_SLOTS:
 
     // Two 18k balls that overlap, united for printing, weigh what their
     // union does, from the file's volume less the shrinkage allowance, not
-    // the two balls whole. With the second ball plain, no alloy weighs the
-    // union, and the message says the weight, of the parts one by one, is
-    // only about what the piece weighs.
+    // the two balls whole. The second ball plain, it is cast with the
+    // first and weighed with it; of another alloy, the weight is of the parts
+    // one by one, and the message says it is only about what the piece weighs.
     void united_print_weighs_the_union() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -1151,12 +1151,39 @@ private Q_SLOTS:
 
         const geometry::ObjectId second = document.document().model().objects().back().id;
         QVERIFY(document.push(geometry::Edit::set_metal(second, std::nullopt)));
+        // A plain part is cast with the metal it is united into (#165).
+        const auto plain = print();
+        QVERIFY(plain.has_value());
+        QVERIFY(!plain->metal_approximate);
+        QCOMPARE(plain->metal_objects, 1U);
+        QCOMPARE(plain->metal_grams, grams);
+
+        // Which alloy the lens is of nobody can say.
+        QVERIFY(document.push(geometry::Edit::set_metal(second, core::Alloy::Sterling925)));
         const auto mixed = print();
         QVERIFY(mixed.has_value());
         QVERIFY(mixed->metal_approximate);
-        QCOMPARE(mixed->metal_objects, 1U);
+        QCOMPARE(mixed->metal_objects, 2U);
         QVERIFY2(print_summary(*mixed).contains(u"Metal: about "_s),
                  qPrintable(print_summary(*mixed)));
+
+        // Two plain parts united beside a metal one that overlaps nothing leave
+        // its weight as it was.
+        const geometry::ObjectId first = document.document().model().objects().front().id;
+        QVERIFY(document.push(geometry::Edit::set_metal(first, std::nullopt)));
+        QVERIFY(document.push(geometry::Edit::set_metal(second, std::nullopt)));
+        auto far = geometry::make_sphere(core::Point3{.x = 9.0, .y = 0.0, .z = 0.0},
+                                         core::Millimetres{1.0});
+        QVERIFY(far.has_value());
+        auto add = geometry::Edit::add_object("Far", core::LayerTable::kDefaultLayer,
+                                              *std::move(far), core::Millimetres{0.1}, gold);
+        QVERIFY(add.has_value());
+        QVERIFY(document.push(*std::move(add)));
+        const auto beside = print();
+        QVERIFY(beside.has_value());
+        QCOMPARE(beside->report.united, 2U);
+        QVERIFY(!beside->metal_approximate);
+        QVERIFY(std::abs(beside->metal_grams - (whole / 2.0)) < 1e-6);
     }
 
     // A cancelled print lands nothing and the runner says so; a print

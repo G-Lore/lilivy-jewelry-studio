@@ -26,6 +26,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <span>
@@ -414,11 +415,13 @@ core::Message inputs_of(const std::vector<Solid>& solids, const std::vector<std:
 }
 
 /// What uniting the overlapping solids left: the shells for the file, in
-/// order, the solids they hold, and how many solids went into a union.
+/// order, the solids they hold, how many solids went into a union, and the
+/// unions.
 struct United {
     std::vector<Shell> shells;
     std::size_t solids = 0;
     std::size_t united = 0;
+    std::vector<PrintUnion> unions;
 };
 
 /// How many solids `mesh`, a union, holds: its pieces of triangles joined
@@ -455,17 +458,36 @@ std::size_t solids_in(const core::Mesh& mesh) {
         std::ranges::count_if(enclosed, [](double volume) { return volume > 0.0; }));
 }
 
+/// The union of the solids `members`, whose own volumes are `volumes`, into
+/// `whole`.
+PrintUnion union_of(const std::vector<Solid>& solids, const std::vector<std::size_t>& members,
+                    const std::vector<double>& volumes, double whole) {
+    std::map<std::size_t, double> parts;
+    for (const std::size_t member : members) {
+        parts[solids.at(member).input - 1] += volumes.at(member);
+    }
+    PrintUnion made{.inputs = {}, .parts = {}, .volume = whole};
+    for (const auto& [input, part] : parts) {
+        made.inputs.push_back(input);
+        made.parts.push_back(part);
+    }
+    return made;
+}
+
 /// Unites each group of overlapping solids' `shells` (`detail::unite`)
 /// into one mesh, put at the place of the group's first solid, and checks
 /// that it is closed and manifold. The union is the last of `steps` stages
 /// of the interrupt; each group is a share of it.
 std::expected<United, GeometryError> unite_overlapping(
     std::vector<Shell> shells, const std::vector<Solid>& solids,
-    const std::vector<std::vector<std::size_t>>& groups, std::size_t steps, const Watch& watch) {
+    const std::vector<std::vector<std::size_t>>& groups, const std::vector<double>& volumes,
+    std::size_t steps, const Watch& watch) {
     watch.interrupt().stage(steps - 1, steps);
     std::vector<bool> taken(shells.size(), false);
     std::size_t united = 0;
     std::size_t pieces = 0;  // The solids the unions hold.
+    std::vector<PrintUnion> unions;
+    unions.reserve(groups.size());
     for (std::size_t at = 0; at < groups.size(); ++at) {
         // The union looks for a stop before each solid and before it unites
         // them.
@@ -503,12 +525,13 @@ std::expected<United, GeometryError> unite_overlapping(
                 inputs_of(solids, members), closure.boundary_edges, closure.non_manifold_edges);
         }
         pieces += solids_in(*mesh);
+        unions.push_back(union_of(solids, members, volumes, core::volume(*mesh)));
         shells.at(members.front()) = *std::move(mesh);
         taken.at(members.front()) = false;
         united += members.size();
         watch.interrupt().report(static_cast<double>(at + 1) / static_cast<double>(groups.size()));
     }
-    United done{.shells = {}, .solids = 0, .united = united};
+    United done{.shells = {}, .solids = 0, .united = united, .unions = std::move(unions)};
     for (std::size_t index = 0; index < shells.size(); ++index) {
         if (!taken.at(index)) {
             done.shells.push_back(std::move(shells.at(index)));
@@ -633,6 +656,33 @@ bool write_ascii(std::ofstream& out, const std::vector<Shell>& shells, double sc
     return static_cast<bool>(out.flush());
 }
 
+/// What of each of the `inputs` shapes went into none of `unions`: the volumes
+/// of its `solids`, less what it put in them.
+std::vector<double> volumes_apart(std::size_t inputs, const std::vector<Solid>& solids,
+                                  const std::vector<double>& volumes,
+                                  const std::vector<PrintUnion>& unions) {
+    std::vector<double> apart(inputs, 0.0);
+    std::vector<bool> whole(inputs, true);
+    for (std::size_t index = 0; index < solids.size(); ++index) {
+        apart.at(solids.at(index).input - 1) += volumes.at(index);
+    }
+    for (const PrintUnion& each : unions) {
+        for (std::size_t index = 0; index < each.inputs.size(); ++index) {
+            apart.at(each.inputs.at(index)) -= each.parts.at(index);
+            whole.at(each.inputs.at(index)) = false;
+        }
+    }
+    // A shape all of whose solids are united has nothing apart, and not what
+    // the sums leave of a rounding.
+    for (std::size_t input = 0; input < inputs; ++input) {
+        constexpr double kRounding = 1e-9;
+        if (!whole.at(input) && std::abs(apart.at(input)) < kRounding) {
+            apart.at(input) = 0.0;
+        }
+    }
+    return apart;
+}
+
 /// Writes the file at `path`, in place of any there.
 std::expected<void, GeometryError> write_file(const std::filesystem::path& path,
                                               const std::vector<Shell>& shells,
@@ -693,11 +743,14 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
             return std::unexpected{std::move(meshed).error()};
         }
         const std::size_t count = meshed->size();
-        United shells{.shells = *std::move(meshed), .solids = count, .united = 0};
+        std::vector<double> volumes(count);
+        std::ranges::transform(*meshed, volumes.begin(),
+                               [](const Shell& shell) { return core::volume(shell); });
+        United shells{.shells = *std::move(meshed), .solids = count, .united = 0, .unions = {}};
         if (uniting) {
-            auto united =
-                unite_overlapping(std::move(shells.shells), *solids,
-                                  groups_of(solids->size(), overlaps->pairs), steps, watch);
+            auto united = unite_overlapping(std::move(shells.shells), *solids,
+                                            groups_of(solids->size(), overlaps->pairs), volumes,
+                                            steps, watch);
             if (!united) {
                 return std::unexpected{std::move(united).error()};
             }
@@ -711,6 +764,8 @@ std::expected<PrintReport, GeometryError> export_print_stl(const std::filesystem
         PrintReport report;
         report.solids = shells.solids;
         report.united = shells.united;
+        report.apart = volumes_apart(shapes.size(), *solids, volumes, shells.unions);
+        report.unions = std::move(shells.unions);
         report.overlap_booleans = overlaps->measured;
         report.scale = 1.0 / (1.0 - options.shrinkage);
         report.bounds = scale_about_centre(shells.shells, report.scale);

@@ -468,6 +468,10 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A print of united parts says what it weighs.** With a plain prong head
+  united into a gold shank, the metal's weight left the head out. It is now
+  the weight of the united piece, and is only "about" where parts of
+  different alloys overlap.
 - **`cut gems` says which gems have no seat.** Gems that did not touch the
   metal were counted as seated.
 - **A pavé cannot leave a loose bead.** Where the seats cut the metal apart,

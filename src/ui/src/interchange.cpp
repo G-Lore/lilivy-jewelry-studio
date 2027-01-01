@@ -13,6 +13,7 @@
 #include <expected>
 #include <filesystem>
 #include <iterator>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -353,7 +354,6 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
     }
     PrintOrder order;
     PrintExport& print = order.tally;
-    bool one_alloy = true;  // Every object printed so far metal of `order.sole_alloy`.
     for (const geometry::ObjectId id : ids) {
         const auto object = document.model().object(id);
         if (!object) {
@@ -379,11 +379,11 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
                 return std::unexpected{reason(designed.error())};
             }
             ++print.metal_objects;
-            print.metal_grams += core::casting_weight(*designed, metal->alloy).value();
-            one_alloy = one_alloy && order.sole_alloy.value_or(metal->alloy) == metal->alloy;
-            order.sole_alloy = metal->alloy;
+            order.casts.push_back({.alloy = metal->alloy,
+                                   .grams = core::casting_weight(*designed, metal->alloy).value()});
+            print.metal_grams += order.casts.back().grams;
         } else {
-            one_alloy = false;
+            order.casts.emplace_back();
         }
         order.ids.push_back(id);
         order.names.append(Texts::tr("%1: %2").arg(order.ids.size()).arg(name));
@@ -392,11 +392,49 @@ std::expected<PrintOrder, QString> print_order(const geometry::Document& documen
         return std::unexpected{Texts::tr(
             "Nothing to print: no object is a solid, gems aside (they are set, not printed)")};
     }
-    if (!one_alloy) {
-        order.sole_alloy.reset();
-    }
     return order;
 }
+
+namespace {
+
+/// Weighs the metal of `print` again, whose parts `casts` are in part united
+/// (`PrintExport::metal_grams`).
+void weigh_unions(PrintExport& print, std::span<const PrintOrder::Cast> casts) {
+    const geometry::PrintReport& report = print.report;
+    // A part in no union weighs what it did; one of whose solids some are,
+    // what the others do.
+    std::vector<double> grams(casts.size());
+    std::ranges::transform(casts, grams.begin(), &PrintOrder::Cast::grams);
+    for (const geometry::PrintUnion& each : report.unions) {
+        for (const std::size_t input : each.inputs) {
+            const std::optional<core::Alloy>& alloy = casts[input].alloy;
+            grams.at(input) =
+                alloy ? core::casting_weight(report.apart.at(input), *alloy).value() : 0.0;
+        }
+    }
+    double total = std::accumulate(grams.begin(), grams.end(), 0.0);
+    for (const geometry::PrintUnion& each : report.unions) {
+        std::optional<core::Alloy> sole;
+        bool mixed = false;
+        double one_by_one = 0.0;
+        for (std::size_t index = 0; index < each.inputs.size(); ++index) {
+            if (const std::optional<core::Alloy>& alloy = casts[each.inputs[index]].alloy) {
+                mixed = mixed || sole.value_or(*alloy) != *alloy;
+                sole = alloy;
+                one_by_one += core::casting_weight(each.parts[index], *alloy).value();
+            }
+        }
+        if (mixed) {
+            total += one_by_one;
+            print.metal_approximate = true;
+        } else if (sole) {
+            total += core::casting_weight(each.volume, *sole).value();
+        }
+    }
+    print.metal_grams = total;
+}
+
+}  // namespace
 
 std::expected<PrintExport, geometry::GeometryError> print_shapes(
     std::span<const geometry::Shape> shapes, const PrintOrder& order, const QString& path,
@@ -413,17 +451,8 @@ std::expected<PrintExport, geometry::GeometryError> print_shapes(
     PrintExport print = order.tally;
     print.report = *report;
     print.shrinkage = options.shrinkage;
-    if (report->united > 0 && print.metal_objects > 0) {
-        // Each part was weighed whole, so an overlap counts twice; the
-        // union's own volume says what it weighs when it is one alloy.
-        if (order.sole_alloy) {
-            const double scale = report->scale;
-            print.metal_grams =
-                core::casting_weight(report->volume / (scale * scale * scale), *order.sole_alloy)
-                    .value();
-        } else {
-            print.metal_approximate = true;
-        }
+    if (!report->unions.empty()) {
+        weigh_unions(print, order.casts);
     }
     return print;
 }
@@ -459,7 +488,7 @@ QString print_summary(const PrintExport& print) {
         lines.append(Texts::tr("No object is metal: no weight"));
     } else if (print.metal_approximate) {
         lines.append(
-            Texts::tr("Metal: about %1 g cast (weighed part by part, before uniting)").arg(grams));
+            Texts::tr("Metal: about %1 g cast (parts of different alloys overlap)").arg(grams));
     } else {
         lines.append(Texts::tr("Metal: %1 g cast").arg(grams));
     }
