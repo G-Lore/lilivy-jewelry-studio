@@ -4903,10 +4903,6 @@
         <translation>Aucun objet n&apos;est en métal : pas de poids</translation>
     </message>
     <message>
-        <source>Metal: about %1 g cast (weighed part by part, before uniting)</source>
-        <translation>Métal : environ %1 g après la fonte (pesé pièce par pièce, avant l&apos;union)</translation>
-    </message>
-    <message>
         <source>Metal: %1 g cast</source>
         <translation>Métal : %1 g après la fonte</translation>
     </message>
@@ -4941,6 +4937,10 @@
     <message>
         <source>and %1 more in the Command log</source>
         <translation>et %1 de plus dans le journal du panneau Commande</translation>
+    </message>
+    <message>
+        <source>Metal: about %1 g cast (parts of different alloys overlap)</source>
+        <translation>Métal : environ %1 g après la fonte (des pièces d&apos;alliages différents se chevauchent)</translation>
     </message>
 </context>
 </TS>

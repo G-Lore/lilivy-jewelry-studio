@@ -351,6 +351,17 @@ TEST_F(Print, OverlappingSolidsAreUnitedWhenAsked) {
     EXPECT_EQ(beside->solids, 3U);
     EXPECT_EQ(beside->united, 2U);
     EXPECT_NEAR(beside->volume, 3500.0, 1e-9);
+    // Which went into the union, what each put in, and what stands apart.
+    ASSERT_EQ(beside->unions.size(), 1U);
+    EXPECT_EQ(beside->unions.front().inputs, (std::vector<std::size_t>{0, 1}));
+    ASSERT_EQ(beside->unions.front().parts.size(), 2U);
+    EXPECT_NEAR(beside->unions.front().parts[0], 1000.0, 1e-9);
+    EXPECT_NEAR(beside->unions.front().volume, 1500.0, 1e-9);
+    ASSERT_EQ(beside->apart.size(), four.size());
+    EXPECT_EQ(beside->apart[0], 0.0);
+    EXPECT_EQ(beside->apart[1], 0.0);
+    EXPECT_NEAR(beside->apart[2], 1000.0, 1e-9);
+    EXPECT_NEAR(beside->apart[3], 1000.0, 1e-9);
 
     // The first two stand apart, and the third overlaps both: one chain.
     const std::array chain{cube(10.0), cube(10.0, 14.0), cube(10.0, 8.0)};
@@ -372,12 +383,33 @@ TEST_F(Print, OverlappingSolidsAreUnitedWhenAsked) {
     EXPECT_EQ(inside->solids, 1U);
     EXPECT_EQ(inside->united, 2U);
     EXPECT_NEAR(inside->volume, 1500.0, 1e-9);
+    ASSERT_EQ(inside->unions.size(), 1U);
+    EXPECT_EQ(inside->unions.front().inputs, std::vector<std::size_t>{0});
+    EXPECT_NEAR(inside->unions.front().parts.at(0), 2000.0, 1e-9);
+
+    // A shape one of whose solids overlaps another shape's: the other solid is
+    // apart. The shrinkage allowance makes the file larger, not these.
+    TopoDS_Compound pair;
+    builder.MakeCompound(pair);
+    builder.Add(pair, detail::ShapeAccess::occt(four[0]));
+    builder.Add(pair, detail::ShapeAccess::occt(four[3]));
+    const std::array in_part{detail::ShapeAccess::wrap(pair), four[1]};
+    PrintOptions shrinking = uniting();
+    shrinking.shrinkage = 0.02;
+    const auto partly = export_print_stl(path, in_part, shrinking);
+    ASSERT_TRUE(partly.has_value()) << partly.error().message.text();
+    ASSERT_EQ(partly->unions.size(), 1U);
+    EXPECT_EQ(partly->unions.front().inputs, (std::vector<std::size_t>{0, 1}));
+    EXPECT_NEAR(partly->unions.front().volume, 1500.0, 1e-9);
+    EXPECT_NEAR(partly->apart.at(0), 1000.0, 1e-9);
+    EXPECT_EQ(partly->apart.at(1), 0.0);
 
     const std::array apart{cube(10.0), cube(10.0, 10.0)};
     const auto none = export_print_stl(path, apart, uniting());
     ASSERT_TRUE(none.has_value()) << none.error().message.text();
     EXPECT_EQ(none->solids, 2U);
     EXPECT_EQ(none->united, 0U);
+    EXPECT_TRUE(none->unions.empty());
 }
 
 // A union counts the solids it holds, not its shells: two balls 1.998 mm

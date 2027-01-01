@@ -110,16 +110,15 @@ struct PrintExport {
     geometry::PrintReport report;
     /// The objects cast in a metal among those printed.
     std::size_t metal_objects = 0;
-    /// What they weigh cast, summed (`core::casting_weight` of each one's
-    /// volume as designed, the shrinkage allowance aside). Once
-    /// overlapping parts are united, the weight of the file's volume
-    /// (unscaled) when every part printed is metal of one alloy; otherwise
-    /// the sum still, the parts weighed one by one (`metal_approximate`).
+    /// What they weigh cast (`core::casting_weight` of each one's volume as
+    /// designed, the shrinkage allowance aside), summed. Where parts are
+    /// united (`geometry::PrintUnion`), the whole of each union is weighed
+    /// instead, as the alloy of the metal in it: a plain part in it, a head
+    /// say, is cast with the rest, and an overlap is weighed once.
     double metal_grams = 0.0;
-    /// That parts were united and `metal_grams` is still the metal parts
-    /// weighed one by one: an overlap between two of them counts twice,
-    /// and a plain part united into one of them is not weighed, so the
-    /// cast piece may weigh more or less.
+    /// That a union holds metal of different alloys: its parts are then
+    /// weighed one by one, each as its own, so that what they share counts
+    /// twice and a plain part in it is not weighed.
     bool metal_approximate = false;
     /// The gems among the objects asked for: stones are set in a cast
     /// piece, not printed with it, so they are left out of the file.
@@ -144,9 +143,13 @@ enum class PrintScope : std::uint8_t { Chosen, Everything };
 struct PrintOrder {
     std::vector<geometry::ObjectId> ids;
     QStringList names;
-    /// The alloy of every object printed, when each is metal of that one
-    /// alloy: what a union of them weighs by its volume alone.
-    std::optional<core::Alloy> sole_alloy;
+    /// What each object printed is cast in, none for a plain part, and what it
+    /// weighs by itself, in grams.
+    struct Cast {
+        std::optional<core::Alloy> alloy;
+        double grams = 0.0;
+    };
+    std::vector<Cast> casts;
     /// Its `report` and `shrinkage` are set once the file is written.
     PrintExport tally;
 };
