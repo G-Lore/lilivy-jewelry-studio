@@ -3287,6 +3287,18 @@
         <source>Next %1; Esc to cancel:</source>
         <translation>Valeur suivante : %1 ; Échap pour annuler :</translation>
     </message>
+    <message>
+        <source>&apos;%1&apos; does not touch &apos;%2&apos; and has no seat</source>
+        <translation>« %1 » ne touche pas « %2 » et n&apos;a pas d&apos;assise</translation>
+    </message>
+    <message>
+        <source>%1 and %2 more</source>
+        <translation>%1 et %2 de plus</translation>
+    </message>
+    <message>
+        <source>%1 gems do not touch &apos;%2&apos; and have no seat: %3</source>
+        <translation>%1 pierres ne touchent pas « %2 » et n&apos;ont pas d&apos;assise : %3</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::DocumentController</name>

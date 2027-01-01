@@ -212,10 +212,6 @@ constexpr core::Vector3 kUp{.x = 0.0, .y = 0.0, .z = 1.0};
 /// No upper bound on how many objects a command takes.
 constexpr std::size_t kAny = std::numeric_limits<std::size_t>::max();
 
-/// The share of the metal's volume `cut gems` must take for a seat to count
-/// as cut: less is a rounding of the kernel's, not a seat.
-constexpr double kUncutShare = 1e-9;
-
 /// The significant digits a cut's ratio is told in: 1.33 for an oval
 /// cabochon's 4/3, 1.05 for an asscher's.
 constexpr int kRatioDigits = 3;
@@ -224,6 +220,95 @@ constexpr int kRatioDigits = 3;
 /// centre lies on the chords between the samples, which stand off a 5 mm
 /// radius by 0.06 µm.
 constexpr Millimetres kAlongStep{0.05};
+
+/// The line the log gives for `count` seats cut in `metal`, and the gems
+/// named `missing`, which do not touch it and have none: the first few by
+/// name.
+QString seats_line(std::size_t count, const QStringList& missing, const QString& metal) {
+    QString cut =
+        count == 1 ? CommandPanel::tr("Cut 1 seat") : CommandPanel::tr("Cut %1 seats").arg(count);
+    if (missing.isEmpty()) {
+        return cut;
+    }
+    if (missing.size() == 1) {
+        return CommandPanel::tr("%1. %2").arg(
+            cut, CommandPanel::tr("'%1' does not touch '%2' and has no seat")
+                     .arg(missing.front(), metal));
+    }
+    constexpr qsizetype kNamed = 3;
+    QString names = missing.first(std::min(missing.size(), kNamed)).join(u", "_s);
+    if (missing.size() > kNamed) {
+        names = CommandPanel::tr("%1 and %2 more").arg(names).arg(missing.size() - kNamed);
+    }
+    return CommandPanel::tr("%1. %2").arg(
+        cut, CommandPanel::tr("%1 gems do not touch '%2' and have no seat: %3")
+                 .arg(QString::number(missing.size()), metal, names));
+}
+
+/// A gem to be seated, and its name.
+struct Stone {
+    core::Gem gem;
+    std::string name;
+};
+
+/// The seats to cut for some stones, and the names of those that have none.
+struct Seating {
+    std::vector<geometry::Seat> cutting;
+    QStringList missing;
+};
+
+/// The seats of `stones` in `metal`, named `name`. A gem whose cutter misses
+/// the metal has none, and the log's line says so; refused if none has one:
+/// there is then no step to undo. A stage of `interrupt` per cutter, and the
+/// last left for the difference.
+std::expected<Seating, geometry::GeometryError> seats_in(const geometry::Shape& metal,
+                                                         const std::string& name,
+                                                         std::span<const Stone> stones,
+                                                         const geometry::Interrupt& interrupt) {
+    const std::size_t stages = stones.size() + 1;
+    std::vector<geometry::Seat> seats;
+    std::vector<geometry::Shape> cutters;
+    std::vector<std::vector<core::Point3>> hollows;
+    seats.reserve(stones.size());
+    for (std::size_t index = 0; index < stones.size(); ++index) {
+        if (interrupt.stopped()) {
+            return std::unexpected(geometry::GeometryError{
+                .kind = geometry::GeometryErrorKind::Cancelled,
+                .message = core::phrase("Message", "cutting the seats was cancelled")});
+        }
+        interrupt.stage(index, stages);
+        auto seat = geometry::make_seat(stones[index].gem, core::CutterSpec::standard());
+        if (!seat) {
+            return std::unexpected(geometry::GeometryError{
+                .kind = seat.error().kind,
+                .message = core::Message{core::marked("Message", "No cutter for '%1': %2"),
+                                         stones[index].name, seat.error().message}});
+        }
+        cutters.push_back(seat->cutter);
+        hollows.push_back(seat->hollow);
+        seats.push_back(*std::move(seat));
+    }
+    interrupt.stage(stones.size(), stages);
+    const auto touching = geometry::which_overlap(metal, cutters, hollows, interrupt);
+    if (!touching) {
+        return std::unexpected(touching.error());
+    }
+    Seating found;
+    for (std::size_t index = 0; index < seats.size(); ++index) {
+        if ((*touching)[index]) {
+            found.cutting.push_back(std::move(seats[index]));
+        } else {
+            found.missing.append(QString::fromStdString(stones[index].name));
+        }
+    }
+    if (found.cutting.empty()) {
+        return std::unexpected(geometry::GeometryError{
+            .kind = geometry::GeometryErrorKind::InvalidArgument,
+            .message = core::Message{
+                core::marked("Message", "No gem touches '%1': no seat was cut"), name}});
+    }
+    return found;
+}
 
 /// How far past a loop's even chord, as a share of it, a retry spaces its
 /// row: beyond the share `core::space_along` lets a chord fall short of
@@ -1875,10 +1960,6 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
     }
     // A gem is a value: the job takes copies, and of the document only the
     // target, isolated.
-    struct Stone {
-        core::Gem gem;
-        std::string name;
-    };
     std::vector<Stone> stones;
     stones.reserve(gems.size());
     for (const geometry::ObjectId id : gems) {
@@ -1891,52 +1972,23 @@ void CommandPanel::seat_job(geometry::ObjectId target, std::span<const geometry:
         }
         stones.push_back({.gem = *gem, .name = stone.name});
     }
-    const QString done =
-        stones.size() == 1 ? tr("Cut 1 seat") : tr("Cut %1 seats").arg(stones.size());
     run_logged_job(
         tr("Cut Gems"), std::array{target},
-        [stones = std::move(stones), target, name = metal.name, layer = metal.layer, role = *role,
-         done](std::span<const JobInput> inputs, const geometry::Interrupt& interrupt)
+        [stones = std::move(stones), target, name = metal.name, layer = metal.layer, role = *role](
+            std::span<const JobInput> inputs, const geometry::Interrupt& interrupt)
             -> std::expected<LoggedEdit, geometry::GeometryError> {
-            // A stage per cutter, and one for the difference.
-            const std::size_t stages = stones.size() + 1;
-            std::vector<geometry::Seat> seats;
-            seats.reserve(stones.size());
-            for (std::size_t index = 0; index < stones.size(); ++index) {
-                if (interrupt.stopped()) {
-                    return std::unexpected(geometry::GeometryError{
-                        .kind = geometry::GeometryErrorKind::Cancelled,
-                        .message = core::phrase("Message", "cutting the seats was cancelled")});
-                }
-                interrupt.stage(index, stages);
-                const Stone& stone = stones[index];
-                auto seat = geometry::make_seat(stone.gem, core::CutterSpec::standard());
-                if (!seat) {
-                    return std::unexpected(geometry::GeometryError{
-                        .kind = seat.error().kind,
-                        .message = core::Message{core::marked("Message", "No cutter for '%1': %2"),
-                                                 stone.name, seat.error().message}});
-                }
-                seats.push_back(*std::move(seat));
-            }
-            interrupt.stage(stones.size(), stages);
             const geometry::Shape& uncut = inputs[0].shape;
-            auto cut = geometry::cut_seats(uncut, seats, interrupt);
+            const auto seating = seats_in(uncut, name, stones, interrupt);
+            if (!seating) {
+                return std::unexpected(seating.error());
+            }
+            auto cut = geometry::cut_seats(uncut, seating->cutting, interrupt);
             if (!cut) {
                 return std::unexpected(cut.error());
             }
-            // A cutter that misses the metal takes nothing from it: if none
-            // takes anything, there is no seat to cut, and no step to undo.
-            const auto whole = geometry::volume(uncut);
-            const auto seated = geometry::volume(*cut);
-            if (whole && seated && *whole - *seated <= kUncutShare * *whole) {
-                return std::unexpected(geometry::GeometryError{
-                    .kind = geometry::GeometryErrorKind::InvalidArgument,
-                    .message = core::Message{
-                        core::marked("Message", "No gem touches '%1': no seat was cut"), name}});
-            }
-            auto line = detail::with_thin_metal(done, uncut, QString::fromStdString(name), seats,
-                                                interrupt);
+            auto line = detail::with_thin_metal(
+                seats_line(seating->cutting.size(), seating->missing, QString::fromStdString(name)),
+                uncut, QString::fromStdString(name), seating->cutting, interrupt);
             if (!line) {
                 return std::unexpected(std::move(line).error());
             }

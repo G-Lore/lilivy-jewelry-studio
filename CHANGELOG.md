@@ -468,6 +468,10 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **`cut gems` says which gems have no seat.** Gems that did not touch the
+  metal were counted as seated.
+- **A pavé cannot leave a loose bead.** Where the seats cut the metal apart,
+  a bead that missed it could go unnoticed.
 - **A row of gems faces one way over a sharp fold.** `gems along` on a sheet
   folded tighter than a right angle set the stones past the fold facing into
   it, and on an imported solid with a loose line beside it could turn a row
