@@ -75,7 +75,7 @@ jobs:
           while read -r sha; do
             [ -n "$sha" ] || continue
             git log -1 --format=%B "$sha" > "$msg"
-            if ! .githooks/commit-msg "$msg"; then
+            if ! COMMIT_MSG_STORED=1 .githooks/commit-msg "$msg"; then
               echo "::error::commit message rejected on $sha — see CONTRIBUTING §Commit messages"; fail=1
             fi
             # The hook lets git's own fixup!/squash!/amend! subjects through, as
@@ -96,6 +96,11 @@ jobs:
             fi
           fi
           exit $fail
+
+      # The hooks themselves, on messages and pushes whose verdict is known: a
+      # hook that lets everything through looks exactly like a clean series.
+      - name: Hook tests
+        run: scripts/test-hooks.sh
 
       # A hook that is not executable is not a hook: git skips it with a hint on
       # stderr that nobody reads, so the guard stops existing without ever

@@ -23,12 +23,22 @@ if [ -n "${SKIP_HOOKS:-}" ]; then
 fi
 
 msg_file="$1"
-subject="$(head -n 1 "$msg_file")"
 
-# Let git's own housekeeping subjects through untouched.
-case "$subject" in
-	Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *|"#"*|"") exit 0 ;;
-esac
+# The message as git will store it: comment lines dropped, everything from
+# the scissors line down cut off — `git commit -v` appends the diff below it,
+# and a diff is not a body (its long lines, its quoted trailers) — and no
+# blank line before the subject. CI reads messages already stored, and says so
+# with COMMIT_MSG_STORED: a line with `#` in one is text, not a comment. (Git
+# keeps such a line of `git commit -m` too, which only CI can then see.)
+if [ -n "${COMMIT_MSG_STORED:-}" ]; then
+	body="$(cat "$msg_file")"
+else
+	body="$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$msg_file" | grep -v '^#' || true)"
+fi
+body="$(printf '%s\n' "$body" | sed '/[^[:space:]]/,$!d')"
+subject="$(printf '%s\n' "$body" | head -n 1)"
+# Nothing to check: git refuses an empty message by itself.
+[ -n "$subject" ] || exit 0
 
 fail() {
 	printf 'commit-msg: %s\n\n  %s\n\nSee CONTRIBUTING.md §Commit messages. Bypass once: SKIP_HOOKS=1 git commit\n' \
@@ -36,10 +46,42 @@ fail() {
 	exit 1
 }
 
-# The message as git will store it: comment lines dropped, and everything from
-# the scissors line down cut off — `git commit -v` appends the diff below it,
-# and a diff is not a body (its long lines, its quoted trailers).
-body="$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$msg_file" | grep -v '^#' || true)"
+# A commit is authored by whoever committed it: a tool is never a co-author.
+# AI help is DISCLOSED instead, with an Assisted-by: trailer (ADR009,
+# CONTRIBUTING §Use of AI tools) — checked below with the other trailers.
+# This holds for every message, git's own subjects below included: only the
+# grammar is waived for those.
+#
+# A person may be a co-author, and prose may say how a file is generated. So
+# only a line that opens with `Co-authored-by:` or `Generated with` is read,
+# and a tool's name counts as a whole word. Claude and Devin are also
+# people's names: as a co-author they count only with nothing beside them, or
+# as the tools write them (`Claude Code`, `Devin AI`), by a tool's own address,
+# or by a `[bot]` login.
+word_start='(^|[^[:alnum:]])'
+word_end='([^[:alnum:]]|$)'
+tool='(anthropic|openai|chatgpt|gpt(-?[0-9][0-9a-z.]*)?|copilot|gemini|antigravity|codeium|codex|aider|opencode)'
+tool_name="($tool|cursor|claude[- ](code|opus|sonnet|haiku|fable|ai|[0-9])|devin[- ]ai)"
+tool_mail='<(noreply@anthropic\.com|cursoragent@cursor\.com|aider@aider\.chat|noreply@opencode\.ai)>'
+coauthors="$(printf '%s\n' "$body" | grep -iE '^co-authored-by:' || true)"
+names="$(printf '%s\n' "$coauthors" | sed 's/^[^:]*://; s/<.*//')"
+generated="$(printf '%s\n' "$body" | grep -iE '^[^[:alnum:]]*generated with ' || true)"
+if printf '%s\n' "$coauthors" | grep -qF '[bot]' ||
+	printf '%s\n' "$names" | grep -qiE "$word_start$tool_name$word_end" ||
+	printf '%s\n' "$names" | grep -qiE '^[[:space:]]*(claude|devin)[[:space:]]*$' ||
+	printf '%s\n' "$coauthors" | grep -qiE "$tool_mail" ||
+	printf '%s\n' "$generated" | grep -qiE "$word_start($tool|claude|devin)$word_end" ||
+	printf '%s\n' "$generated" | grep -qE "${word_start}Cursor$word_end"; then
+	fail 'tool named as co-author or "Generated with" footer — a tool is not an author; disclose it with "Assisted-by: <Tool> (<model>)" instead'
+fi
+
+# Git's own subjects skip the grammar below, in the shapes git and GitHub
+# write them. `Revert stuff` is a person's subject, and is judged.
+case "$subject" in
+	"Merge branch '"*|"Merge branches '"*|"Merge remote-tracking branch '"*|\
+	"Merge tag '"*|"Merge commit '"*|"Merge pull request #"*|\
+	'Revert "'*|'Reapply "'*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
 
 # Issue reference, as GitHub resolves it: #N, owner/repo#N, or a full URL.
 issue_ref='(#[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|https://[^[:space:]]+)'
@@ -92,13 +134,6 @@ fi
 long=$(printf '%s\n' "$body" | awk 'NR > 1 && length($0) > 75 && / / { n++ } END { print n + 0 }')
 if [ "$long" -gt 0 ]; then
 	echo "commit-msg: note — ${long} body line(s) over 75 chars (GNOME wraps the body at 75)" >&2
-fi
-
-# A commit is authored by whoever committed it: a tool is never a co-author.
-# AI help is DISCLOSED instead, with an Assisted-by: trailer (ADR009,
-# CONTRIBUTING §Use of AI tools) — checked below with the other trailers.
-if printf '%s\n' "$body" | grep -qiE '(co-authored-by:.*(claude|anthropic|openai|codex|copilot|cursor|gpt|gemini|antigravity|codeium|devin)|generated with.*(claude|anthropic|openai|codex|copilot|cursor|gemini|antigravity))'; then
-	fail 'tool named as co-author or "Generated with" footer — a tool is not an author; disclose it with "Assisted-by: <Tool> (<model>)" instead'
 fi
 
 # Trailer checks read the TRAILER BLOCK (the final paragraph), never the whole
