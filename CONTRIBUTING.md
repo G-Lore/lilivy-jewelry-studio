@@ -718,6 +718,12 @@ git update-index --chmod=+x .githooks/* scripts/*.sh
 git ls-files -s .githooks scripts | awk '$1 != 100755 {print "NOT EXECUTABLE:", $4}'
 ```
 
+**A changed hook is tested.** [`scripts/test-hooks.sh`](scripts/test-hooks.sh)
+runs `commit-msg` and `pre-push` on messages and pushes whose verdict is
+known, in a temporary directory. Run it after changing either, and add the
+case that made the change necessary; CI's hygiene workflow runs it on every
+pull request.
+
 CI's hygiene workflow refuses any file under `.githooks/` or matching
 `scripts/*.sh` that is not committed `100755`, and `install-hooks.sh --check`
 verifies the bit as well as the path.
@@ -734,7 +740,7 @@ cheapest layer that can actually hold it:
 | **`pre-push` hook** | No direct push to `master`; no merge commit in the pushed range; format | Seconds only. A hook that costs minutes gets bypassed into irrelevance — the slow gates are the gate list's, run by hand (§Gates), and CI's. |
 | **`new-branch.sh` / `check-unpushed.sh` / `check-series.sh`** | The right base for a branch; nothing lost to `--delete-branch`; the branch on top of `origin/master` with every commit green | Scripts, because a rule cannot beat a default. Each closes a failure that is silent at the moment it happens. |
 | **`/code-review`** | Meaning: false claims, colliding keys, tests asserting their own inverse | Not a gate and cannot be one — nothing automated can run it; it is never auto-run. The assistant asks the user whether to run it, and the PR-checklist box records the answer. |
-| **CI** | `hygiene.yml` on every PR and push: the commit grammar over the range, no merge commits, hook/script executability. `ci.yml`: the gate list but Valgrind memcheck, on Linux and MSVC (tag signatures from the first release on) | The backstop, not the primary loop. Memcheck has none: it runs only in the local list (ADR023). |
+| **CI** | `hygiene.yml` on every PR and push: the commit grammar over the range, no merge commits, the hooks' own tests, hook/script executability. `ci.yml`: the gate list but Valgrind memcheck, on Linux and MSVC (tag signatures from the first release on) | The backstop, not the primary loop. Memcheck has none: it runs only in the local list (ADR023). |
 | **Ruleset on `master`** | Require a PR with rebase as the only method, require linear history, require `commits and hooks`, `gates` and `msvc` up to date, block force-push and deletion; no bypass | The only layer that holds when someone is in a hurry. Hooks are bypassable and local; this is neither. |
 | **The author** | Bisectability, "one branch one change", why-not-what bodies | Genuinely cannot be automated — which is why everything automatable should be automated. Attention is the scarce resource. |
 
