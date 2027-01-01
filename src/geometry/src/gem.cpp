@@ -83,24 +83,28 @@ TopoDS_Shape cabochon_solid(const core::Gem& gem, const core::Dome& cap) {
     return stretched.IsDone() ? placed_at_frame(stretched.Shape()) : TopoDS_Shape{};
 }
 
-/// Whether `shape`, brought back to `gem`'s own frame, spans its dome
-/// `cap`: from −length / 2 to length / 2 along x, −width / 2 to width / 2
-/// along y, and from its base at 0 to its height along z.
-bool spans_dome(const Shape& shape, const core::Gem& gem, const core::Dome& cap) {
-    BRepBuilderAPI_Transform local{detail::ShapeAccess::occt(shape),
-                                   detail::placement_of(gem.frame()).Inverted(), true};
+/// The box of `shape`, brought by `place`. (Apart from what reads it: an early
+/// return while the moved shape is alive sends clang's analyzer's count of the
+/// kernel's references astray, a false NewDelete report.)
+Bnd_Box box_of(const TopoDS_Shape& shape, const gp_Trsf& place) {
+    BRepBuilderAPI_Transform moved{shape, place, true};
     Bnd_Box box;
-    BRepBndLib::AddOptimal(local.Shape(), box, /*useTriangulation=*/false,
+    BRepBndLib::AddOptimal(moved.Shape(), box, /*useTriangulation=*/false,
                            /*useShapeTolerance=*/false);
+    return box;
+}
+
+/// Whether `box` is the one from −`half[0]` to `half[0]` along x, −`half[1]` to
+/// `half[1]` along y and 0 to `height` along z, each side to within `slack`.
+bool spans(const Bnd_Box& box, const std::array<double, 2>& half, double height, double slack) {
     if (box.IsVoid()) {
         return false;
     }
     std::array<double, 3> least{};
     std::array<double, 3> most{};
     box.Get(least[0], least[1], least[2], most[0], most[1], most[2]);
-    const std::array<double, 3> expected_least{-cap.length / 2.0, -cap.width / 2.0, 0.0};
-    const std::array<double, 3> expected_most{cap.length / 2.0, cap.width / 2.0, cap.height};
-    const double slack = kDomeBounds * cap.length;
+    const std::array<double, 3> expected_least{-half[0], -half[1], 0.0};
+    const std::array<double, 3> expected_most{half[0], half[1], height};
     for (std::size_t axis = 0; axis < least.size(); ++axis) {
         if (std::abs(least.at(axis) - expected_least.at(axis)) > slack ||
             std::abs(most.at(axis) - expected_most.at(axis)) > slack) {
@@ -108,6 +112,27 @@ bool spans_dome(const Shape& shape, const core::Gem& gem, const core::Dome& cap)
         }
     }
     return true;
+}
+
+/// Whether `shape`, brought back to `gem`'s own frame, spans its dome `cap`:
+/// from −length / 2 to length / 2 along x, −width / 2 to width / 2 along y,
+/// and from its base at 0 to its height along z; and the same again turned an
+/// eighth of a turn. The first box hardly changes with a small turn of an
+/// oval, by its square, and the second changes with the turn itself: together
+/// they hold its dome's points to well within a micrometre.
+bool spans_dome(const Shape& shape, const core::Gem& gem, const core::Dome& cap) {
+    const TopoDS_Shape& solid = detail::ShapeAccess::occt(shape);
+    const gp_Trsf home = detail::placement_of(gem.frame()).Inverted();
+    const double slack = kDomeBounds * cap.length;
+    const double across = cap.length / 2.0;
+    const double along = cap.width / 2.0;
+    gp_Trsf eighth;
+    constexpr double kEighthTurn = std::numbers::pi / 4.0;
+    eighth.SetRotation(gp::OZ(), kEighthTurn);
+    // An ellipse reaches this far along a line halfway between its axes.
+    const double between = std::sqrt(((across * across) + (along * along)) / 2.0);
+    return spans(box_of(solid, home), {across, along}, cap.height, slack) &&
+           spans(box_of(solid, eighth * home), {between, between}, cap.height, slack);
 }
 
 /// How far, relative to the gem's, the volume a solid encloses may be from it
@@ -152,9 +177,8 @@ std::expected<bool, GeometryError> is_solid_of(const Shape& shape, const core::G
         if (const std::optional<core::Dome> cap = core::dome(gem)) {
             const double expected = core::volume(gem);
             // The volume, and where the dome reaches in the gem's frame,
-            // which pins its place, which way up it is and its turn (an
-            // oval's to within a fraction of a degree: a box changes with
-            // the square of a small turn; a round's does not matter).
+            // which pins its place, which way up it is and its turn (a
+            // round's does not matter).
             return std::abs(*enclosed - expected) <= expected * kVolumeAgreement &&
                    spans_dome(shape, gem, *cap);
         }
