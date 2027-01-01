@@ -22,9 +22,12 @@
 #include <utility>
 #include <vector>
 
+#include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
 #include "topology.hpp"
@@ -44,12 +47,23 @@ constexpr double kVolumePrecision = 1e-9;
 
 std::expected<std::vector<bool>, GeometryError> points_inside(
     const Shape& shape, std::span<const core::Point3> points) noexcept {
+    return points_inside(shape, points, Interrupt::never());
+}
+
+std::expected<std::vector<bool>, GeometryError> points_inside(const Shape& shape,
+                                                              std::span<const core::Point3> points,
+                                                              const Interrupt& interrupt) noexcept {
     return detail::guarded([&]() -> std::expected<std::vector<bool>, GeometryError> {
         std::vector<bool> inside(points.size(), false);
         for (TopExp_Explorer solid{detail::ShapeAccess::occt(shape), TopAbs_SOLID}; solid.More();
              solid.Next()) {
             BRepClass3d_SolidClassifier classifier{solid.Current()};
             for (std::size_t at = 0; at < points.size(); ++at) {
+                if (interrupt.stopped()) {
+                    return detail::fail(
+                        GeometryErrorKind::Cancelled,
+                        core::phrase("Message", "looking for points in the metal was cancelled"));
+                }
                 const core::Point3& point = points[at];
                 classifier.Perform(gp_Pnt{point.x, point.y, point.z}, kModelingTolerance.value());
                 inside[at] = inside[at] || classifier.State() == TopAbs_IN;

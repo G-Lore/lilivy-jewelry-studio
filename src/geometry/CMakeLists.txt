@@ -26,6 +26,7 @@ add_library(lilivy_geometry STATIC
     src/mesh_import.cpp
     src/model.cpp
     src/native.cpp
+    src/overlap.cpp
     src/polyhedron_solid.cpp
     src/primitives.cpp
     src/print.cpp

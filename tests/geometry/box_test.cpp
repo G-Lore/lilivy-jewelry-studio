@@ -9,6 +9,7 @@
 #include <cmath>
 #include <expected>
 #include <limits>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/curves.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/primitives.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tolerance.hpp"
@@ -137,6 +139,16 @@ TEST(PointsInside, TellsInsideFromOnAndOutside) {
     const auto none = points_inside(*both, {});
     ASSERT_TRUE(none.has_value());
     EXPECT_TRUE(none->empty());
+
+    std::stop_source source;
+    const Interrupt interrupt{source.get_token()};
+    const auto asked = points_inside(*both, points, interrupt);
+    ASSERT_TRUE(asked.has_value()) << asked.error().message.text();
+    EXPECT_EQ(*asked, *inside);
+    source.request_stop();
+    const auto stopped = points_inside(*both, points, interrupt);
+    ASSERT_FALSE(stopped.has_value());
+    EXPECT_EQ(stopped.error().kind, GeometryErrorKind::Cancelled);
 }
 
 }  // namespace
