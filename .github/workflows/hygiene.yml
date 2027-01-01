@@ -18,7 +18,8 @@
 # The commit-message step runs .githooks/commit-msg itself over every commit,
 # so CI and the local hook enforce the same grammar from one file.
 #
-# Action versions: node24 generation only (see the header of ci.yml).
+# Action versions: node24 generation only, pinned to a commit (see the header
+# of ci.yml).
 
 name: Hygiene
 
@@ -44,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
 

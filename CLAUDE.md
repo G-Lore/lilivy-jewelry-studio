@@ -162,7 +162,8 @@ the runners 2025-09; warns on every job). Minimum majors: `checkout@v5`,
 `setup-node@v5`, `cache@v5`, `upload-artifact@v6` (**v5 is still node20**),
 `github-script@v8`, `setup-python@v6`; composites are exempt. Before adding or
 bumping any action, verify the tag's `action.yml` says `using: node24`
-(`gh api repos/<o>/<r>/contents/action.yml?ref=<tag>`). Full rule: the
+(`gh api repos/<o>/<r>/contents/action.yml?ref=<tag>`). Pin it to the full
+commit hash, with the release tag in a comment beside it. Full rule: the
 header of `.github/workflows/ci.yml`.
 
 **Commit messages follow CONTRIBUTING.md §Commit messages** — GNOME style,
