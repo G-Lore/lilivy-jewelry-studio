@@ -468,6 +468,8 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **`halo` says when its stones run into a head.** A head and a halo on one
+  stone overlap at the usual gap, and nothing told of it.
 - **A print of united parts says what it weighs.** With a plain prong head
   united into a gold shank, the metal's weight left the head out. It is now
   the weight of the united piece, and is only "about" where parts of

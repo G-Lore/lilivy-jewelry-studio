@@ -615,8 +615,9 @@ from a `.lilivy` file.
 - **Halos:** `halo` takes exactly one gem and lays the halo out on the
   UI thread (`core::halo_stations`, arithmetic, no kernel), so that a
   ring that does not fit is refused before any job starts. The job
-  makes the frame (`geometry::make_halo_frame`, half the progress bar)
-  and meshes the stones (`Edit::add_gem` on the Gems layer), then
+  makes the frame (`geometry::make_halo_frame`), meshes the stones
+  (`Edit::add_gem` on the Gems layer) and looks for points of them in each
+  solid near by, each a stage of the progress bar, then
   groups them with the frame on the Settings layer in one undo step.
   When neither layer exists, the group adds both first, Gems then
   Settings, so their ids are `next_id()` and `next_id() + 1`, known

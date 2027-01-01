@@ -495,9 +495,10 @@ private:
     };
 
     /// What `halo` was asked for, all of it read and laid out on the UI
-    /// thread: the centre, the halo's and its prongs' numbers, the stones,
-    /// their name and the frame's, and the two layers (and whether to make
-    /// each).
+    /// thread: the centre and its name, the halo's and its prongs' numbers,
+    /// the stones, their name and the frame's, the two layers (and whether to
+    /// make each), and the names of the solids near the stones, the job's
+    /// inputs.
     struct HaloOrder {
         core::Gem centre;
         core::HaloSpec halo;
@@ -509,13 +510,29 @@ private:
         core::LayerId settings_layer;
         bool add_gems;
         bool add_settings;
+        std::string centre_name;
+        std::vector<std::string> near_names;
     };
 
     /// The edit a `halo` job makes on the worker from `order`: the layers
-    /// it lacks, the frame (`geometry::make_halo_frame`, the first half of
-    /// the progress) and the stones, meshed (the second), one group.
+    /// it lacks, the frame (`geometry::make_halo_frame`, the first stage of
+    /// the progress) and the stones, meshed (the second), one group. A stage
+    /// is left for each solid near the stones (`halo_line`).
     [[nodiscard]] static std::expected<geometry::Edit, geometry::GeometryError> halo_edit(
         const HaloOrder& order, const geometry::Interrupt& interrupt);
+
+    /// The line the log gives for the halo of `order`, which names those of
+    /// `near`, the solids near its stones, that the stones run into: a head
+    /// made on the same centre has its prongs where they go (#137). Told and
+    /// not refused, for the head may be the one to go; a solid the kernel
+    /// cannot tell of is named as such. Refused only if it is stopped.
+    [[nodiscard]] static std::expected<QString, geometry::GeometryError> halo_line(
+        const HaloOrder& order, std::span<const JobInput> near,
+        const geometry::Interrupt& interrupt);
+
+    /// The solids of the document whose boxes meet that of `stones`.
+    [[nodiscard]] std::vector<geometry::ObjectId> solids_near(
+        std::span<const core::Gem> stones) const;
 
     /// A command a click ran: the prompt before that click, and whether
     /// the command changed the document (with one edit, to undo).

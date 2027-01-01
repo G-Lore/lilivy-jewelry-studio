@@ -543,6 +543,55 @@ private Q_SLOTS:
         QCOMPARE(bench.document.document().layers().layers().size(), layers + 2);
     }
 
+    // The prongs of a head on the same centre stand where the stones of a halo at
+    // the usual gap go: told, and both are kept (#137). With no head, and beside
+    // a solid elsewhere, there is nothing to say.
+    void halo_tells_of_a_head_its_stones_run_into() {
+        for (const bool headed : {true, false}) {
+            Bench bench;
+            const geometry::ObjectId centre = bench.round_gem({.x = 0.0, .y = 0.0, .z = 0.0}, 3.0);
+            QString head = u"Head"_s;
+            if (headed) {
+                bench.select(std::array{centre});
+                bench.type(u"head"_s);
+                QVERIFY(wait_for_job(bench.document));
+                head = QString::fromStdString(bench.objects().back().name);
+            }
+            bench.type(u"box 1 1 1"_s);
+            const std::size_t before = bench.objects().size();
+            bench.select(std::array{centre});
+            bench.type(u"halo 1.0"_s);
+            QVERIFY(wait_for_job(bench.document));
+            QVERIFY2(bench.objects().size() > before, qPrintable(bench.last_logged()));
+            const QString logged = bench.last_logged();
+            QVERIFY2(logged.startsWith(u"Added a halo of "_s), qPrintable(logged));
+            QVERIFY2(logged.contains(u"Its stones run into '%1': "_s.arg(head)) == headed,
+                     qPrintable(logged));
+            QVERIFY2(!logged.contains(u"Box"_s), qPrintable(logged));
+        }
+    }
+
+    // A plate that only the pavilions of a halo's stones go into, or only their
+    // crowns, is told of too: their girdles are clear of it. Further off, neither
+    // is in it. The stones are 1 mm across: 0.43 mm deep, their tables 0.15 mm up.
+    void halo_tells_of_metal_above_and_below_its_stones_girdles() {
+        for (const auto& [height, told] : {std::pair{2.1, true}, std::pair{2.6, false},
+                                           std::pair{-0.1, true}, std::pair{-0.3, false}}) {
+            Bench bench;
+            bench.type(u"box 20 20 2"_s);
+            const QString plate = QString::fromStdString(bench.objects().back().name);
+            const geometry::ObjectId centre =
+                bench.round_gem({.x = 10.0, .y = 10.0, .z = height}, 3.0);
+            bench.select(std::array{centre});
+            bench.type(u"halo 1.0"_s);
+            QVERIFY(wait_for_job(bench.document));
+            const QString logged = bench.last_logged();
+            QVERIFY2(logged.startsWith(u"Added a halo of "_s), qPrintable(logged));
+            QVERIFY2(logged.contains(u"Its stones run into '%1': "_s.arg(plate)) == told,
+                     qPrintable(QString::number(height) + u": "_s + logged));
+        }
+    }
+
     // `halo` takes one gem, and a size and a gap it can make a ring of:
     // anything else is refused, naming what, and nothing starts.
     void halo_refuses_what_it_cannot_set() {
