@@ -244,6 +244,36 @@ private Q_SLOTS:
         QVERIFY(bench.object(first).role == first_role);
     }
 
+    // A gem that does not touch the metal has no seat in it, and the log says
+    // which (#125).
+    void cut_gems_names_the_gems_with_no_seat() {
+        Bench bench;
+        const geometry::ObjectId plate = bench.plate();
+        const geometry::ObjectId set = bench.round_gem({.x = 5.0, .y = 5.0, .z = 2.0});
+        const geometry::ObjectId above = bench.round_gem({.x = 15.0, .y = 15.0, .z = 12.0});
+        const QString name = QString::fromStdString(bench.object(above).name);
+        bench.select(std::array{plate, set, above});
+        bench.type(u"cut gems"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(bench.last_logged(),
+                 u"Cut 1 seat. '%1' does not touch 'Box' and has no seat"_s.arg(name));
+        const geometry::ObjectId cut = bench.objects().back().id;
+
+        std::vector<geometry::ObjectId> picked{cut,
+                                               bench.round_gem({.x = 15.0, .y = 5.0, .z = 2.0})};
+        picked.push_back(above);
+        for (int more = 0; more < 3; ++more) {
+            picked.push_back(bench.round_gem({.x = 5.0 * more, .y = 15.0, .z = 12.0}));
+        }
+        bench.select(picked);
+        bench.type(u"cut gems"_s);
+        QVERIFY(wait_for_job(bench.document));
+        QCOMPARE(
+            bench.last_logged(),
+            u"Cut 1 seat. 4 gems do not touch 'Box' and have no seat: %1, %1, %1 and 1 more"_s.arg(
+                name));
+    }
+
     // #222: seats that leave metal too thin to make are cut all the same, and
     // the log says so, and how far to move the stones. A 2 mm round's seat is
     // 1.0512 mm across its middle to its wall.

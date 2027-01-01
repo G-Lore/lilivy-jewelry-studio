@@ -582,7 +582,8 @@ from a `.lilivy` file.
   ends in) takes the metal first, then gems: one job makes a cutter for
   each and takes them all from the metal in one difference, and its edit
   removes the metal alone and adds the result as it, so the gems stay
-  and no cutter is kept. Its line in the log, as `pave`'s, tells of metal
+  and no cutter is kept. A gem whose cutter misses the metal
+  (`geometry::which_overlap`) is named as having no seat. Its line in the log, as `pave`'s, tells of metal
   the seats leave too thin to make. It is not `replace_selection_job`, which would
   remove every object selected, gems too (ADR022). Typed, `cut` is that
   command's first word in full, which wins over a prefix
