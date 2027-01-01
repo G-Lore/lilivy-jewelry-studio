@@ -114,14 +114,15 @@ struct Dome {
 /// width, and slope at the crown and pavilion angles square to the
 /// outline there; a main on a point faces along x, one in the heart's
 /// cleft as the lobe does. A star's tip lies on the bezels' ridge nearest
-/// the share `star` of the way from the table's edge to the girdle, lower
-/// if need be so that no star is steeper than the bezels; a lower half's
-/// tip lies on the mains' ridge as far in as on a round as wide, deeper if
-/// need be so that no lower half is shallower than the mains. Either tip
-/// stays inside the girdle and on its own side of the keel, which comes
-/// first: by a pear's or a marquise's point, even at its standard
-/// ratio, and by a long heart's, the girdle stops a star's tip before it
-/// is low enough, and that star is steeper than the bezels beside it. The table's height
+/// the share `star` of the way from the table's edge to the girdle,
+/// which leaves no star steeper than the bezels; a lower half's tip lies on
+/// the mains' ridge as far in as on a round as wide, deeper if need be so that no lower half
+/// is shallower than the mains. Either tip stays inside the girdle and on
+/// its own side of the keel. On a point, the bezel passes through the tips
+/// of the stars beside it and the main through those of the lower halves,
+/// as all of a round's do, which makes both shallower than the crown and
+/// the pavilion angle; a long star's tip stays high enough to leave the
+/// bezel its place and the girdle its thickness. The table's height
 /// comes from the width. The heart is built as two convex halves, each
 /// clipped at the plane y = 0 through its point and its cleft, and joined
 /// there: a facet of one half that lies in the same plane as its mirror

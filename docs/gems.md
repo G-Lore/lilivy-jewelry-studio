@@ -154,14 +154,20 @@ stretched to a circle, starting at the length; a main on a point faces
 along x, and one in the heart's cleft faces as the lobe does there. The
 table is as high as a round's of the width. A star's tip is on the
 bezels' ridge, nearest the star share of the way from the table's edge to
-the girdle, but lower where needed so that no star is steeper than the
-bezels. A lower half's tip is on the mains' ridge as far in as on a round
-as wide, but deeper where needed so that no lower half is shallower than
-the mains. Either tip stays inside the girdle and on its own side of the
-keel, which comes first: by a pear's or a marquise's point, even at the
-standard ratio, and by a long heart's, the girdle stops a star's tip
-before it is low enough, and that star is steeper than the bezels beside
-it.
+the girdle, which leaves no star steeper than the bezels. A lower half's
+tip is on the mains' ridge as far in as on a round as wide, but deeper
+where needed so that no lower half is shallower than the mains. Either
+tip stays inside the girdle and on its own side of the keel.
+
+On a point, two arcs meet, and the facets beside it are laid as each arc
+leaves it. Its own bezel passes through the tips of the two stars beside
+it, and its main through the tips of the two lower halves, as every bezel
+and main of a round does. Both are therefore shallower than the crown and
+the pavilion angle: a standard marquise's point bezel is at 21° where the
+others are at 34.5°. A long star would lower
+that bezel until the stars met over it, or bring a star down to the
+girdle: its tip then stays higher. So a pear and a marquise have the 57
+facets of a round at any proportions.
 
 The convex cuts are clipped from a box as the round is. The heart is two
 convex halves: the half at +y is clipped from a box by its planes and by
