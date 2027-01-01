@@ -310,6 +310,21 @@ TEST(Boolean, ARoundFacePartedByTwoSlotsIsTwoFaces) {
 }
 
 // A shape that is not solids is named by its place among the inputs.
+// #223: a hole near the edge of a ring left every slice the boolean had worked
+// on, for the joined solid was measured loosely and seemed another. Beside it, of
+// the same kind, it is the ring's four faces and the hole's wall.
+TEST(Boolean, AHoleNearTheEdgeOfARingLeavesItsFacesWhole) {
+    const Shape band = ring(5.0, 2.0);
+    constexpr double kOuter = 10.6598;
+    for (const double along : {2.05, 2.1, 2.15}) {
+        SCOPED_TRACE(along);
+        const Shape bore =
+            made(make_cylinder({.x = 0.3, .y = along, .z = kOuter - 4.0},
+                               {.x = 0.0, .y = 0.1, .z = 1.0}, Millimetres{0.8}, Millimetres{6.0}));
+        EXPECT_EQ(count(made(boolean_difference(band, std::array{bore})), TopAbs_FACE), 5);
+    }
+}
+
 TEST(Boolean, RejectsACurveNamingItsPlace) {
     const Shape cube = box(gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{10.0, 10.0, 10.0});
     const Shape circle =
