@@ -9,6 +9,7 @@
 
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/interrupt.hpp"
 
 namespace lilivy::geometry {
 
@@ -70,9 +71,12 @@ private:
 [[nodiscard]] std::size_t solid_count(const Shape& shape) noexcept;
 
 /// Whether each of `points` lies inside one of the solids of `shape`, in their
-/// order: a point within `kModelingTolerance` of a face is not inside.
+/// order: a point within `kModelingTolerance` of a face is not inside. With an
+/// `interrupt` it can be stopped between two points; it reports no progress.
 [[nodiscard]] std::expected<std::vector<bool>, GeometryError> points_inside(
     const Shape& shape, std::span<const core::Point3> points) noexcept;
+[[nodiscard]] std::expected<std::vector<bool>, GeometryError> points_inside(
+    const Shape& shape, std::span<const core::Point3> points, const Interrupt& interrupt) noexcept;
 
 /// The volume enclosed by `shape`, in cubic millimetres: never negative,
 /// whichever way the shape is oriented.

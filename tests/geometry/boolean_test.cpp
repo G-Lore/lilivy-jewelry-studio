@@ -3,12 +3,15 @@
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Shell.hxx>
+#include <TopoDS_Solid.hxx>
 #include <gp_Pnt.hxx>
 
 #include <gtest/gtest.h>
@@ -20,6 +23,7 @@
 #include <functional>
 #include <numbers>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -339,6 +343,82 @@ TEST(Boolean, RejectsAnIntersectionOfSolidsThatDoNotOverlap) {
         boolean_intersection(cube, box(gp_Pnt{20.0, 0.0, 0.0}, gp_Pnt{30.0, 10.0, 10.0})));
     expect_rejected(
         boolean_intersection(cube, box(gp_Pnt{10.0, 0.0, 0.0}, gp_Pnt{20.0, 10.0, 10.0})));
+}
+
+// Metal in two pieces, a ball that bridges them and one that misses both: united
+// they are two pieces still, which told nothing of the second (#140).
+TEST(WhichOverlap, TellsWhichToolsShareVolumeWithASolid) {
+    const Shape bar = box(gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{20.0, 2.0, 2.0});
+    const std::array slot{box(gp_Pnt{9.5, -1.0, -1.0}, gp_Pnt{10.5, 3.0, 3.0})};
+    const Shape metal = made(boolean_difference(bar, slot));
+    ASSERT_EQ(solid_count(metal), 2U);
+    const auto ball = [](double x, double z) {
+        return made(make_sphere({.x = x, .y = 1.0, .z = z}, Millimetres{1.0}));
+    };
+    const Point3 nowhere{.x = 10.0, .y = 1.0, .z = 1.0};
+    const std::array tools{ball(10.0, 2.0), ball(5.0, 3.5), ball(5.0, 2.0), ball(5.0, 2.9)};
+    const std::array<std::vector<Point3>, 4> within{
+        std::vector{nowhere},                               // Inside it, but in the slot.
+        std::vector{Point3{.x = 5.0, .y = 1.0, .z = 3.0}},  // It misses.
+        std::vector{Point3{.x = 5.0, .y = 1.0, .z = 1.5}},  // In both: told at once.
+        std::vector<Point3>{}};                             // None given: the kernel tells.
+    const auto overlap = which_overlap(metal, tools, within, Interrupt::never());
+    ASSERT_TRUE(overlap.has_value()) << overlap.error().message.text();
+    EXPECT_EQ(*overlap, (std::vector<bool>{true, false, true, true}));
+    std::vector<Shape> parts{metal, tools[0], tools[1]};
+    EXPECT_EQ(solid_count(made(boolean_union(parts))), 2U);
+
+    std::stop_source source;
+    source.request_stop();
+    const auto stopped = which_overlap(metal, tools, within, Interrupt{source.get_token()});
+    ASSERT_FALSE(stopped.has_value());
+    EXPECT_EQ(stopped.error().kind, GeometryErrorKind::Cancelled);
+}
+
+// A bead that is in the metal by less than the modeling tolerance holds to it,
+// as the exact union that comes next has it; one that only touches does not.
+TEST(WhichOverlap, FindsWhatTheModelingToleranceTakesForATouch) {
+    const Shape plate = box(gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{20.0, 20.0, 2.0});
+    const auto bead = [](double deep) {
+        return made(make_sphere({.x = 5.0, .y = 5.0, .z = 2.25 - deep}, Millimetres{0.25}));
+    };
+    const double hair = kModelingTolerance.value() / 2.0;
+    const std::array tools{bead(hair), bead(0.0), bead(-hair)};
+    const std::array<std::vector<Point3>, 3> none{};
+    const auto overlap = which_overlap(plate, tools, none, Interrupt::never());
+    ASSERT_TRUE(overlap.has_value()) << overlap.error().message.text();
+    EXPECT_EQ(*overlap, (std::vector<bool>{true, false, false}));
+}
+
+// A tool the kernel can intersect in neither way is left to the operation that
+// comes next, which may manage it: it is no reason to refuse the others. Here
+// one with no bottom, which stands through the metal's top.
+TEST(WhichOverlap, TakesAToolItCannotTellOfToShare) {
+    const Shape cube = box(gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{10.0, 10.0, 10.0});
+    BRepPrimAPI_MakeBox whole{gp_Pnt{2.0, 2.0, 5.0}, gp_Pnt{4.0, 4.0, 12.0}};
+    const BRep_Builder builder;
+    TopoDS_Shell shell;
+    builder.MakeShell(shell);
+    for (TopExp_Explorer face{whole.Shape(), TopAbs_FACE}; face.More(); face.Next()) {
+        if (!face.Current().IsSame(whole.BottomFace())) {
+            builder.Add(shell, face.Current());
+        }
+    }
+    TopoDS_Solid open;
+    builder.MakeSolid(open);
+    builder.Add(open, shell);
+    const Shape odd = detail::ShapeAccess::wrap(open);
+    for (const Contact contact : {Contact::Touching, Contact::Exact}) {
+        const auto shared = boolean_intersection(cube, odd, Interrupt::never(), contact);
+        ASSERT_FALSE(shared.has_value());
+        ASSERT_EQ(shared.error().kind, GeometryErrorKind::KernelFailure);
+    }
+
+    const std::array tools{odd, box(gp_Pnt{20.0, 0.0, 0.0}, gp_Pnt{21.0, 1.0, 1.0})};
+    const std::array<std::vector<Point3>, 2> none{};
+    const auto overlap = which_overlap(cube, tools, none, Interrupt::never());
+    ASSERT_TRUE(overlap.has_value()) << overlap.error().message.text();
+    EXPECT_EQ(*overlap, (std::vector<bool>{true, false}));
 }
 
 TEST(Boolean, RejectsADifferenceThatLeavesNothing) {

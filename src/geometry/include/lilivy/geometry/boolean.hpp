@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <vector>
 
+#include "lilivy/core/mesh.hpp"
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/shape.hpp"
@@ -68,5 +70,16 @@ enum class Contact : std::uint8_t {
 [[nodiscard]] std::expected<Shape, GeometryError> boolean_intersection(
     const Shape& first, const Shape& second, const Interrupt& interrupt,
     Contact contact = Contact::Touching) noexcept;
+
+/// Whether each of `tools` shares volume with `solid`, in their order.
+/// `within` gives each of them points inside it: one that is inside `solid`
+/// too says so at once, and only a tool with none is put to the kernel's
+/// intersection, met exactly (`Contact::Exact`). As many of them as tools; a
+/// tool's may be empty. A tool the kernel can intersect in neither `Contact` is
+/// said to share: this is asked before an operation that may manage it all the
+/// same. Refused only if it is stopped.
+[[nodiscard]] std::expected<std::vector<bool>, GeometryError> which_overlap(
+    const Shape& solid, std::span<const Shape> tools,
+    std::span<const std::vector<core::Point3>> within, const Interrupt& interrupt) noexcept;
 
 }  // namespace lilivy::geometry

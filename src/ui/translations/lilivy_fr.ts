@@ -1546,6 +1546,10 @@
         <source>the opening of %1 was cancelled</source>
         <translation>l&apos;ouverture de %1 a été annulée</translation>
     </message>
+    <message>
+        <source>looking for points in the metal was cancelled</source>
+        <translation>la recherche de points dans le métal a été annulée</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>
