@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -39,6 +40,15 @@ struct Station {
 /// A point that repeats the one before it (or, closed, the last the first)
 /// is passed over. None for a stone that is not finite or not longer than
 /// 0, a gap that is not finite or below 0, or a point that is not finite.
+///
+/// A loop that takes none of the counts tried, one that crosses itself, say,
+/// can take long to search. `stopped` is asked before each walk round it: once
+/// it says true, the search ends with none.
+[[nodiscard]] std::vector<Station> space_along(std::span<const Point3> points, bool closed,
+                                               Millimetres stone, Millimetres gap,
+                                               const std::function<bool()>& stopped);
+
+/// As above, and never stopped.
 [[nodiscard]] std::vector<Station> space_along(std::span<const Point3> points, bool closed,
                                                Millimetres stone, Millimetres gap);
 

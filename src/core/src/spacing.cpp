@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -176,11 +177,15 @@ std::optional<std::vector<Place>> walk(const Path& path, std::size_t count, doub
 
 /// The chord that `count` equal steps round the loop make, the last
 /// coming back to the start: the halving search for the chord whose
-/// `count`-th step from the start lands a whole lap on.
-double even_chord(const Path& path, std::size_t count) {
+/// `count`-th step from the start lands a whole lap on. None once `stopped`.
+std::optional<double> even_chord(const Path& path, std::size_t count,
+                                 const std::function<bool()>& stopped) {
     double low = 0.0;
     double high = path.length;
     for (int halving = 0; halving < kHalvings; ++halving) {
+        if (stopped()) {
+            return std::nullopt;
+        }
         const double middle = (low + high) * kHalf;
         if (middle <= low || middle >= high) {
             break;
@@ -197,7 +202,8 @@ double even_chord(const Path& path, std::size_t count) {
     return low;
 }
 
-std::vector<Station> space_closed(const Path& path, double stone, double gap) {
+std::vector<Station> space_closed(const Path& path, double stone, double gap,
+                                  const std::function<bool()>& stopped) {
     const double pitch = stone + gap;
     // A chord is never longer than the line it spans: no more than this.
     const double most = std::floor(path.length / pitch);
@@ -206,11 +212,14 @@ std::vector<Station> space_closed(const Path& path, double stone, double gap) {
         return {};
     }
     for (auto count = static_cast<std::size_t>(most); count >= kFewestOnALoop; --count) {
-        const double chord = even_chord(path, count);
-        if (chord < pitch * (1.0 - kChordSlack)) {
+        const std::optional<double> chord = even_chord(path, count, stopped);
+        if (!chord) {
+            return {};
+        }
+        if (*chord < pitch * (1.0 - kChordSlack)) {
             continue;
         }
-        const std::optional<std::vector<Place>> places = walk(path, count, chord);
+        const std::optional<std::vector<Place>> places = walk(path, count, *chord);
         // Round a loop that bends in, the distance from the last stone can
         // pass the chord and fall back before the start: the search then
         // ends where the last step lands past it, nearer than the chord.
@@ -280,6 +289,11 @@ std::vector<Point3> placed_girdle(const Gem& gem) {
 
 std::vector<Station> space_along(std::span<const Point3> points, bool closed, Millimetres stone,
                                  Millimetres gap) {
+    return space_along(points, closed, stone, gap, [] { return false; });
+}
+
+std::vector<Station> space_along(std::span<const Point3> points, bool closed, Millimetres stone,
+                                 Millimetres gap, const std::function<bool()>& stopped) {
     if (!std::isfinite(stone.value()) || !(stone.value() > 0.0) || !std::isfinite(gap.value()) ||
         !(gap.value() >= 0.0) || !std::ranges::all_of(points, finite)) {
         return {};
@@ -288,7 +302,7 @@ std::vector<Station> space_along(std::span<const Point3> points, bool closed, Mi
     if (path.segments.empty()) {
         return {};
     }
-    return closed ? space_closed(path, stone.value(), gap.value())
+    return closed ? space_closed(path, stone.value(), gap.value(), stopped)
                   : space_open(path, stone.value(), gap.value());
 }
 

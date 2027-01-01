@@ -1732,7 +1732,13 @@ std::expected<std::vector<core::Gem>, geometry::GeometryError> CommandPanel::spa
     double wider = 0.0;
     for (int attempt = 0; attempt < kSpacingTries; ++attempt) {
         const std::vector<core::Station> stations = core::space_along(
-            curve.points, curve.closed, order.choice.size.length(), Millimetres{gap + wider});
+            curve.points, curve.closed, order.choice.size.length(), Millimetres{gap + wider},
+            [&interrupt] { return interrupt.stopped(); });
+        if (interrupt.stopped()) {
+            return std::unexpected(geometry::GeometryError{
+                .kind = geometry::GeometryErrorKind::Cancelled,
+                .message = core::phrase("Message", "the gems along a curve were cancelled")});
+        }
         if (stations.empty() && attempt > 0) {
             break;  // Stones fitted at the gap, but drawn in, too few keep it.
         }

@@ -152,6 +152,16 @@ TEST(SpaceAlong, KeepsTheGapRoundALoopThatBendsIn) {
     }
 }
 
+// The search asks whether to go on, and ends once it is told not to (#133).
+TEST(SpaceAlong, StopsWhenAskedTo) {
+    const std::vector<Point3> loop = circle(20.0, 3600);
+    int asked = 0;
+    const auto at_the_third = [&asked] { return ++asked == 3; };
+    EXPECT_TRUE(space_along(loop, true, kStone, kGap, at_the_third).empty());
+    EXPECT_EQ(asked, 3);
+    EXPECT_FALSE(space_along(loop, true, kStone, kGap).empty());
+}
+
 // A line shorter than a stone takes none, and so does a loop too small
 // for two.
 TEST(SpaceAlong, GivesNoneWhereNoStoneFits) {
