@@ -7,7 +7,10 @@ body:
       value: |
         Thanks for taking the time. A bug that can be reproduced is a bug that can be fixed,
         so the steps matter more than anything else here.
-        For a security problem, do not open an issue: see SECURITY.md.
+
+        **A security problem does not belong here**: the tracker is public. A file that crashes or
+        hangs the program when it is opened may be one. Report it privately, as
+        [SECURITY.md](https://github.com/G-Lore/lilivy-jewelry-studio/blob/master/SECURITY.md) describes.
   - type: textarea
     id: what-happened
     attributes:
