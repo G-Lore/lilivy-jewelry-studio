@@ -310,14 +310,11 @@ private:
 [[nodiscard]] double standard_ratio(Cut cut) noexcept;
 
 /// The most a cut's length may be against its width: 1 for the round
-/// brilliant and the round cabochon; for the fancy brilliants, as far
-/// as their facets stay closed, planar and the size asked at every corner
-/// of the proportion ranges (tested at these ratios; swept from 1 to 4 in
-/// steps of 0.05 when they were chosen, a pear first failing at 1.85, a
-/// heart at 1.65 and a marquise at 2.65), above every ratio
-/// `standard_ratio` cites: pear 1.8, marquise 2.5, heart 1.6, cushion 4;
-/// oval 3.5, below the one ratio, 3.9, where nearly concurrent planes put
-/// faces off their planes (issue #101). The asscher and the princess 1.05,
+/// brilliant and the round cabochon; for the fancy brilliants, above every
+/// ratio `standard_ratio` cites and as far as an earlier layout of their
+/// facets allowed: pear 1.8, marquise 2.5, heart 1.6, oval 3.5, cushion 4
+/// (tested at these ratios to be closed, planar and the size asked at every
+/// corner of the proportion ranges). The asscher and the princess 1.05,
 /// the most their sources call square; the baguette 5, Mervis Diamond's
 /// most; the emerald 2 and the oval cabochon 2, the project's (a longer
 /// emerald is near a baguette with corners). Each step cut and cabochon is

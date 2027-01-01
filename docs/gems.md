@@ -102,14 +102,11 @@ for Purchasing Fancy Cut Diamonds"](https://4cs.gia.edu/en-us/blog/purchasing-fa
 updated 2026-08-11. A heart wider than long (Brilliant Earth's 0.90) is
 not made: a gem's length is never below its width.
 
-The maximum ratio (`maximum_ratio`) is the project's: the longest stone
-whose facets stay closed, planar and the size asked at all 128 corners of
-the proportion ranges, found by stepping the ratio from 1 to 4 by 0.05. A
-pear first failed at 1.85, a heart at 1.65 and a marquise at 2.65;
-cushions held to 4, where the search stopped. Ovals held to 4 but for
-one ratio, 3.9, where four facet planes nearly meet in one point and
-leave faces off their planes ([#101](https://github.com/G-Lore/lilivy-jewelry-studio/issues/101)),
-so they stop at 3.5.
+The maximum ratio (`maximum_ratio`) is the project's, above every range
+cited. It was the longest stone that stayed closed, planar and the size
+asked with an earlier layout of the facets. With today's, all five cuts
+do so up to a ratio of 4 at all 128 corners of the proportion ranges,
+stepping the ratio by 0.05; the search stopped there.
 
 ### Proportions
 
@@ -139,8 +136,8 @@ along y:
   meet in the cleft on the x axis. The one outline that is not convex.
 
 The girdle is flat facets tangent to these curves: where a bezel, a main,
-or a hill between them (below) touches it; where the outline is longest and
-widest, so it is exactly the gem's length and width; on both sides of
+or a hill between them (below) touches it; where the outline is longest
+and widest, so it is exactly the gem's length and width; on both sides of
 every point and of the cleft, which stay sharp; and wherever the curve's
 normal has turned by another 5.625° (a round's 64 facets), unless one of
 those others is within half that, which would leave a sliver of a facet.
@@ -165,10 +162,10 @@ leaves it. Its own bezel passes through the tips of the two stars beside
 it, and its main through the tips of the two lower halves, as every bezel
 and main of a round does. Both are therefore shallower than the crown and
 the pavilion angle: a standard marquise's point bezel is at 21° where the
-others are at 34.5°. A long star would lower
-that bezel until the stars met over it, or bring a star down to the
-girdle: its tip then stays higher. So a pear and a marquise have the 57
-facets of a round at any proportions.
+others are at 34.5°. A long star would lower that bezel until the stars
+met over it, or bring a star down to the girdle: its tip then stays
+higher. So a pear and a marquise have the 57 facets of a round at any
+proportions.
 
 The convex cuts are clipped from a box as the round is. The heart is two
 convex halves: the half at +y is clipped from a box by its planes and by
@@ -179,6 +176,16 @@ table, notched at the cleft, is then not convex, and the cleft stays a
 crease between the lobes' facets. No face is split into
 triangles.
 
+Any cut's facet planes can nearly, but not quite, meet in one point, which
+leaves two corners closer together than the millionth of a millimetre at
+which they count as one. Making them one would pull the faces round them
+off their planes, so such a stone is cut again, its table, its star, its
+lower halves and its culet each some ten-thousandths smaller and the
+mains between its ends and its sides turned as little, up to eight times,
+until no corner has to move. A culet narrower than 0.02 µm is made as a
+point, and a stone less than 0.01 µm longer than wide as long as it is
+wide.
+
 The upper and the lower halves thin the girdle between a main and a hill,
 where the outline bulges past the straight line from one to the other: a
 round's keep 0.43 of its thickness at the standard proportions. A hill is
@@ -188,9 +195,9 @@ than a **quarter** of the girdle's thickness (an oval or a cushion much
 longer than wide, a heart's lobes, the arcs by a point), they are raised
 over the hill until they leave that much. The girdle is then thicker
 there than its proportion says: at the standard proportions about twice as
-thick on a heart's lobes and on the longest oval and cushion, and no thicker
-on a pear or a marquise. No girdle is cut through, at any proportions
-a gem can have.
+thick on a heart's lobes and on the longest oval and cushion, and no
+thicker on a pear or a marquise. No girdle is cut through, at any
+proportions a gem can have.
 
 ### Carat estimate
 
