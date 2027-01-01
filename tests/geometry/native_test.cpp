@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -32,6 +33,7 @@
 #include <iterator>
 #include <numbers>
 #include <random>
+#include <span>
 #include <sstream>
 #include <stop_token>
 #include <string>
@@ -55,6 +57,7 @@
 #include "lilivy/geometry/document.hpp"
 #include "lilivy/geometry/edit.hpp"
 #include "lilivy/geometry/error.hpp"
+#include "lilivy/geometry/gem.hpp"
 #include "lilivy/geometry/interchange.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/model.hpp"
@@ -257,6 +260,45 @@ void expect_gem(const Document& read) {
     EXPECT_NEAR(gem->frame().x().x, expected.frame().x().x, kBits);
     expect_volume(object.shape, core::volume(core::facets(expected)));
     EXPECT_FALSE(object.mesh.triangles.empty());
+}
+
+/// A gem of each of `cuts`, 6 mm long at its standard ratio, each apart from
+/// the last and tilted.
+Document design_of_cuts(std::span<const core::Cut> cuts) {
+    Document document;
+    for (const core::Cut cut : cuts) {
+        const auto along = static_cast<double>(document.model().objects().size());
+        constexpr double kApart = 10.0;
+        const auto frame = core::Frame::make(Point3{.x = kApart * along, .y = -3.0, .z = 1.0},
+                                             Vector3{.x = 0.2, .y = 0.1, .z = 1.0},
+                                             Vector3{.x = 1.0, .y = 0.5, .z = 0.0});
+        const auto size = core::GemSize::diameter(Millimetres{6.0});
+        const auto gem =
+            core::Gem::make(cut, size.value(), core::GemMaterial::Sapphire, frame.value());
+        push(document, Edit::add_gem(std::string{core::facts(cut).key}, LayerTable::kDefaultLayer,
+                                     gem.value(), kDeflection));
+    }
+    return document;
+}
+
+/// The cuts of `v3-cuts.lilivy`, which the version 3 writer saved before the
+/// facets of the fancy brilliants were laid anew.
+constexpr std::array kCutsOfVersion3{core::Cut::Oval, core::Cut::Marquise, core::Cut::Heart};
+
+/// That `read` holds a gem of each of `cuts`, each on the solid that is made
+/// of it today.
+void expect_cuts(const Document& read, std::span<const core::Cut> cuts) {
+    const auto& objects = read.model().objects();
+    ASSERT_EQ(objects.size(), cuts.size());
+    for (std::size_t index = 0; index < cuts.size(); ++index) {
+        SCOPED_TRACE(objects[index].name);
+        const auto* gem = std::get_if<core::Gem>(&objects[index].role);
+        ASSERT_NE(gem, nullptr);
+        EXPECT_EQ(gem->cut(), cuts[index]);
+        EXPECT_TRUE(is_solid_of(objects[index].shape, *gem).value_or(false));
+        EXPECT_FALSE(objects[index].mesh.triangles.empty());
+    }
+    EXPECT_TRUE(read.is_clean());
 }
 
 std::string bytes_of(const std::filesystem::path& path) {
@@ -693,6 +735,49 @@ TEST_F(Native, KnowsGemFromVersion3) {
                               "");
     expect_refused(load_bytes("v3.lilivy", join(parts)), file("v3.lilivy"),
                    R"(the manifest's objects[0] lacks "gem")");
+}
+
+TEST_F(Native, ReadsTheVersion4GoldenFile) {
+    const auto read = load_document(golden(4), kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    expect_design(*read, kShankRole, 4);
+    expect_gem(*read);
+}
+
+// A design saved before the facets of these cuts were laid anew opens, its
+// gems on the solids made of them today.
+TEST_F(Native, ReadsTheCutsOfAVersion3File) {
+    const auto read = load_document(
+        std::filesystem::path{LILIVY_TEST_DATA_DIR} / "native" / "v3-cuts.lilivy", kDeflection);
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    expect_cuts(*read, kCutsOfVersion3);
+}
+
+// A solid whose facets are laid a little otherwise than its gem's is one an
+// older Lilivy may have made: made again in a file of its version, and
+// refused in one of this version. One of another size is refused in both.
+TEST_F(Native, MakesAGemOfAnEarlierLayoutAgain) {
+    const auto path = file("stone.lilivy");
+    const std::array round{core::Cut::RoundBrilliant};
+    ASSERT_TRUE(save_document(path, design_of_cuts(round)).has_value());
+    Parts parts = split(bytes_of(path));
+    const std::string manifest = parts.manifest;
+    parts.manifest = replaced(manifest, R"("star": 0.5)", R"("star": 0.55)");
+    expect_refused(load_bytes("today.lilivy", join(parts)), file("today.lilivy"),
+                   "objects[0]'s shape is not the solid of its gem");
+    parts.version = 3;
+    const auto read = load_bytes("earlier.lilivy", join(parts));
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    expect_cuts(*read, round);
+
+    parts.manifest = replaced(manifest, R"("table": 0.56)", R"("table": 0.6)");
+    expect_refused(load_bytes("lower.lilivy", join(parts)), file("lower.lilivy"),
+                   "objects[0]'s shape is not the solid of its gem");
+    for (const auto* const size : {"5.98", "6.02", "3.0"}) {
+        parts.manifest = replaced(manifest, "6.0", size);
+        expect_refused(load_bytes("size.lilivy", join(parts)), file("size.lilivy"),
+                       "objects[0]'s shape is not the solid of its gem");
+    }
 }
 
 // Writes the golden file of the version this build writes, when that file

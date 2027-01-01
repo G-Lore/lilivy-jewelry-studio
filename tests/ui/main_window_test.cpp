@@ -1520,12 +1520,12 @@ private Q_SLOTS:
     }
 
     // File > Open reads every version of the format the program has
-    // written (ADR021), and Properties shows the gem a version 3 file
+    // written (ADR021), and Properties shows the gem a version 4 file
     // keeps as a gem.
     void open_reads_every_golden_file() {
         DocumentController document;
         MainWindow window(document);
-        for (const auto* name : {"v1.lilivy", "v2.lilivy", "v3.lilivy"}) {
+        for (const auto* name : {"v1.lilivy", "v2.lilivy", "v3.lilivy", "v4.lilivy"}) {
             const QString path =
                 QString::fromUtf8(LILIVY_TEST_DATA_DIR "/native/") + QString::fromUtf8(name);
             QVERIFY2(opened_from(window, document, path), name);

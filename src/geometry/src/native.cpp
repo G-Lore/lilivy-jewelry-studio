@@ -175,6 +175,8 @@ struct Manifest {
     std::vector<ManifestLayer> layers;
     std::uint64_t current_layer = 0;
     std::vector<ManifestObject> objects;
+    /// The format version of the file that states it.
+    std::uint32_t version = 0;
 };
 
 // The keys of each object of the manifest, in the order the writer puts
@@ -1047,36 +1049,58 @@ std::expected<core::Gem, std::string> gem_of(const ManifestGem& stated) {
     return *std::move(gem);
 }
 
-/// The gem `object` states, `stated`, once it is made again from what the
-/// file states and `shape` is found to be its solid (`is_solid_of`: the
-/// corners of its facets and their volume): a file whose solid and gem
-/// disagree, edited by hand or by another program, cannot carry a false carat
-/// or a gem away from its stone. The solid is the file's, not made again
-/// (ADR022). Why not, for a sentence about it.
-std::expected<core::ObjectRole, std::string> gem_role(const ManifestObject& object,
-                                                      const ManifestGem& stated,
-                                                      const Shape& shape) {
+/// The first version whose gems' facets are laid as they are today.
+constexpr std::uint32_t kTodaysFacets = 4;
+
+/// The solid of `gem`, read as `shape` from a file of `version`: `shape`
+/// itself, not made again (ADR022), once it is found to be the gem's
+/// (`is_solid_of`: the corners of its facets and their volume). A file whose
+/// solid and gem disagree, edited by hand or by another program, cannot carry
+/// a false carat or a gem away from its stone. But an older file's solid may
+/// be of an earlier layout of the facets: then it is made again, and agrees.
+/// Why not, for a sentence about it.
+std::expected<Shape, std::string> gem_solid(const core::Gem& gem, const Shape& shape,
+                                            std::uint32_t version) {
+    if (is_solid_of(shape, gem).value_or(false)) {
+        return shape;
+    }
+    if (version < kTodaysFacets && is_earlier_solid_of(shape, gem).value_or(false)) {
+        return make_gem(gem).transform_error(
+            [](const GeometryError& error) { return std::format(": {}", error.message.text()); });
+    }
+    return std::unexpected(std::string{"'s shape is not the solid of its gem"});
+}
+
+/// The gem `object` states, `stated`, made again from what the file states;
+/// or why not, for a sentence about it.
+std::expected<core::Gem, std::string> gem_role(const ManifestObject& object,
+                                               const ManifestGem& stated) {
     if (object.metal) {
         return std::unexpected(std::string{" is both metal and a gem"});
     }
-    auto gem = gem_of(stated);
-    if (!gem) {
-        return std::unexpected(std::format("'s gem {}", gem.error()));
-    }
-    if (const auto fits = is_solid_of(shape, *gem); !fits || !*fits) {
-        return std::unexpected(std::string{"'s shape is not the solid of its gem"});
-    }
-    return *std::move(gem);
+    return gem_of(stated).transform_error(
+        [](const std::string& why) { return std::format("'s gem {}", why); });
 }
 
-/// The edit that adds `object`, with `shape` as its shape, on `layer`; or
-/// why not, for a sentence about it. The mesher polls `interrupt`.
-std::expected<Edit, std::string> object_edit(const ManifestObject& object, core::LayerId layer,
-                                             const Shape& shape, core::Millimetres deflection,
+/// The edit that adds `object`, which a file of `version` states, with
+/// `shape`, as read from it, on `layer`; or why not, for a sentence about
+/// it. The mesher polls `interrupt`.
+std::expected<Edit, std::string> object_edit(const ManifestObject& object, std::uint32_t version,
+                                             core::LayerId layer, Shape shape,
+                                             core::Millimetres deflection,
                                              const Interrupt& interrupt) {
     std::expected<core::ObjectRole, std::string> role = body_role_of(object);
     if (object.gem) {
-        role = gem_role(object, *object.gem, shape);
+        const auto gem = gem_role(object, *object.gem);
+        if (!gem) {
+            return std::unexpected(gem.error());
+        }
+        auto solid = gem_solid(*gem, shape, version);
+        if (!solid) {
+            return std::unexpected(std::move(solid).error());
+        }
+        shape = *std::move(solid);
+        role = *gem;
     }
     if (!role) {
         return std::unexpected(std::move(role).error());
@@ -1087,7 +1111,7 @@ std::expected<Edit, std::string> object_edit(const ManifestObject& object, core:
     }
     return detail::EditAccess::add(edits::AddObject{.name = object.name,
                                                     .layer = layer,
-                                                    .shape = shape,
+                                                    .shape = std::move(shape),
                                                     .mesh = std::move(drawn->mesh),
                                                     .edges = std::move(drawn->edges),
                                                     .snaps = std::move(drawn->snaps),
@@ -1165,7 +1189,7 @@ std::expected<Document, std::string> build(const Manifest& manifest, std::span<c
         const std::string what = std::format("objects[{}]", index);
         const LayerId layer = ids.at(static_cast<std::size_t>(object.layer));
         const Shape& shape = shapes[static_cast<std::size_t>(object.shape)];
-        auto edit = object_edit(object, layer, shape, deflection, interrupt);
+        auto edit = object_edit(object, manifest.version, layer, shape, deflection, interrupt);
         if (!edit) {
             return std::unexpected(std::format("{}{}", what, edit.error()));
         }
@@ -1403,7 +1427,12 @@ std::expected<Manifest, core::Message> read_manifest(std::istream& in, std::uint
     if (!text) {
         return std::unexpected(damaged("the manifest is cut short"));
     }
-    return parse_manifest(*text, static_cast<std::uint32_t>(*version)).transform_error(damaged);
+    auto manifest = parse_manifest(*text, static_cast<std::uint32_t>(*version));
+    if (!manifest) {
+        return std::unexpected(damaged(manifest.error()));
+    }
+    manifest->version = static_cast<std::uint32_t>(*version);
+    return *std::move(manifest);
 }
 
 /// The shape table of the file `in` holds, `left` bytes of it still to
