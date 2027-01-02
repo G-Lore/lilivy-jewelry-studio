@@ -9,13 +9,16 @@
 #include <QHash>
 #include <QIODevice>
 #include <QLocale>
+#include <QMessageBox>
 #include <QObject>
+#include <QProcess>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
 #include <QTranslator>
 #include <QXmlStreamReader>
+#include <QtGlobal>
 #include <QtLogging>
 
 #include <algorithm>
@@ -230,6 +233,25 @@ void install_language(QApplication& app, Language language) {
         add_file(translator, name);
     }
     QCoreApplication::installTranslator(&translator);
+}
+
+void start_again(const QString& program, const QStringList& arguments) {
+    if (QProcess::startDetached(program, arguments)) {
+        return;
+    }
+    qWarning("Lilivy could not be started again");
+    const auto text = [](const char* source) {
+        return QCoreApplication::translate("lilivy::ui::Restart", source);
+    };
+    QMessageBox failed(
+        QMessageBox::Warning, text(QT_TRANSLATE_NOOP("lilivy::ui::Restart", "Language")),
+        text(QT_TRANSLATE_NOOP("lilivy::ui::Restart", "Lilivy could not be started again.")),
+        QMessageBox::Ok);
+    failed.setObjectName(u"restart_failed"_s);
+    failed.setInformativeText(text(QT_TRANSLATE_NOOP(
+        "lilivy::ui::Restart",
+        "Nothing is lost. Open Lilivy yourself: it starts in the language you chose.")));
+    failed.exec();
 }
 
 Language current_language() {

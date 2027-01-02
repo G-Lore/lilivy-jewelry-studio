@@ -70,6 +70,13 @@ inline constexpr QStringView kLanguageSetting = u"ui/language";
 /// language takes the place of the former.
 void install_language(QApplication& app, Language language);
 
+/// Starts `program` again with `arguments`, in a process of its own, as this
+/// one ends after a change of language. Where that fails, a message box
+/// (`restart_failed`) says so and that Lilivy has to be opened by hand, and
+/// this returns once it is closed: the window is gone by then, and a program
+/// that only went away would look like a crash.
+void start_again(const QString& program, const QStringList& arguments);
+
 /// The language `install_language` last put the application in, which is what
 /// its windows show; English before any.
 [[nodiscard]] Language current_language();

@@ -670,6 +670,28 @@ private Q_SLOTS:
                  u"ring.lilivy: no se puede leer el archivo: the file's header is cut short"_s);
     }
 
+    // A program that cannot be started again says so, in the language, once the
+    // window is gone (#208); one that can says nothing.
+    void a_restart_that_fails_is_told() {
+        const auto restart_to = [](const QString& program) {
+            QString told;
+            const Answers answers(
+                {{.question = u"restart_failed"_s, .button = [&told](QMessageBox& failed) {
+                      told = failed.text();
+                      return failed.button(QMessageBox::Ok);
+                  }}});
+            start_again(program, {u"--version"_s});
+            return answers.all_asked() ? told : QString{};
+        };
+        install_language(application(), Language::Spanish);
+        const QTemporaryDir folder;
+        QTest::ignoreMessage(QtWarningMsg, "Lilivy could not be started again");
+        QCOMPARE(restart_to(folder.filePath(u"moved-away"_s)),
+                 u"No se ha podido volver a abrir Lilivy."_s);
+        // One that says its version and ends, with no window.
+        QCOMPARE(restart_to(QStringLiteral(LILIVY_FAKE_BLENDER_PATH)), QString{});
+    }
+
     void what_an_import_leaves_out_is_told_in_the_language() {
         install_language(application(), Language::Spanish);
         const DocumentController document;

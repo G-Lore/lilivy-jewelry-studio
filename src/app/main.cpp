@@ -7,11 +7,9 @@
 #include <QApplication>
 #include <QLocale>
 #include <QObject>
-#include <QProcess>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
-#include <QtLogging>
 
 #include <optional>
 
@@ -62,8 +60,8 @@ int main(int argc, char** argv) {
                          again = file.isEmpty() ? QStringList{} : QStringList{file};
                      });
     const int code = QApplication::exec();
-    if (again && !QProcess::startDetached(QApplication::applicationFilePath(), *again)) {
-        qWarning("Lilivy could not be started again");
+    if (again) {
+        lilivy::ui::start_again(QApplication::applicationFilePath(), *again);
     }
     return code;
 }
