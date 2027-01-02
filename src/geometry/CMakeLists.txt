@@ -10,6 +10,7 @@
 add_library(lilivy_geometry STATIC
     src/boolean.cpp
     src/box.cpp
+    src/creases.cpp
     src/curves.cpp
     src/cutter.cpp
     src/display.cpp
@@ -51,6 +52,7 @@ add_library(lilivy_geometry STATIC
     src/slices.cpp
     src/step_placements.cpp
     src/surface.cpp
+    src/surface_folds.cpp
     src/sweep.cpp
     src/tessellate.cpp
     src/thin_metal.cpp

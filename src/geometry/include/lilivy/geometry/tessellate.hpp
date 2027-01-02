@@ -18,7 +18,9 @@ namespace lilivy::geometry {
 /// ask the kernel for unboundedly many triangles on a curved face. The result keeps every
 /// `core::Mesh` guarantee: positions are in model space, with each face's placement applied, and
 /// each triangle winds outward, with each face's orientation applied. Each
-/// face has positions of its own, so normals do not blend across an edge.
+/// face has positions of its own, so normals do not blend across an edge; along a
+/// crease inside one face, which a spline surface can hold, they do, which a view
+/// shaded flat does not show (`render_mesh` keeps its two sides apart).
 /// A face oriented internal or external (one a boolean can leave inside a
 /// solid, or on its outside) bounds no outside, has no outward side, and is
 /// left out.

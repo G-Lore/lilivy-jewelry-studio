@@ -1,26 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/render_mesh.hpp"
 
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomConvert.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_SphericalSurface.hxx>
+#include <Geom_Surface.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
+#include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
+#include <Poly_Triangle.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Precision.hxx>
 #include <Standard_Handle.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopoDS_Shape.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 
@@ -34,10 +54,13 @@
 #include <expected>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "creases.hpp"
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/gem_material.hpp"
@@ -55,8 +78,10 @@
 #include "lilivy/geometry/setting.hpp"
 #include "lilivy/geometry/shape.hpp"
 #include "lilivy/geometry/tessellate.hpp"
+#include "make_handle.hpp"
 #include "render_mesh_checks.hpp"
 #include "shape_access.hpp"
+#include "surface_folds.hpp"
 
 namespace lilivy::geometry {
 namespace {
@@ -161,6 +186,15 @@ void expect_flat(const core::Mesh& mesh) {
         }
     }
     EXPECT_LT(worst, 1e-5);
+}
+
+std::size_t face_count(const Shape& shape) {
+    std::size_t count = 0;
+    for (TopExp_Explorer faces{detail::ShapeAccess::occt(shape), TopAbs_FACE}; faces.More();
+         faces.Next()) {
+        ++count;
+    }
+    return count;
 }
 
 /// The furthest a normal of the ball about `centre` stands from its radius.
@@ -539,6 +573,428 @@ TEST(RenderMesh, LeavesTheShapeAndItsDisplayMeshAlone) {
     ASSERT_FALSE(before.IsNull());
     EXPECT_EQ(mesh_of(drawn).triangles.size(), expected.triangles.size());
     EXPECT_EQ(shown(), before) << "the display's triangulation was replaced";
+}
+
+/// The face of `surface`, over all of it.
+Shape face_on(const opencascade::handle<Geom_Surface>& surface) {
+    BRepBuilderAPI_MakeFace face{surface, Precision::Confusion()};
+    EXPECT_TRUE(face.IsDone());
+    return detail::ShapeAccess::wrap(face.Face());
+}
+
+/// The spline of degree 1 through `points`: a polyline drawn as one curve.
+opencascade::handle<Geom_BSplineCurve> polyline_spline(std::span<const gp_Pnt> points) {
+    const auto count = static_cast<int>(points.size());
+    NCollection_Array1<gp_Pnt> poles(1, count);
+    NCollection_Array1<double> knots(1, count);
+    NCollection_Array1<int> times(1, count);
+    times.Init(1);
+    times(1) = 2;
+    times(count) = 2;
+    for (int index = 1; index <= count; ++index) {
+        poles(index) = points[static_cast<std::size_t>(index - 1)];
+        knots(index) = index - 1.0;
+    }
+    return detail::make_handle<Geom_BSplineCurve>(poles, knots, times, 1);
+}
+
+/// `curve` moved 3 mm along `way`, as one face: as an extrusion, and as the
+/// spline surface a file would hold.
+std::array<Shape, 2> extruded(const opencascade::handle<Geom_BSplineCurve>& curve,
+                              const gp_Dir& way) {
+    const auto swept =
+        detail::make_handle_as<Geom_Surface, Geom_SurfaceOfLinearExtrusion>(curve, way);
+    const auto part = detail::make_handle_as<Geom_Surface, Geom_RectangularTrimmedSurface>(
+        swept, 0.0, 3.0, false);
+    return {face_on(part), face_on(GeomConvert::SurfaceToBSplineSurface(part))};
+}
+
+/// What part of `mesh`'s area has a normal at a corner more than `degrees` off
+/// the triangle's own: lit as if it faced elsewhere. Next to a fold the kernel
+/// makes triangles of no size to speak of, which weigh nothing here.
+double badly_lit(const core::Mesh& mesh, double degrees) {
+    const double most = 2.0 * std::sin(degrees * std::numbers::pi / 360.0);
+    double all = 0.0;
+    double badly = 0.0;
+    for (const auto& triangle : mesh.triangles) {
+        const Vector3 face = facing(mesh, triangle);
+        const double twice_area = length(face);
+        if (!(twice_area > 0.0)) {
+            continue;
+        }
+        all += twice_area;
+        const Vector3 own = unit(face);
+        badly += std::ranges::any_of(triangle,
+                                     [&](std::uint32_t corner) {
+                                         return apart(own, normal_at(mesh, corner)) > most;
+                                     })
+                     ? twice_area
+                     : 0.0;
+    }
+    EXPECT_GT(all, 0.0);
+    return badly / all;
+}
+
+/// The area of `mesh`'s triangles.
+double area_of(const core::Mesh& mesh) {
+    double twice = 0.0;
+    for (const auto& triangle : mesh.triangles) {
+        twice += length(facing(mesh, triangle));
+    }
+    return twice / 2.0;
+}
+
+/// Coarse, as the kernel's mesh of a folded face is many times finer.
+constexpr RenderMeshOptions kCoarse{.deflection = Millimetres{0.05}};
+
+/// Coarser still, for the faces that take the kernel longest.
+constexpr RenderMeshOptions kRough{.deflection = Millimetres{1.0},
+                                   .angular_deflection = Degrees{45.0}};
+
+/// That `mesh` is lit as the flats it is made of. With one normal for both
+/// sides of a fold, some thousandths of its area are not.
+void expect_lit_flat(const core::Mesh& mesh) { EXPECT_LT(badly_lit(mesh, 0.1), 1e-4); }
+
+// A face folded along a line inside it is two flats, each with its own
+// normals up to the fold: one normal per position would shade it round (#179).
+TEST(RenderMesh, AFoldInsideAFaceKeepsItsFlats) {
+    const std::array corners{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{2.0, 0.0, 0.0}, gp_Pnt{2.0, 2.0, 0.0},
+                             gp_Pnt{3.0, 2.5, 0.0}};
+    for (const Shape& shape : extruded(polyline_spline(corners), gp_Dir{0.0, 0.0, 1.0})) {
+        ASSERT_EQ(face_count(shape), 1U);
+        expect_lit_flat(mesh_of(shape, kCoarse));
+    }
+}
+
+// Folded both ways, as a pyramid's four sides drawn as one surface.
+TEST(RenderMesh, FoldsInBothDirectionsKeepTheirFlats) {
+    NCollection_Array2<gp_Pnt> poles(1, 3, 1, 3);
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 3; ++column) {
+            const double x = row - 2.0;
+            const double y = column - 2.0;
+            // A hipped roof: each quarter a plane of its own.
+            poles(row, column) = gp_Pnt{x, y, -std::abs(x) - std::abs(y)};
+        }
+    }
+    NCollection_Array1<double> knots(1, 3);
+    NCollection_Array1<int> times(1, 3);
+    for (int index = 1; index <= 3; ++index) {
+        knots(index) = index - 1.0;
+        times(index) = index == 2 ? 1 : 2;
+    }
+    expect_lit_flat(mesh_of(face_on(detail::make_handle_as<Geom_Surface, Geom_BSplineSurface>(
+                                poles, knots, knots, times, times, 1, 1)),
+                            kCoarse));
+}
+
+// A join the surface runs through smoothly, or within the degree a file's
+// maker takes for smooth, is no fold: the face is meshed as one, with one
+// normal along it.
+TEST(RenderMesh, ASmoothJoinInsideAFaceIsNotAFold) {
+    const double slight = std::tan(0.5 * std::numbers::pi / 180.0);
+    const std::array corners{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{2.0, 0.0, 0.0},
+                             gp_Pnt{4.0, 2.0 * slight, 0.0}};
+    std::vector<Shape> smooth;
+    for (const Shape& shape : extruded(polyline_spline(corners), gp_Dir{0.0, 0.0, 1.0})) {
+        smooth.push_back(shape);
+    }
+    // A cylinder's spline joins its arcs at knots of no derivative in common
+    // with them but the direction.
+    const Shape rod = made(make_cylinder(kOrigin, kUp, Millimetres{3.0}, Millimetres{8.0}));
+    BRepBuilderAPI_NurbsConvert converted{detail::ShapeAccess::occt(rod), true};
+    smooth.push_back(detail::ShapeAccess::wrap(converted.Shape()));
+    for (const Shape& shape : smooth) {
+        ASSERT_TRUE(tessellate(shape, kRenderDeflection).has_value());
+        const TopoDS_Shape& meshed = detail::ShapeAccess::occt(shape);
+        const auto first_mesh = [&meshed] {
+            TopLoc_Location location;
+            return BRep_Tool::Triangulation(
+                TopoDS::Face(TopExp_Explorer{meshed, TopAbs_FACE}.Current()), location);
+        };
+        const auto before = first_mesh();
+        detail::part_at_creases(meshed, kRenderTriangleCap, Interrupt::never());
+        EXPECT_EQ(first_mesh(), before) << "the mesh was parted";
+    }
+}
+
+// A drop: one closed curve with a period, smooth but for its point, where it
+// starts and ends: each side of the face keeps its own normals there.
+TEST(RenderMesh, ACornerWhereAClosedFaceStartsIsKept) {
+    NCollection_Array1<gp_Pnt> poles(1, 5);
+    poles(1) = gp_Pnt{0.0, 0.0, 0.0};
+    poles(2) = gp_Pnt{2.0, -2.0, 0.0};
+    poles(3) = gp_Pnt{4.0, 0.0, 0.0};
+    poles(4) = gp_Pnt{2.0, 2.0, 0.0};
+    poles(5) = gp_Pnt{0.0, 0.0, 0.0};
+    NCollection_Array1<double> knots(1, 4);
+    NCollection_Array1<int> times(1, 4);
+    times.Init(1);
+    times(1) = 3;
+    times(4) = 3;
+    for (int index = 1; index <= 4; ++index) {
+        knots(index) = index - 1.0;
+    }
+    const auto drop = detail::make_handle<Geom_BSplineCurve>(poles, knots, times, 2);
+    drop->SetPeriodic();
+    for (const Shape& shape : extruded(drop, gp_Dir{0.0, 0.0, 1.0})) {
+        const core::Mesh mesh = mesh_of(shape);
+        expect_sound(mesh);
+        // At the point, half the corners face down the page and half up.
+        std::size_t up = 0;
+        std::size_t down = 0;
+        for (std::size_t index = 0; index < mesh.positions.size(); ++index) {
+            if (std::abs(mesh.positions.at(index).x) < 1e-9) {
+                (mesh.normals.at(index).y > 0.0F ? up : down) += 1;
+                EXPECT_NEAR(std::abs(normal_at(mesh, index).y), std::sqrt(0.5), 1e-5);
+            }
+        }
+        EXPECT_GT(up, 0U);
+        EXPECT_EQ(up, down);
+    }
+}
+
+/// The ring `section`, a closed outline in the plane y = 0 drawn as one curve,
+/// makes round the z axis: one face, which closes round the axis and round its
+/// section.
+Shape folded_ring(std::span<const gp_Pnt> section) {
+    const TopoDS_Edge edge = BRepBuilderAPI_MakeEdge{polyline_spline(section)}.Edge();
+    const TopoDS_Face face =
+        BRepBuilderAPI_MakeFace{BRepBuilderAPI_MakeWire{edge}.Wire(), true}.Face();
+    BRepPrimAPI_MakeRevol revolved{face, gp_Ax1{gp_Pnt{0.0, 0.0, 0.0}, gp_Dir{0.0, 0.0, 1.0}}};
+    return detail::ShapeAccess::wrap(revolved.Shape());
+}
+
+// A ring of flat sides and sharp corners in one face, as an outline drawn in
+// Rhino and revolved here is: whole, as splines, and with a seat drilled in it,
+// its mesh is the ring, and its corners are sharp.
+TEST(RenderMesh, AFoldedFaceThatClosesBothWaysIsWhole) {
+    const std::array section{gp_Pnt{8.0, 0.0, -2.0}, gp_Pnt{10.0, 0.0, -2.0},
+                             gp_Pnt{10.0, 0.0, 2.0}, gp_Pnt{8.0, 0.0, 2.0}, gp_Pnt{8.0, 0.0, -2.0}};
+    const Shape ring = folded_ring(section);
+    ASSERT_EQ(face_count(ring), 1U);
+    BRepBuilderAPI_NurbsConvert converted{detail::ShapeAccess::occt(ring), true};
+    const Shape spline = detail::ShapeAccess::wrap(converted.Shape());
+    BRepPrimAPI_MakeCylinder drill{gp_Ax2{gp_Pnt{7.0, 0.0, 0.0}, gp_Dir{1.0, 0.0, 0.0}}, 0.8, 5.0};
+    BRepAlgoAPI_Cut cut{detail::ShapeAccess::occt(ring), drill.Shape()};
+    const Shape drilled = detail::ShapeAccess::wrap(cut.Shape());
+    for (const Shape& shape : {ring, spline, drilled}) {
+        const core::Mesh mesh = mesh_of(shape, kRough);
+        constexpr double kRing = std::numbers::pi * ((10.0 * 10.0) - (8.0 * 8.0)) * 4.0;
+        EXPECT_NEAR(core::volume(mesh), kRing, kRing * 2e-2);
+        // Each corner of the section turns by ninety degrees.
+        EXPECT_LT(badly_lit(mesh, 30.0), 1e-3);
+    }
+}
+
+// A face may run across the end of its surface's period, and the fold there
+// is as inside it as any other.
+TEST(RenderMesh, AFoldAtThePeriodsEndInsideAFaceIsKept) {
+    const std::array corners{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{4.0, 0.0, 0.0}, gp_Pnt{0.0, 3.0, 0.0},
+                             gp_Pnt{0.0, 0.0, 0.0}};
+    const auto outline = polyline_spline(corners);
+    outline->SetPeriodic();
+    const auto wall = detail::make_handle_as<Geom_Surface, Geom_SurfaceOfLinearExtrusion>(
+        outline, gp_Dir{0.0, 0.0, 1.0});
+    for (const double from : {2.5, -0.5}) {
+        BRepBuilderAPI_MakeFace face{wall, from, from + 1.0, 0.0, 3.0, Precision::Confusion()};
+        ASSERT_TRUE(face.IsDone());
+        expect_lit_flat(mesh_of(detail::ShapeAccess::wrap(face.Face()), kCoarse));
+    }
+    // Of any period a file's face may be in, the kernel's own being put back.
+    const auto folds = [&wall](double first, double last) {
+        return detail::folds_of(wall,
+                                {.u_first = first, .u_last = last, .v_first = 0.0, .v_last = 3.0},
+                                detail::Across::U);
+    };
+    EXPECT_EQ(folds(5.5, 6.5), std::vector{6.0});
+    EXPECT_EQ(folds(-7.5, -5.5), (std::vector{-7.0, -6.0}));
+    EXPECT_EQ(folds(0.0, 3.0), (std::vector{1.0, 2.0}));
+    EXPECT_TRUE(detail::folds_of(wall,
+                                 {.u_first = 0.0, .u_last = 3.0, .v_first = 0.0, .v_last = 3.0},
+                                 detail::Across::V)
+                    .empty());
+}
+
+/// A prism 3 mm high over the closed outline `corners`, drawn as one curve: of
+/// its three faces, one goes round all the sides.
+TopoDS_Shape folded_prism(std::span<const gp_Pnt> corners) {
+    const TopoDS_Edge edge = BRepBuilderAPI_MakeEdge{polyline_spline(corners)}.Edge();
+    const TopoDS_Face base =
+        BRepBuilderAPI_MakeFace{BRepBuilderAPI_MakeWire{edge}.Wire(), true}.Face();
+    BRepPrimAPI_MakePrism prism{base, gp_Vec{0.0, 0.0, 3.0}};
+    return prism.Shape();
+}
+
+/// The prism over the L (0, 0), (4, 0), (4, 1), (1, 1), (1, 4), (0, 4).
+TopoDS_Shape folded_l() {
+    return folded_prism(std::array{
+        gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{4.0, 0.0, 0.0}, gp_Pnt{4.0, 1.0, 0.0}, gp_Pnt{1.0, 1.0, 0.0},
+        gp_Pnt{1.0, 4.0, 0.0}, gp_Pnt{0.0, 4.0, 0.0}, gp_Pnt{0.0, 0.0, 0.0}});
+}
+
+// On the border of a face the kernel's nodes may be a millimetre from the
+// fold, and the next face has the same ones: a side there is left whole, and
+// the mesh closes, with no triangle lost.
+TEST(RenderMesh, AFoldAwayFromTheNodesOfABorderLeavesNoHole) {
+    const std::array corners{gp_Pnt{5.58627, 0.229849, 0.0},  gp_Pnt{4.68162, 3.49549, 0.0},
+                             gp_Pnt{0.96061, 3.93739, 0.0},   gp_Pnt{-1.80884, 3.41841, 0.0},
+                             gp_Pnt{-4.00416, 1.78744, 0.0},  gp_Pnt{-2.60678, -0.45223, 0.0},
+                             gp_Pnt{-2.19543, -1.75186, 0.0}, gp_Pnt{-0.536642, -2.29838, 0.0},
+                             gp_Pnt{2.2954, -3.16309, 0.0},   gp_Pnt{3.05832, -1.87123, 0.0},
+                             gp_Pnt{5.58627, 0.229849, 0.0}};
+    const core::Mesh mesh = mesh_of(detail::ShapeAccess::wrap(folded_prism(corners)), kCoarse);
+    EXPECT_EQ(core::mesh_closure(core::weld(mesh, 1e-9)).boundary_edges, 0U);
+    EXPECT_LT(badly_lit(mesh, 5.0), 1e-3);
+}
+
+// A node that is all but on the fold is taken for on it: parted beside it,
+// a side would leave triangles too thin for the welded mesh to tell apart.
+TEST(RenderMesh, AFoldBesideANodeLeavesNoSliver) {
+    const std::array corners{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{2.0, 0.0, 0.0}, gp_Pnt{2.0, 2.0, 0.0}};
+    // The fold is at 1, and the middle node at 1 or a little past it.
+    for (const auto& [middle, expected] : {std::pair{1.0, 4}, std::pair{1.0005, 4},  //
+                                           std::pair{1.2, 8}}) {
+        SCOPED_TRACE(middle);
+        const Shape wall = extruded(polyline_spline(corners), gp_Dir{0.0, 0.0, 1.0}).at(0);
+        const TopoDS_Face face =
+            TopoDS::Face(TopExp_Explorer{detail::ShapeAccess::occt(wall), TopAbs_FACE}.Current());
+        const auto fan = detail::make_handle<Poly_Triangulation>(5, 4, true);
+        const std::array nodes{gp_Pnt2d{0.0, 0.0}, gp_Pnt2d{2.0, 0.0}, gp_Pnt2d{2.0, 3.0},
+                               gp_Pnt2d{0.0, 3.0}, gp_Pnt2d{middle, 1.5}};
+        for (int node = 1; node <= 5; ++node) {
+            const gp_Pnt2d& at = nodes.at(static_cast<std::size_t>(node - 1));
+            fan->SetUVNode(node, at);
+            fan->SetNode(node, BRep_Tool::Surface(face)->Value(at.X(), at.Y()));
+        }
+        for (int side = 1; side <= 4; ++side) {
+            fan->SetTriangle(side, Poly_Triangle{side, (side % 4) + 1, 5});
+        }
+        const BRep_Builder builder;
+        builder.UpdateFace(face, fan);
+        detail::part_at_creases(detail::ShapeAccess::occt(wall), kRenderTriangleCap,
+                                Interrupt::never());
+        TopLoc_Location location;
+        EXPECT_EQ(BRep_Tool::Triangulation(face, location)->NbTriangles(), expected);
+    }
+}
+
+// A corner where two folds cross is on both, and is lit from the side its
+// triangle is on of each, also where the kernel has no node there: with its
+// knots this close together it has none.
+TEST(RenderMesh, ACornerWhereFoldsCrossIsLitFromItsOwnFlat) {
+    constexpr std::array kAlong{0.0, 1.861, 5.347, 10.272, 12.691, 13.7};
+    constexpr std::array kAcross{0.0, 1.079, 5.93, 9.047, 13.587, 18.393};
+    constexpr double kKnots = 1e-5;
+    NCollection_Array2<gp_Pnt> poles(1, 6, 1, 6);
+    NCollection_Array1<double> along(1, 6);
+    NCollection_Array1<double> across(1, 6);
+    NCollection_Array1<int> times(1, 6);
+    for (int row = 1; row <= 6; ++row) {
+        const double x = kAlong.at(static_cast<std::size_t>(row - 1));
+        along(row) = x * kKnots;
+        across(row) = kAcross.at(static_cast<std::size_t>(row - 1)) * kKnots;
+        times(row) = row == 1 || row == 6 ? 2 : 1;
+        for (int column = 1; column <= 6; ++column) {
+            // Up and down both ways: each cell is flat.
+            const double y = kAcross.at(static_cast<std::size_t>(column - 1));
+            poles(row, column) = gp_Pnt{x, y, (row % 2) + (column % 2) * 1.0};
+        }
+    }
+    const auto waves = detail::make_handle_as<Geom_Surface, Geom_BSplineSurface>(
+        poles, along, across, times, times, 1, 1);
+    // What is left is next to the border, where a triangle crosses a fold.
+    const core::Mesh mesh = mesh_of(
+        face_on(waves), {.deflection = Millimetres{0.5}, .angular_deflection = Degrees{30.0}});
+    EXPECT_LT(badly_lit(mesh, 1.0), 0.01);
+}
+
+// Where folds cross, the second is found at the surface's own parameters
+// and not at those the first gave its nodes to be lit by: no triangle lies over
+// another, which neither the volume nor the closure would show.
+TEST(RenderMesh, FoldsThatCrossOffTheMiddleCoverTheFaceOnce) {
+    // Flat but for the one pole where they cross, 1 mm up: four slopes.
+    constexpr std::array kAt{0.0, 6.5, 10.0};
+    NCollection_Array2<gp_Pnt> poles(1, 3, 1, 3);
+    NCollection_Array1<double> knots(1, 3);
+    NCollection_Array1<int> times(1, 3);
+    for (int row = 1; row <= 3; ++row) {
+        const double x = kAt.at(static_cast<std::size_t>(row - 1));
+        knots(row) = x;
+        times(row) = row == 2 ? 1 : 2;
+        for (int column = 1; column <= 3; ++column) {
+            const double y = kAt.at(static_cast<std::size_t>(column - 1));
+            poles(row, column) = gp_Pnt{x, y, row == 2 && column == 3 ? 1.0 : 0.0};
+        }
+    }
+    const auto slopes = detail::make_handle_as<Geom_Surface, Geom_BSplineSurface>(
+        poles, knots, knots, times, times, 1, 1);
+    BRepPrimAPI_MakePrism slab{detail::ShapeAccess::occt(face_on(slopes)), gp_Vec{0.0, 0.0, -4.0}};
+    BRepPrimAPI_MakeCylinder drill{gp_Ax2{gp_Pnt{6.0, 2.0, -9.0}, gp_Dir{0.0, 0.0, 1.0}}, 1.5,
+                                   20.0};
+    BRepAlgoAPI_Cut bored{slab.Shape(), drill.Shape()};
+    const core::Mesh mesh = mesh_of(detail::ShapeAccess::wrap(bored.Shape()), kCoarse);
+    // Measured on the solid cut finely: 384.89 mm².
+    EXPECT_NEAR(area_of(mesh), 384.89, 0.4);
+    EXPECT_LT(badly_lit(mesh, 30.0), 1e-5);
+}
+
+// Parting a fold adds triangles, and a shape that fitted under the cap before
+// still does.
+TEST(RenderMesh, AFoldIsNotPartedPastTheCap) {
+    const Shape shape = detail::ShapeAccess::wrap(folded_l());
+    const core::Mesh whole = mesh_of(shape, kCoarse);
+    const std::size_t parted = whole.triangles.size();
+    const auto capped = detail::render_mesh(shape, kCoarse, Interrupt::never(), parted - 1, {});
+    ASSERT_TRUE(capped.has_value()) << capped.error().message.text();
+    EXPECT_LT(capped->triangles.size(), parted);
+    EXPECT_GT(badly_lit(*capped, 0.1), 1e-3);
+
+    // A solid that is twice in an object has one mesh, drawn twice.
+    TopoDS_Compound twice;
+    const BRep_Builder builder;
+    builder.MakeCompound(twice);
+    builder.Add(twice, detail::ShapeAccess::occt(shape));
+    builder.Add(twice, detail::ShapeAccess::occt(shape));
+    for (const std::size_t cap : {(2 * parted) - 1, 2 * parted}) {
+        const auto both = detail::render_mesh(detail::ShapeAccess::wrap(twice), kCoarse,
+                                              Interrupt::never(), cap, {});
+        ASSERT_TRUE(both.has_value()) << both.error().message.text();
+        EXPECT_EQ(both->triangles.size() == 2 * parted, cap == 2 * parted);
+    }
+}
+
+// A folded face is lit by its flats, and the mesh is the solid's whatever
+// stands by: alone, fused to a plate flush with
+// its end, and with a box in its notch in one object. Cut at its folds by the
+// kernel, the plate's lost a part of two faces, and the box was drawn thrice.
+TEST(RenderMesh, AFoldedFaceLeavesTheSolidWhole) {
+    const TopoDS_Shape folded = folded_l();
+    ASSERT_EQ(face_count(detail::ShapeAccess::wrap(folded)), 3U);
+    constexpr double kPrism = 21.0;
+
+    BRepPrimAPI_MakeBox plate{gp_Pnt{-5.0, -1.0, -1.0}, 9.0, 9.0, 1.0};
+    BRepAlgoAPI_Fuse fused{folded, plate.Shape()};
+    TopoDS_Compound beside;
+    const BRep_Builder builder;
+    builder.MakeCompound(beside);
+    builder.Add(beside, folded);
+    BRepPrimAPI_MakeBox box{gp_Pnt{1.0, 1.0, 0.0}, 2.0, 2.0, 3.0};
+    builder.Add(beside, box.Shape());
+    struct Case {
+        TopoDS_Shape shape;
+        double volume;
+    };
+    for (const auto& [shape, held] :
+         {Case{folded, kPrism}, Case{fused.Shape(), kPrism + 81.0}, Case{beside, kPrism + 12.0}}) {
+        SCOPED_TRACE(held);
+        const core::Mesh mesh = mesh_of(detail::ShapeAccess::wrap(shape), kCoarse);
+        EXPECT_NEAR(core::volume(mesh), held, held * 1e-3);
+        expect_lit_flat(mesh);
+    }
+    // It closes as it did: no face has a corner on its border that the next lacks.
+    const core::Mesh alone = mesh_of(detail::ShapeAccess::wrap(folded), kCoarse);
+    EXPECT_EQ(core::mesh_closure(core::weld(alone, 1e-9)).boundary_edges, 0U);
 }
 
 // A curve has no faces, and so no triangles: no error, as `tessellate`.

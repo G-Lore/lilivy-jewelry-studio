@@ -57,8 +57,11 @@ struct RenderMeshOptions {
 ///
 /// Outward is what the shape's orientation says, as for `tessellate`: a solid
 /// that is inside out gives a mesh that is. A crease inside one face, which a
-/// spline surface can hold, has one normal per position and is shaded over
-/// (#179).
+/// spline surface can hold, is kept: where the surface turns by more than a
+/// degree at once, each side has positions and normals of its own along the
+/// line, and no triangle crosses it but at the face's border, where the next
+/// face has no position on the line. A face for which that would take the shape
+/// past `kRenderTriangleCap` is shaded round instead.
 ///
 /// The mesh is made on a copy: `shape` keeps the triangulation it had, or
 /// none, and a mesh it was displayed with changes nothing here.
