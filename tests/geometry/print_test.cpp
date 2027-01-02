@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "lilivy/geometry/print.hpp"
 
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <TopAbs_Orientation.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Shape.hxx>
+#include <TopoDS_Shell.hxx>
+#include <gp_Pnt.hxx>
 
 #include <gtest/gtest.h>
 
@@ -257,6 +263,26 @@ TEST_F(Print, InsideOutSolidIsWrittenOutward) {
             (at(0) * (at(3) - 5.0)) + (at(1) * (at(4) - 5.0)) + (at(2) * (at(5) - 5.0));
         EXPECT_GT(outward, 0.0) << triangle;
     }
+}
+
+// A sheet a boolean left on a solid's outside is drawn, and bounds no metal:
+// the file holds the solid alone, closed.
+TEST_F(Print, ASheetOnASolidIsLeftOut) {
+    const Shape box = cube(10.0);
+    BRepBuilderAPI_MakePolygon outline{gp_Pnt{-3.0, 0.0, 0.0}, gp_Pnt{-3.0, 4.0, 0.0},
+                                       gp_Pnt{-3.0, 4.0, 4.0}, gp_Pnt{-3.0, 0.0, 4.0}, true};
+    const BRep_Builder builder;
+    TopoDS_Shell sheet;
+    builder.MakeShell(sheet);
+    builder.Add(sheet, BRepBuilderAPI_MakeFace{outline.Wire(), true}.Face());
+    TopoDS_Shape solid = TopExp_Explorer{detail::ShapeAccess::occt(box), TopAbs_SOLID}.Current();
+    builder.Add(solid, sheet.Oriented(TopAbs_EXTERNAL));
+    const std::array shapes{detail::ShapeAccess::wrap(solid)};
+    const auto report = export_print_stl(file("sheet.stl"), shapes, PrintOptions{});
+    ASSERT_TRUE(report.has_value()) << report.error().message.text();
+    EXPECT_EQ(report->solids, 1U);
+    EXPECT_NEAR(report->volume, 1000.0, 1e-6);
+    EXPECT_NEAR(report->bounds.min.x, 0.0, 1e-9);
 }
 
 // The overlap check sees an inside-out solid as the part it bounds, not as

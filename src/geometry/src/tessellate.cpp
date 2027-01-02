@@ -60,12 +60,18 @@ std::size_t triangles_of(const TopoDS_Shape& shape) {
 
 namespace detail {
 
-bool bounds_an_outside(const TopoDS_Face& face) {
-    // An internal or external face (one a boolean leaves inside a solid, or
-    // on its outside) bounds no outside, so it has no outward side to wind
-    // toward: it is not part of the skin (#4).
-    const TopAbs_Orientation orientation = face.Orientation();
-    return orientation != TopAbs_INTERNAL && orientation != TopAbs_EXTERNAL;
+LeftOutFaces::LeftOutFaces(const TopoDS_Shape& shape, MeshedFaces meshed) {
+    for (TopExp_Explorer solids{shape, TopAbs_SOLID}; solids.More(); solids.Next()) {
+        // As the solid has them, whatever it is itself within the shape.
+        const TopoDS_Shape solid = solids.Current().Oriented(TopAbs_FORWARD);
+        for (TopExp_Explorer faces{solid, TopAbs_FACE}; faces.More(); faces.Next()) {
+            const TopAbs_Orientation orientation = faces.Current().Orientation();
+            if (orientation == TopAbs_INTERNAL ||
+                (orientation == TopAbs_EXTERNAL && meshed == MeshedFaces::Skin)) {
+                faces_.Add(faces.Current());
+            }
+        }
+    }
 }
 
 std::expected<void, GeometryError> append_face(const TopoDS_Face& face, core::Mesh& mesh) {
@@ -143,7 +149,8 @@ void compute_normals(core::Mesh& mesh) {
 
 std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
                                                      core::Millimetres deflection, double angular,
-                                                     const Interrupt& interrupt) {
+                                                     const Interrupt& interrupt,
+                                                     MeshedFaces meshed) {
     if (auto checked = check_deflection(deflection); !checked) {
         return std::unexpected{std::move(checked).error()};
     }
@@ -168,9 +175,10 @@ std::expected<core::Mesh, GeometryError> triangulate(const TopoDS_Shape& shape,
     }
 
     core::Mesh mesh;
+    const LeftOutFaces left_out{shape, meshed};
     for (TopExp_Explorer faces{shape, TopAbs_FACE}; faces.More(); faces.Next()) {
         const TopoDS_Face& face = TopoDS::Face(faces.Current());
-        if (!bounds_an_outside(face)) {
+        if (left_out.contains(face)) {
             continue;
         }
         auto appended = append_face(face, mesh);

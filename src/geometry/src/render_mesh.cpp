@@ -299,12 +299,13 @@ std::expected<core::Mesh, GeometryError> render_mesh(const Shape& shape,
 
         core::Mesh mesh;
         std::vector<std::optional<core::Vec3f>> normals;
+        const LeftOutFaces left_out{own, MeshedFaces::Seen};
         for (TopExp_Explorer found{own, TopAbs_FACE}; found.More(); found.Next()) {
             if (stopped_at(RenderMeshCheck::Face)) {
                 return cancelled();
             }
             const TopoDS_Face& face = TopoDS::Face(found.Current());
-            if (!bounds_an_outside(face)) {
+            if (left_out.contains(face)) {
                 continue;
             }
             if (auto appended = append_face(face, mesh); !appended) {

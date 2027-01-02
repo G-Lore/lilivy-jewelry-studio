@@ -46,7 +46,7 @@ struct RenderMeshOptions {
 ///
 /// The result keeps every `core::Mesh` guarantee, as `tessellate`'s does:
 /// model space, triangles wound outward, positions of its own for each
-/// face, and no face oriented internal or external. Each position's normal
+/// face, and no face inside a solid's matter. Each position's normal
 /// is its face's surface's there, turned to the side the face's triangles
 /// wind toward. At a cone's apex, which has another on every side, it is
 /// the mean of those about it in that face, so two halves of a cone do not
