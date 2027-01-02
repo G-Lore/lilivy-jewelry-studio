@@ -139,6 +139,9 @@ QToolButton[chip="true"]:checked {
 QToolButton[chip="true"]:checked:hover { border-color: @text.primary@; }
 QToolButton[chip="true"]:focus { border-color: @accent.strong@; }
 QToolButton[chip="true"]:disabled { color: @text.disabled@; border-color: @border.subtle@; }
+QToolButton[chip="true"]:checked:disabled {
+    color: @text.tertiary@; background: transparent; border-color: @accent.dim@;
+}
 
 QToolButton[icon_button="true"] {
     background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px;

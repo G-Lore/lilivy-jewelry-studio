@@ -554,6 +554,8 @@ Headings within a section, in this order, omitting any that are empty:
   adding it.
 - **Small cushions and hearts work.** Most cushions under 2.4 mm could not
   be added at all, and a heart under 2.5 mm could not be seated.
+- **The chosen grid step can be read while Grid Snap is off.** It tells which
+  step comes back when you turn Grid Snap on.
 - **An import can no longer give a design more than it can save.** An
   import that would give the design more than 1,000 layers or 100,000
   objects, more than a design file holds, is refused, and the status bar
