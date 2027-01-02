@@ -559,6 +559,8 @@ Headings within a section, in this order, omitting any that are empty:
 - **A curve on a pale or dark layer shows in every theme.** Where the layer's
   colour is lost on the view, as gold is in Light and ruby in Gray, the curve
   has a thin outline. The layer keeps its colour.
+- **A hand resting on a touch screen no longer changes the window's frame**, on
+  Linux, when you drag the title bar with the mouse.
 - **An import can no longer give a design more than it can save.** An
   import that would give the design more than 1,000 layers or 100,000
   objects, more than a design file holds, is refused, and the status bar

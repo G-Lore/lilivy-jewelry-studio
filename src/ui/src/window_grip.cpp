@@ -2,13 +2,16 @@
 #include "lilivy/ui/window_grip.hpp"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QCursor>
 #include <QEvent>
+#include <QEventPoint>
 #include <QGuiApplication>
 #include <QInputDevice>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPoint>
+#include <QTouchEvent>
 #include <QWidget>
 #include <QWindow>
 #include <Qt>
@@ -63,6 +66,47 @@ Qt::CursorShape shape_of(Qt::Edges edges) {
 }
 
 }  // namespace
+
+TouchWatch::TouchWatch() {
+    // The application's filters see every event; an object's own sees only
+    // what reaches it, and a finger may be on another window.
+    QCoreApplication::instance()->installEventFilter(this);
+}
+
+bool TouchWatch::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::WindowBlocked) {
+        // By a dialog: Qt may not tell a blocked window of a finger lifted
+        // from it. One that stays is heard of again as it moves.
+        down_.clear();
+        return false;
+    }
+    // As it reaches the native window, before it is shared among the widgets.
+    if (watched->isWindowType()) {
+        if (const auto* const touch = dynamic_cast<const QTouchEvent*>(event)) {
+            follow(*touch);
+        }
+    }
+    return false;
+}
+
+void TouchWatch::follow(const QTouchEvent& event) {
+    if (event.deviceType() != QInputDevice::DeviceType::TouchScreen) {
+        return;
+    }
+    const qint64 screen = event.device()->systemId();
+    if (event.type() == QEvent::TouchCancel) {
+        // The system took them over, for a gesture of its own: all of them.
+        std::erase_if(down_, [screen](const auto& point) { return point.first == screen; });
+        return;
+    }
+    for (const QEventPoint& point : event.points()) {
+        if (point.state() == QEventPoint::State::Released) {
+            down_.erase({screen, point.id()});
+        } else {
+            down_.insert({screen, point.id()});
+        }
+    }
+}
 
 WindowGrip::WindowGrip(QWidget& window, TitleBar& bar, SystemGrip system)
     : window_{&window}, bar_{&bar}, system_{std::move(system)} {
@@ -197,8 +241,9 @@ void WindowGrip::show_edges(Qt::Edges edges) {
 
 void WindowGrip::refuse(const QMouseEvent& event) {
     // Qt asks most window managers for the mouse alone: a touch says nothing
-    // of what they do for it.
-    if (event.deviceType() == QInputDevice::DeviceType::TouchScreen) {
+    // of what they do for it. Nor does the mouse while a finger or a palm is
+    // on the screen: Qt takes that for a touch that moves the window.
+    if (event.deviceType() == QInputDevice::DeviceType::TouchScreen || touches_.touched()) {
         return;
     }
     refused_ = true;
