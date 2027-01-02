@@ -90,8 +90,13 @@ corners by distance, not by a grid's cells, so the crafted file above,
 its corners jittered across cell borders within the tolerance of the
 first copy's, has its copies of a triangle met and dropped. Welding does
 not chain, though: copies that drift, each within the tolerance of the
-one before, keep some apart, and if the mesh does not close they are
-still sewn (#148). The cap on a file,
+one before, keep some apart. Sewn, copies drifting along one of their own
+sides did not end in 50 s from twenty on: their sides lie on one line, and
+the kernel tries those it could join against each other in every order. It
+is how many lie on one line that counts, not how near the copies are, so a
+mesh with more than ten open edges along one line is now refused before
+it is sewn (#148, [ADR027](adr027-mesh-repair-with-manifold.md)). The cap
+on a file,
 `kStlTriangleCap`, stays at 50,000
 (owner's decision of 2026-12-20). The rule it was to be set by, the
 largest of 50,000, 200,000 and 500,000 triangles a debug build imports

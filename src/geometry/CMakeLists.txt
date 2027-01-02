@@ -26,6 +26,7 @@ add_library(lilivy_geometry STATIC
     src/interrupt.cpp
     src/manifold_mesh.cpp
     src/mesh_import.cpp
+    src/mesh_rims.cpp
     src/mesh_winding.cpp
     src/model.cpp
     src/native.cpp

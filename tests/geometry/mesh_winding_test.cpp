@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What `shape_from_mesh` asks of a mesh beside its shape: the boxes near a
-// place, how often a shell winds round a point, and the pairs of bodies one
-// intersection measures.
+// place, how often a shell winds round a point, the edges along a line, and
+// the pairs of bodies one intersection measures.
 #include "mesh_winding.hpp"
 
 #include <gp_Pnt.hxx>
@@ -18,6 +18,7 @@
 #include <numeric>
 #include <random>
 #include <span>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include "lilivy/core/mesh.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "manifold_mesh.hpp"
+#include "mesh_rims.hpp"
 
 namespace lilivy::geometry::detail {
 namespace {
@@ -144,6 +146,57 @@ TEST(MeshWinding, CountsTheTurnsRoundAPoint) {
                           std::abs(out.at(middle.Translated(step)))});
     }
     EXPECT_LT(worst, 0.05);
+}
+
+/// A mesh of triangles with no corner in common, each from `from` to `to`, and
+/// out to a third corner of its own.
+Mesh flaps(const std::vector<std::array<Point3, 2>>& edges) {
+    Mesh mesh;
+    for (const auto& [from, to] : edges) {
+        const auto first = static_cast<std::uint32_t>(mesh.positions.size());
+        mesh.positions.insert(mesh.positions.end(),
+                              {from, to, {.x = 5.0 * first, .y = 50.0, .z = 30.0}});
+        mesh.triangles.push_back({first, first + 1, first + 2});
+    }
+    return mesh;
+}
+
+// Edges count where they run together over some length: not where they only
+// cross, or meet end to end, or spread from one corner.
+TEST(MeshRims, CountsTheEdgesAlongALine) {
+    const auto on_x = [](double from, double to) {
+        return std::array{Point3{.x = from, .y = 0.0, .z = 0.0},
+                          Point3{.x = to, .y = 0.0, .z = 0.0}};
+    };
+    const auto most = [](const Mesh& mesh) {
+        return most_along_a_line(mesh, 100, Interrupt::never());
+    };
+    EXPECT_EQ(most(Mesh{}), 0U);
+    EXPECT_EQ(most(flaps({on_x(0.0, 10.0)})), 1U);
+    // Any two share a stretch, whichever way each runs; the three share one.
+    EXPECT_EQ(most(flaps({on_x(0.0, 6.0), on_x(10.0, 4.0), on_x(5.0, 20.0)})), 3U);
+    // The stretch these two share starts, either way, where one of them ends.
+    EXPECT_EQ(most(flaps({on_x(0.0, 5.0), on_x(10.0, 3.0)})), 2U);
+    // The last shares one with each of the others, which do not meet.
+    EXPECT_EQ(most(flaps({on_x(0.0, 4.0), on_x(10.0, 6.0), on_x(3.0, 7.0)})), 2U);
+    EXPECT_EQ(most(flaps({on_x(0.0, 4.0), on_x(4.0, 8.0)})), 1U) << "end to end";
+    std::vector<std::array<Point3, 2>> star;
+    for (int ray = 0; ray < 20; ++ray) {
+        const double angle = std::numbers::pi * ray / 20.0;
+        const Point3 tip{.x = 8.0 * std::cos(angle), .y = 8.0 * std::sin(angle), .z = 0.0};
+        star.push_back({Point3{.x = -tip.x, .y = -tip.y, .z = 0.0}, tip});
+    }
+    EXPECT_EQ(most(flaps(star)), 1U) << "crossing at one point";
+    for (auto& ray : star) {
+        ray[0] = Point3{.x = 0.0, .y = 0.0, .z = 0.0};
+    }
+    EXPECT_EQ(most(flaps(star)), 1U) << "spread from one corner";
+
+    std::stop_source stop;
+    stop.request_stop();
+    EXPECT_LE(most_along_a_line(flaps({on_x(0.0, 6.0), on_x(1.0, 6.0)}), 100,
+                                Interrupt{stop.get_token()}),
+              1U);
 }
 
 // A ring and the stones on it are measured in a few intersections, not one

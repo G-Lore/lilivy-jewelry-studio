@@ -43,8 +43,10 @@
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
 #include "manifold_mesh.hpp"
+#include "mesh_rims.hpp"
 #include "mesh_winding.hpp"
 #include "polyhedron_solid.hpp"
+#include "progress.hpp"
 #include "valid.hpp"
 
 namespace lilivy::geometry {
@@ -402,7 +404,8 @@ std::vector<std::array<std::size_t, 2>> meeting_pairs(std::span<const core::Aabb
 
 /// The B-rep of `mesh`'s triangles, which do not close: one planar face
 /// each, sewn within the tolerance, as STL was read before Manifold.
-std::expected<TopoDS_Shape, GeometryError> sew(const core::Message& source, const core::Mesh& mesh) {
+std::expected<TopoDS_Shape, GeometryError> sew(const core::Message& source, const core::Mesh& mesh,
+                                               const Interrupt& interrupt) {
     BRepBuilderAPI_Sewing sewing{kModelingTolerance.value()};
     int faces = 0;
     for (const auto& [a, b, c] : mesh.triangles) {
@@ -423,7 +426,11 @@ std::expected<TopoDS_Shape, GeometryError> sew(const core::Message& source, cons
         return mesh_error(source, GeometryErrorKind::InvalidArgument,
                           core::marked("Message", "no triangle has an area"));
     }
-    sewing.Perform();
+    detail::Progress progress{interrupt};
+    sewing.Perform(progress.start());
+    if (interrupt.stopped()) {
+        return cancelled(source);
+    }
     TopoDS_Shape sewn = sewing.SewedShape();
     if (sewn.IsNull()) {
         return mesh_error(source, GeometryErrorKind::KernelFailure,
@@ -634,10 +641,11 @@ std::expected<std::size_t, GeometryError> unite_overlaps(core::Mesh& mesh,
 }
 
 /// The B-rep of `kept`, which does not close: its triangles sewn, under
-/// `kStlSewCap`.
+/// `kStlSewCap` and `kMostSewnAlongALine`.
 std::expected<TopoDS_Shape, GeometryError> open_shape(const core::Message& source,
                                                       const core::Mesh& kept,
-                                                      std::size_t boundary_edges) {
+                                                      std::size_t boundary_edges,
+                                                      const Interrupt& interrupt) {
     if (kept.triangles.size() > kStlSewCap) {
         return mesh_error(source, GeometryErrorKind::InvalidArgument,
                           core::marked("Message",
@@ -645,7 +653,20 @@ std::expected<TopoDS_Shape, GeometryError> open_shape(const core::Message& sourc
                                        "and has more than %2 triangles, the most that are sewn"),
                           boundary_edges, kStlSewCap);
     }
-    auto sewn = sew(source, kept);
+    // The kernel tries the edges that could be one against each other in every
+    // order, asking nothing in between: fifteen take seconds, and twenty may
+    // not end.
+    if (detail::most_along_a_line(kept, kMostSewnAlongALine + 1, interrupt) > kMostSewnAlongALine) {
+        return mesh_error(source, GeometryErrorKind::InvalidArgument,
+                          core::marked("Message",
+                                       "the mesh does not close, and more than %1 of its open "
+                                       "edges run along one line, the most that are sewn"),
+                          kMostSewnAlongALine);
+    }
+    if (interrupt.stopped()) {
+        return cancelled(source);
+    }
+    auto sewn = sew(source, kept, interrupt);
     if (!sewn) {
         return std::unexpected{std::move(sewn).error()};
     }
@@ -719,7 +740,7 @@ std::expected<MeshShape, GeometryError> shape_from_mesh(const core::Mesh& mesh,
             return cancelled(source);
         }
         report.sewn = closure.boundary_edges > 0;
-        auto made = report.sewn ? open_shape(source, kept, closure.boundary_edges)
+        auto made = report.sewn ? open_shape(source, kept, closure.boundary_edges, interrupt)
                                 : closed_shape(source, kept, shells, options, interrupt, report.united);
         if (!made) {
             return std::unexpected{std::move(made).error()};

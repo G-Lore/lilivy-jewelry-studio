@@ -189,9 +189,19 @@ deflection loses (0.4 % for a cylinder through a torus's tube of 1 mm,
 at 5 µm). Where the surfaces cross, the union cuts new triangles, so a
 file can hold more than its solids' meshes did.
 
-## Amendment, 2027-01-01: many bodies in a large one's box
+## Amendment, 2027-01-01: edges along a line, many bodies
 
-One limit of the pipeline is lifted.
+Two limits of the pipeline, each met by a file that could be written.
+
+**A mesh with more than ten open edges along one line is not sewn
+(#148, `kMostSewnAlongALine`).** `BRepBuilderAPI_Sewing` looks for the best
+partner of an edge by asking the same of each candidate in turn, and so on
+down, which grows with the orders they can be put in. Triangles slid along
+one of their own sides, in a release build: ten took 0.05 s, fifteen up
+to 3.2 s, twenty did not end in 20 s. It asks for no stop meanwhile. A
+T-junction, which sewing is kept for, has two or three edges on a line.
+Sewing is also given the import's `Interrupt`, which it polls between one
+edge and the next.
 
 **Many bodies in a large one's box cost little more than the large one
 (#149).** The winding number takes triangles far from the point together,
@@ -204,3 +214,13 @@ is in the box of the one it came from. In a release build, a band of
 took 18.3 s, and 5.4 s of it is the band alone; the rest is the union and
 the kernel's check. The union can still cut a triangle thinner than the
 tolerance, for which the mesh is refused (#234).
+
+Rejected:
+
+- **Welding that chains**, so that drifting copies become one. It moves a
+  corner as far as the chain is long, and the slow case stays: copies ten
+  tolerances apart were as slow.
+- **Sewing with the kernel's non-manifold option**, which does not search
+  so. It joins more than two faces along an edge, which is no solid.
+- **A time limit.** The same file would import on one machine and not on
+  another.

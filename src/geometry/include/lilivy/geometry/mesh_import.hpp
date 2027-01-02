@@ -18,6 +18,12 @@ namespace lilivy::geometry {
 /// sewing and is not bound by it.
 inline constexpr std::size_t kStlSewCap = 50'000;
 
+/// The most open edges of a mesh that may run along one line, within the
+/// tolerance, for it to be sewn: two do where a T-junction is closed. The
+/// time the kernel takes to choose which to join doubles, or worse, with
+/// each one more (#148).
+inline constexpr std::size_t kMostSewnAlongALine = 10;
+
 /// What `shape_from_mesh` did with a mesh, for the user to be told.
 struct MeshImportReport {
     /// The triangles the mesh has.
@@ -70,7 +76,8 @@ struct MeshImportOptions {
 /// faces, one solid per body. When edges remain that one triangle uses,
 /// the triangles are sewn as they were before Manifold, within the
 /// tolerance, and made solids where the shells close: refused for more
-/// than `kStlSewCap` triangles.
+/// than `kStlSewCap` triangles, or more than `kMostSewnAlongALine` open edges
+/// along one line.
 ///
 /// Refused as `InvalidArgument`: a mesh with no triangle, or none with an
 /// area; a corner that is not finite or is further than `kImportReach` from
