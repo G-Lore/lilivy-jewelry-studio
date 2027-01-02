@@ -399,7 +399,7 @@ from a `.lilivy` file.
   not have shows in English. View > Language keeps another for the next
   start, and offers to start again at once: the window closes, asking what it
   always asks, and says `restart_asked`, on which `main` starts the program
-  anew with the design's file. Numbers have a decimal point and no grouping in
+  anew with the design's file (`start_again`, which says so if it cannot). Numbers have a decimal point and no grouping in
   every language, and what is typed in the command line is never translated.
   An error from a layer below carries a `core::Message`, which `translated`
   puts in the language.

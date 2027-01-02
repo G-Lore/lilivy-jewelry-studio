@@ -294,7 +294,7 @@ lilivy_set_warnings(lilivy_ui_tests)
 set_source_files_properties(ui/main_window_test.cpp PROPERTIES COMPILE_DEFINITIONS
     "LILIVY_TEST_DATA_DIR=\"${PROJECT_SOURCE_DIR}/tests/data\";LILIVY_RHINO_CORPUS_DIR=\"${lilivy_rhino_corpus_dir}\"")
 set_source_files_properties(ui/language_test.cpp PROPERTIES COMPILE_DEFINITIONS
-    "LILIVY_RHINO_CORPUS_DIR=\"${lilivy_rhino_corpus_dir}\"")
+    "LILIVY_RHINO_CORPUS_DIR=\"${lilivy_rhino_corpus_dir}\";LILIVY_FAKE_BLENDER_PATH=\"$<TARGET_FILE:lilivy_fake_blender>\"")
 # The icon in lilivy.exe, which must be what the brand's SVGs render to.
 set_source_files_properties(ui/icons_test.cpp PROPERTIES COMPILE_DEFINITIONS
     "LILIVY_APP_ICON_PATH=\"${PROJECT_SOURCE_DIR}/src/app/lilivy.ico\"")

@@ -81,7 +81,8 @@ saved before would not have it, nor would a file from another program.
 
 - A restart runs the program from where its own file is. A package that takes
   that file away as the program ends, as an AppImage does, will need the
-  package's path there.
+  package's path there. Where the file is gone, a message box says that
+  Lilivy has to be opened by hand.
 - The texts are parsed at every start, some hundreds of them.
 - `lupdate` finds only a `tr` that it can tell the class of. A free function
   translates through a class with `Q_DECLARE_TR_FUNCTIONS`, or marks its text

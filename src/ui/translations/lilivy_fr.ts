@@ -4473,6 +4473,21 @@
     </message>
 </context>
 <context>
+    <name>lilivy::ui::Restart</name>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Lilivy could not be started again.</source>
+        <translation>Lilivy n’a pas pu être relancé.</translation>
+    </message>
+    <message>
+        <source>Nothing is lost. Open Lilivy yourself: it starts in the language you chose.</source>
+        <translation>Rien n’est perdu. Ouvrez Lilivy vous-même : il démarrera dans la langue choisie.</translation>
+    </message>
+</context>
+<context>
     <name>lilivy::ui::Ribbon</name>
     <message>
         <source>Curve</source>

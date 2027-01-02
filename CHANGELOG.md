@@ -561,6 +561,8 @@ Headings within a section, in this order, omitting any that are empty:
   has a thin outline. The layer keeps its colour.
 - **A hand resting on a touch screen no longer changes the window's frame**, on
   Linux, when you drag the title bar with the mouse.
+- **Changing the language says so if Lilivy cannot start again.** The window
+  went away with no word if the program's file had moved.
 - **An import can no longer give a design more than it can save.** An
   import that would give the design more than 1,000 layers or 100,000
   objects, more than a design file holds, is refused, and the status bar
