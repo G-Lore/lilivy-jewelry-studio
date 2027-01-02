@@ -24,6 +24,11 @@ namespace lilivy::ui::detail {
                                                    const QByteArray& type, void* message);
 
 #ifdef Q_OS_WIN
+/// Has the system measure the frame of `window` again, and Qt with it, if it
+/// has a native window: one made before `frame_message` answered for it is
+/// placed with a title bar that is not there, whose height its contents get.
+void measure_again(const QWidget& window);
+
 /// Gives the frame the system draws for `window`, which has a native window,
 /// its colours. Windows takes them from version 11 (build 22000) on; before
 /// it, its frames are dark or light only, as the theme is.

@@ -478,7 +478,11 @@ QMenuBar& MainWindow::add_menu_bar() {
     }
     title_bar_ = &make_child<TitleBar>(*this, *this, icons_);
     setMenuWidget(title_bar_);
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+    // KDDockWidgets makes the native window before there is a bar to answer
+    // for its frame, and Qt does not always make another.
+    detail::measure_again(*this);
+#else
     // Windows keeps its borders and moves the window by our bar itself
     // (`nativeEvent`); elsewhere all of the frame goes, and the grip asks.
     setWindowFlag(Qt::FramelessWindowHint);

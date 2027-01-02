@@ -80,6 +80,10 @@ Elsewhere than on Windows the system draws the frame, for now.
   taskbar are checked by hand; the tests see only the messages behind them.
 - A Qt upgrade that changes how the Windows plugin measures frames
   (`WM_NCCALCSIZE` in `qwindowscontext.cpp`) must be read against that file.
+- KDDockWidgets makes the native window before the bar exists, with the
+  system's title bar counted in. Its frame is measured again once the bar is
+  there (`measure_again`), or the window would open higher by that title bar
+  wherever Qt keeps it (#218).
 
 ## Amendment: the frames Windows still draws (2026-12-26)
 
