@@ -169,6 +169,17 @@ LRESULT hit_test(const MSG& message, const QWidget& window, const TitleBar& bar)
         hit_area(layout, QPoint(GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam))));
 }
 
+/// Takes the press on the icon that has just closed the menu, if that is what
+/// did, out of `window`'s messages, where the system leaves it: it would open
+/// the menu again.
+void drop_closing_press(HWND window) {
+    MSG press{};
+    if (PeekMessageW(&press, window, WM_NCLBUTTONDOWN, WM_NCLBUTTONDOWN, PM_NOREMOVE) != FALSE &&
+        press.wParam == HTSYSMENU) {
+        PeekMessageW(&press, window, WM_NCLBUTTONDOWN, WM_NCLBUTTONDOWN, PM_REMOVE);
+    }
+}
+
 /// Opens the system's menu of the window at `at`, on the screen, and does
 /// what is chosen. Qt would take the message the system opens it by for a
 /// context menu of the widget there.
@@ -192,6 +203,8 @@ void open_system_menu(HWND window, const POINT& at) {
                                          at.y, window, nullptr);
     if (chosen != 0) {
         PostMessageW(window, WM_SYSCOMMAND, static_cast<WPARAM>(chosen), 0);
+    } else {
+        drop_closing_press(window);
     }
 }
 
@@ -247,7 +260,7 @@ std::optional<qintptr> frame_message(QWidget& window, TitleBar& bar, const QByte
             [[fallthrough]];
         case WM_NCLBUTTONDBLCLK:
             // The system would draw a button of its own over ours. A
-            // double-click on the icon is its own: it closes the window.
+            // double-click on the icon is its own (but see #241).
             if (!on_maximise) {
                 return std::nullopt;
             }
