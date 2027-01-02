@@ -8,6 +8,7 @@
 #include <QEvent>
 #include <QImage>
 #include <QLabel>
+#include <QList>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QObject>
@@ -32,6 +33,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 
 #include "lilivy/core/camera.hpp"
@@ -484,6 +486,67 @@ private Q_SLOTS:
         grid.set_highlighted(selected);
         QVERIFY(centre_has(qcolour(Token::ViewHighlight)));
         QVERIFY(!centre_has(gold));
+    }
+
+    // A curve whose layer's colour is lost on the theme's background has an
+    // outline that is not (#200), on both sides of it and not over it, though
+    // the curve goes away from the eye; one that reads has none. Selected, it
+    // is in the highlight's colour alone.
+    void a_faint_curve_is_outlined() {
+        auto* const app = qobject_cast<QApplication*>(QCoreApplication::instance());
+        QVERIFY(app != nullptr);
+        const auto back_to_green = qScopeGuard([app] { set_theme(*app, Theme::Green); });
+        ViewportGrid grid;
+        grid.resize(800, 600);
+        grid.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&grid));
+        Viewport& front = grid.viewport(StandardView::Front);
+        static_cast<void>(front.grabFramebuffer());
+        if (!front.renders()) {
+#ifdef Q_OS_WIN
+            QSKIP("No OpenGL 4.5 core context: GitHub's Windows runners have no GPU");
+#else
+            QFAIL("No OpenGL 4.5 core context: Mesa's llvmpipe should give one");
+#endif
+        }
+        const core::Mesh no_faces;
+        const core::Wireframe level{.edges = {core::Polyline{.points = {{0, 0, 0}, {1, 1, 0}}}}};
+        const QColor gold(0xD4, 0xAF, 0x37);
+        const QColor ruby(200, 40, 60);
+        // The colours met going down the middle of the view, each once in a run.
+        const auto colours_down = [&front] {
+            const QImage image = front.grabFramebuffer();
+            QList<QColor> met;
+            for (int y = (image.height() / 2) - 10; y < (image.height() / 2) + 10; ++y) {
+                const QColor pixel = image.pixelColor(image.width() / 2, y);
+                if (met.isEmpty() || met.back() != pixel) {
+                    met.append(pixel);
+                }
+            }
+            return met;
+        };
+        for (const auto& [theme, curve, outlined] :
+             {std::tuple{Theme::Green, gold, false}, std::tuple{Theme::Green, ruby, false},
+              std::tuple{Theme::Light, gold, true}, std::tuple{Theme::Light, ruby, false},
+              std::tuple{Theme::Gray, ruby, true}, std::tuple{Theme::Gray, gold, false}}) {
+            set_theme(*app, theme);
+            const std::array scene{SceneItem{.id = geometry::ObjectId{0},
+                                             .revision = 0,
+                                             .mesh = std::cref(no_faces),
+                                             .edges = std::cref(level),
+                                             .colour = curve}};
+            grid.set_scene(scene);
+            grid.zoom_extents();
+            const QColor view = qcolour(Token::ViewBackground);
+            const QColor outline = qcolour(Token::ViewOutline);
+            const QList<QColor> expected =
+                outlined ? QList{view, outline, curve, outline, view} : QList{view, curve, view};
+            QCOMPARE(colours_down(), expected);
+            const std::array selected{geometry::ObjectId{0}};
+            grid.set_highlighted(selected);
+            QCOMPARE(colours_down(), (QList{view, qcolour(Token::ViewHighlight), view}));
+            grid.set_highlighted({});
+        }
     }
 
     // The overlay's lines are drawn over the scene in the pick colour, on top

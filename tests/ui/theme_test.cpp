@@ -164,8 +164,9 @@ private Q_SLOTS:
         pairs.push_back({Token::BorderControl, Token::BgInput, kOutlineContrast});
         // A chip that is chosen while it is off: what comes back with it.
         pairs.push_back({Token::AccentDim, Token::BgPanel, kOutlineContrast});
-        for (const Token mark : {Token::ViewHighlight, Token::ViewPicked, Token::ViewSnap,
-                                 Token::ViewHandleX, Token::ViewHandleY, Token::ViewHandleZ}) {
+        for (const Token mark :
+             {Token::ViewOutline, Token::ViewHighlight, Token::ViewPicked, Token::ViewSnap,
+              Token::ViewHandleX, Token::ViewHandleY, Token::ViewHandleZ}) {
             pairs.push_back({mark, Token::ViewBackground, kOutlineContrast});
         }
         for (const Theme theme : kThemes) {

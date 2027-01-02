@@ -71,8 +71,11 @@ that `paintEvent` draws), patching KDDockWidgets, and user-defined themes
 - Code that stores a colour or a tinted pixmap, instead of reading it as it
   paints, will show the old theme after a change.
 - In Light, the Default layer's gold is 1.48:1 on the view and the gems'
-  near-white 1.15:1: solids are told apart by their shading and dark edges,
-  but a curve on such a layer is faint. In Gray, ruby, sapphire and amethyst
-  are under 1.3:1. The user can recolour a layer.
+  near-white 1.15:1; in Gray, ruby, sapphire and amethyst are under 1.3:1.
+  Solids are told apart by their shading and dark edges. A curve under 2:1 is
+  drawn in its layer's colour with an outline a pixel wide around it
+  (`view.outline`), so no design is recoloured to suit the window. The
+  outline is for the curves that are lost, not for all those under 3:1:
+  ruby on the dark themes is at 2.5:1, and stays as it is.
 - A KDDockWidgets upgrade that changes how those three views paint must be
   read against `dock_views.cpp`.
