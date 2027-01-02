@@ -899,6 +899,24 @@ private Q_SLOTS:
 #endif
     }
 
+    // The size asked for is the size it opens at (#218). The native window is
+    // made before the bar is, so Qt placed it with a title bar that was not
+    // there, whose height went to the contents. Qt most often makes the window
+    // again for the views, and then it was right: CTest runs this once more
+    // where Qt does not (`lilivy_ui_tests.window_frame.kept`).
+    void the_main_window_opens_at_the_size_asked_for() {
+#ifdef Q_OS_WIN
+        DocumentController document;
+        MainWindow window(document);
+        window.resize(1000, 700);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.size(), QSize(1000, 700));
+#else
+        QSKIP("Only on Windows does the window draw its own frame");
+#endif
+    }
+
     // Maximised, the window's contents fill the screen but for the taskbar,
     // and no more, and its edges resize nothing; restored, it is as it was.
     void a_maximised_window_fits_its_screen() {

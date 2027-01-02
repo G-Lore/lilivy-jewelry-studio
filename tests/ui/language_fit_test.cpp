@@ -291,8 +291,6 @@ private Q_SLOTS:
         DocumentController document;
         MainWindow window(document);
         QVERIFY(open(window));
-        // As it opened: on Windows a window can open higher than asked (#218).
-        const QSize whole = window.size();
         const QSize views = window.viewports().size();
         const auto& properties = only<PropertiesPanel>(window);
         const core::Millimetres side{1.0};
@@ -306,7 +304,7 @@ private Q_SLOTS:
         lay_out();
         QTRY_COMPARE(cut_in(properties), QString{});
         QCOMPARE(window.viewports().size(), views);
-        QCOMPARE(window.size(), whole);
+        QCOMPARE(window.size(), kWindow);
         QVERIFY(properties.minimumHeight() < kWindow.height() / 2);
         const auto* const heading = window.findChild<QLabel*>(u"properties_heading"_s);
         QVERIFY(heading != nullptr);
@@ -321,8 +319,6 @@ private Q_SLOTS:
         DocumentController document;
         MainWindow window(document);
         QVERIFY(open(window));
-        // As it opened: on Windows a window can open higher than asked (#218).
-        const QSize whole = window.size();
         const QSize views = window.viewports().size();
         const auto& tool = only<ToolPanel>(window);
         for (const CommandForm& form : command_forms()) {
@@ -338,7 +334,7 @@ private Q_SLOTS:
             QTRY_COMPARE(cut_in(*tool.widget()), QString{});
             QTRY_VERIFY(tool.widget()->width() <= tool.viewport()->width());
             QCOMPARE(window.viewports().size(), views);
-            QCOMPARE(window.size(), whole);
+            QCOMPARE(window.size(), kWindow);
         }
     }
 

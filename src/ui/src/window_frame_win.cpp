@@ -283,6 +283,15 @@ std::optional<qintptr> frame_message(QWidget& window, TitleBar& bar, const QByte
     }
 }
 
+void measure_again(const QWidget& window) {
+    if (window.internalWinId() == 0) {
+        return;
+    }
+    constexpr UINT kFrameAlone =
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    SetWindowPos(reinterpret_cast<HWND>(window.internalWinId()), nullptr, 0, 0, 0, 0, kFrameAlone);
+}
+
 void colour_frame(const QWidget& window, const FrameColours& colours) {
     const auto handle = reinterpret_cast<HWND>(window.winId());
     const auto set = [handle](DWORD attribute, const QColor& colour) {

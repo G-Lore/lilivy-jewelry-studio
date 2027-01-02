@@ -341,6 +341,15 @@ foreach(entry IN LISTS lilivy_ui_suites)
     endif()
     math(EXPR cost "${cost} - 1")
 endforeach()
+# One test function again, in a process where Qt draws every window through
+# OpenGL from the start and so keeps the native window it makes first (#218).
+# Qt reads that once in a process, so the suite itself cannot ask for it.
+if(WIN32)
+    set(lilivy_kept_window lilivy_ui_tests.window_frame.kept)
+    add_test(NAME ${lilivy_kept_window} COMMAND lilivy_ui_tests --suite window_frame
+        the_main_window_opens_at_the_size_asked_for)
+    list(APPEND lilivy_ui_cases ${lilivy_kept_window})
+endif()
 foreach(test IN LISTS lilivy_ui_cases)
     # Under Valgrind Command Panel, then one process and the longest suite,
     # took 1185 s on CI's runner with --track-origins=yes, which a
@@ -389,3 +398,7 @@ foreach(test IN LISTS lilivy_ui_cases)
         set_tests_properties(${test} PROPERTIES FIXTURES_REQUIRED rhino_corpus)
     endif()
 endforeach()
+if(WIN32)
+    set_property(TEST ${lilivy_kept_window} APPEND PROPERTY ENVIRONMENT
+        "QT_WIDGETS_RHI=1" "QT_WIDGETS_RHI_BACKEND=opengl")
+endif()
