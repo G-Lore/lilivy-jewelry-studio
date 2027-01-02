@@ -10,6 +10,7 @@
 add_library(lilivy_geometry STATIC
     src/boolean.cpp
     src/box.cpp
+    src/box_tree.cpp
     src/creases.cpp
     src/curves.cpp
     src/cutter.cpp
@@ -25,6 +26,7 @@ add_library(lilivy_geometry STATIC
     src/interrupt.cpp
     src/manifold_mesh.cpp
     src/mesh_import.cpp
+    src/mesh_winding.cpp
     src/model.cpp
     src/native.cpp
     src/overlap.cpp

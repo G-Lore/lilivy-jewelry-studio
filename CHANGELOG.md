@@ -476,6 +476,8 @@ Headings within a section, in this order, omitting any that are empty:
 - **A render keeps a crease inside a face sharp.** A file from another program
   can hold an L-shaped wall as a single folded face, which a render shaded as
   if it were rounded. It was never so in the views.
+- **A mesh of many stones on a ring imports sooner**: with a thousand, in about
+  three quarters of the time.
 - **A hole near the edge of a ring leaves the ring's faces whole.** Some came
   out cut in slices, which a click or a fillet then met one by one.
 - **`halo` says when its stones run into a head.** A head and a halo on one

@@ -25,7 +25,6 @@
 #include <functional>
 #include <iterator>
 #include <limits>
-#include <numbers>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -44,6 +43,7 @@
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
 #include "manifold_mesh.hpp"
+#include "mesh_winding.hpp"
 #include "polyhedron_solid.hpp"
 #include "valid.hpp"
 
@@ -190,31 +190,6 @@ double area_of(const core::Mesh& mesh, const Shell& shell) {
     return twice * kHalf;
 }
 
-/// How many times `shell`, a closed mesh, winds around `eye`: about 1
-/// inside a shell wound outward, -1 inside one wound inward, 0 outside.
-/// The sum of the solid angles its triangles make at the point (van
-/// Oosterom and Strackee), over the whole sphere's.
-double winding_number(const core::Mesh& mesh, const Shell& shell, const gp_Pnt& eye) {
-    double angles = 0.0;
-    for (const std::uint32_t number : shell) {
-        const auto& [a, b, c] = mesh.triangles.at(number);
-        const gp_Vec to_a{eye, to_pnt(mesh.positions.at(a))};
-        const gp_Vec to_b{eye, to_pnt(mesh.positions.at(b))};
-        const gp_Vec to_c{eye, to_pnt(mesh.positions.at(c))};
-        const double length_a = to_a.Magnitude();
-        const double length_b = to_b.Magnitude();
-        const double length_c = to_c.Magnitude();
-        const double above = to_a.Dot(to_b.Crossed(to_c));
-        const double below = (length_a * length_b * length_c) + (to_a.Dot(to_b) * length_c) +
-                             (to_a.Dot(to_c) * length_b) + (to_b.Dot(to_c) * length_a);
-        // Twice the angle the atan2 gives is the triangle's solid angle.
-        angles += std::atan2(above, below);
-    }
-    // Over the whole sphere's solid angle, 4 pi, halved for the above.
-    constexpr double kHalfSphere = 2.0 * std::numbers::pi;
-    return angles / kHalfSphere;
-}
-
 /// The smallest box around `shell`'s positions.
 core::Aabb box_of(const core::Mesh& mesh, const Shell& shell) {
     const core::Point3 first = mesh.positions.at(mesh.triangles.at(shell.front())[0]);
@@ -267,83 +242,66 @@ struct ShellFacts {
 };
 
 /// Whether `shell` lies inside `around`, another closed shell of `mesh`,
-/// wound either way: its box within the other's, and the other winding
+/// wound either way, which `winding` is of: its box within the other's, and the other winding
 /// around each of its samples, points just inside up to `kSamples` of its
 /// triangles spread over it (`sample_in`). One point is not enough: a body that crosses
 /// a shell's wall has points on both sides of it.
 bool inside(const core::Mesh& mesh, const Shell& shell, const ShellFacts& facts,
-            const Shell& around, const ShellFacts& around_facts) {
+            const detail::WindingNumber& winding) {
     constexpr std::size_t kSamples = 8;
     constexpr double kInside = 0.5;
-    if (!box_within(facts.box, around_facts.box)) {
-        return false;
-    }
     const std::size_t samples = std::min(kSamples, shell.size());
     for (std::size_t sample = 0; sample < samples; ++sample) {
         const gp_Pnt point =
             sample_in(mesh, shell.at(sample * shell.size() / samples), facts.volume);
-        if (std::abs(winding_number(mesh, around, point)) <= kInside) {
+        if (std::abs(winding.at(point)) <= kInside) {
             return false;
         }
     }
     return true;
 }
 
-/// The bodies the closed shells of `mesh` bound, by how they nest: each
-/// shell is inside the smallest shell around it (as `inside` tells), if
-/// any, and takes the turn of that shell. Then a shell facing inward just
-/// inside one facing outward is a cavity of that one's body; any other
-/// shell is the outside of a body of its own, and if it faces inward the
-/// part is taken as inside out there: it and every shell within it are
-/// turned over, in `mesh`, as sewing turned a shell.
-std::vector<detail::MeshBody> bodies_of(core::Mesh& mesh, const std::vector<Shell>& shells) {
-    std::vector<ShellFacts> facts;
-    facts.reserve(shells.size());
-    std::ranges::transform(shells, std::back_inserter(facts), [&mesh](const Shell& shell) {
-        return ShellFacts{.volume = core::volume(mesh_of(mesh, shell)), .box = box_of(mesh, shell)};
-    });
-    // Largest first: a shell can only be inside one that encloses more.
-    std::vector<std::size_t> order(shells.size());
-    std::ranges::iota(order, std::size_t{0});
-    std::ranges::stable_sort(order, std::greater{},
-                             [&facts](std::size_t index) { return std::abs(facts[index].volume); });
-    std::vector<std::optional<std::size_t>> around(shells.size());
-    std::vector<bool> outward(shells.size(), false);
-    std::vector<bool> turned(shells.size(), false);
-    // The shell around each that has one: for a cavity, its body's outside.
-    std::vector<std::size_t> cavity_of(shells.size(), 0);
-    for (std::size_t at = 0; at < order.size(); ++at) {
-        const std::size_t index = order[at];
-        // Nearer in the order is smaller: the first found is the smallest.
-        for (std::size_t before = at; before-- > 0;) {
-            const std::size_t other = order[before];
-            if (std::abs(facts[other].volume) > std::abs(facts[index].volume) &&
-                inside(mesh, shells[index], facts[index], shells[other], facts[other])) {
-                around[index] = other;
-                break;
-            }
-        }
-        // A shell takes the turn of the one around it, so that a part turned
-        // over is turned over whole, its cavities and what they hold too.
-        bool inherited = false;
-        bool around_outward = false;
-        if (const std::optional<std::size_t> parent = around[index]; parent.has_value()) {
-            inherited = turned.at(*parent);
-            around_outward = outward.at(*parent);
-            cavity_of[index] = *parent;
-        }
-        const bool faces_out = (facts[index].volume >= 0.0) != inherited;
-        const bool cavity = !faces_out && around_outward;
-        outward[index] = !cavity;
-        turned[index] = inherited != (!faces_out && !cavity);
+/// Which closed shells of a mesh lie inside which. What is asked of a shell
+/// is kept, as a large part may hold many.
+class Nesting {
+public:
+    Nesting(const core::Mesh& mesh, std::span<const Shell> shells)
+        : mesh_{mesh}, shells_{shells}, windings_(shells.size()) {
+        facts_.reserve(shells.size());
+        std::ranges::transform(shells, std::back_inserter(facts_), [&mesh](const Shell& shell) {
+            return ShellFacts{.volume = core::volume(mesh_of(mesh, shell)),
+                              .box = box_of(mesh, shell)};
+        });
     }
-    for (std::size_t index = 0; index < shells.size(); ++index) {
-        if (turned[index]) {
-            for (const std::uint32_t number : shells[index]) {
-                std::swap(mesh.triangles.at(number)[1], mesh.triangles.at(number)[2]);
-            }
+
+    /// The signed volume of shell `index`: below 0 for one wound inward.
+    [[nodiscard]] double volume(std::size_t index) const { return facts_[index].volume; }
+
+    /// Whether shell `index` lies inside shell `other`, which encloses more.
+    [[nodiscard]] bool holds(std::size_t other, std::size_t index) {
+        if (std::abs(volume(other)) <= std::abs(volume(index)) ||
+            !box_within(facts_[index].box, facts_[other].box)) {
+            return false;
         }
+        std::optional<detail::WindingNumber>& winding = windings_[other];
+        if (!winding.has_value()) {
+            winding.emplace(mesh_.get(), shells_[other]);
+        }
+        return inside(mesh_.get(), shells_[index], facts_[index], *winding);
     }
+
+private:
+    std::reference_wrapper<const core::Mesh> mesh_;
+    std::span<const Shell> shells_;
+    std::vector<ShellFacts> facts_;
+    std::vector<std::optional<detail::WindingNumber>> windings_;
+};
+
+/// The bodies of `shells`: one for each that is `outward`, its outside first,
+/// then its cavities, the shells not outward that `cavity_of` says are its.
+std::vector<detail::MeshBody> bodies_from(const std::vector<Shell>& shells,
+                                          const std::vector<bool>& outward,
+                                          const std::vector<std::size_t>& cavity_of) {
     std::vector<detail::MeshBody> bodies;
     std::vector<std::size_t> body_of(shells.size(), 0);
     for (std::size_t index = 0; index < shells.size(); ++index) {
@@ -358,6 +316,66 @@ std::vector<detail::MeshBody> bodies_of(core::Mesh& mesh, const std::vector<Shel
         }
     }
     return bodies;
+}
+
+/// The bodies the closed shells of `mesh` bound, by how they nest: each
+/// shell is inside the smallest shell around it (as `inside` tells), if
+/// any, and takes the turn of that shell. Then a shell facing inward just
+/// inside one facing outward is a cavity of that one's body; any other
+/// shell is the outside of a body of its own, and if it faces inward the
+/// part is taken as inside out there: it and every shell within it are
+/// turned over, in `mesh`, as sewing turned a shell.
+/// None once `interrupt` is stopped.
+std::optional<std::vector<detail::MeshBody>> bodies_of(core::Mesh& mesh,
+                                                       const std::vector<Shell>& shells,
+                                                       const Interrupt& interrupt) {
+    Nesting nesting{mesh, shells};
+    // Largest first: a shell can only be inside one that encloses more.
+    std::vector<std::size_t> order(shells.size());
+    std::ranges::iota(order, std::size_t{0});
+    std::ranges::stable_sort(order, std::greater{}, [&nesting](std::size_t index) {
+        return std::abs(nesting.volume(index));
+    });
+    std::vector<std::optional<std::size_t>> around(shells.size());
+    std::vector<bool> outward(shells.size(), false);
+    std::vector<bool> turned(shells.size(), false);
+    // The shell around each that has one: for a cavity, its body's outside.
+    std::vector<std::size_t> cavity_of(shells.size(), 0);
+    for (std::size_t at = 0; at < order.size(); ++at) {
+        if (interrupt.stopped()) {
+            return std::nullopt;
+        }
+        const std::size_t index = order[at];
+        // Nearer in the order is smaller: the first found is the smallest.
+        for (std::size_t before = at; before-- > 0;) {
+            const std::size_t other = order[before];
+            if (nesting.holds(other, index)) {
+                around[index] = other;
+                break;
+            }
+        }
+        // A shell takes the turn of the one around it, so that a part turned
+        // over is turned over whole, its cavities and what they hold too.
+        bool inherited = false;
+        bool around_outward = false;
+        if (const std::optional<std::size_t> parent = around[index]; parent.has_value()) {
+            inherited = turned.at(*parent);
+            around_outward = outward.at(*parent);
+            cavity_of[index] = *parent;
+        }
+        const bool faces_out = (nesting.volume(index) >= 0.0) != inherited;
+        const bool cavity = !faces_out && around_outward;
+        outward[index] = !cavity;
+        turned[index] = inherited != (!faces_out && !cavity);
+    }
+    for (std::size_t index = 0; index < shells.size(); ++index) {
+        if (turned[index]) {
+            for (const std::uint32_t number : shells[index]) {
+                std::swap(mesh.triangles.at(number)[1], mesh.triangles.at(number)[2]);
+            }
+        }
+    }
+    return bodies_from(shells, outward, cavity_of);
 }
 
 /// The pairs of `boxes`, by index, that meet: only bodies whose boxes meet
@@ -384,8 +402,7 @@ std::vector<std::array<std::size_t, 2>> meeting_pairs(std::span<const core::Aabb
 
 /// The B-rep of `mesh`'s triangles, which do not close: one planar face
 /// each, sewn within the tolerance, as STL was read before Manifold.
-std::expected<TopoDS_Shape, GeometryError> sew(const core::Message& source,
-                                               const core::Mesh& mesh) {
+std::expected<TopoDS_Shape, GeometryError> sew(const core::Message& source, const core::Mesh& mesh) {
     BRepBuilderAPI_Sewing sewing{kModelingTolerance.value()};
     int faces = 0;
     for (const auto& [a, b, c] : mesh.triangles) {
@@ -603,8 +620,12 @@ std::expected<std::size_t, GeometryError> unite_overlaps(core::Mesh& mesh,
         if (!united) {
             return std::unexpected{std::move(united).error()};
         }
-        std::vector<detail::MeshBody> united_bodies = bodies_of(*united, shells_of(*united));
-        append(result, result_bodies, *united, std::move(united_bodies));
+        auto united_bodies = bodies_of(*united, shells_of(*united), interrupt);
+        if (!united_bodies) {
+            return detail::fail(GeometryErrorKind::Cancelled,
+                                core::marked("Message", "the union of the shells was cancelled"));
+        }
+        append(result, result_bodies, *united, *std::move(united_bodies));
     }
     const std::size_t before = bodies.size();
     mesh = std::move(result);
@@ -640,7 +661,11 @@ std::expected<TopoDS_Shape, GeometryError> closed_shape(
     if (auto checked = check_shells(source, kept, shells, interrupt); !checked) {
         return std::unexpected{std::move(checked).error()};
     }
-    std::vector<detail::MeshBody> bodies = bodies_of(kept, shells);
+    auto nested = bodies_of(kept, shells, interrupt);
+    if (!nested) {
+        return cancelled(source);
+    }
+    std::vector<detail::MeshBody> bodies = *std::move(nested);
     if (options.unite_overlaps) {
         auto taken = unite_overlaps(kept, bodies, interrupt);
         if (!taken) {
@@ -694,9 +719,8 @@ std::expected<MeshShape, GeometryError> shape_from_mesh(const core::Mesh& mesh,
             return cancelled(source);
         }
         report.sewn = closure.boundary_edges > 0;
-        auto made = report.sewn
-                        ? open_shape(source, kept, closure.boundary_edges)
-                        : closed_shape(source, kept, shells, options, interrupt, report.united);
+        auto made = report.sewn ? open_shape(source, kept, closure.boundary_edges)
+                                : closed_shape(source, kept, shells, options, interrupt, report.united);
         if (!made) {
             return std::unexpected{std::move(made).error()};
         }

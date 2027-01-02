@@ -130,7 +130,7 @@ Not provided, and rejected for now:
   whose boxes meet, and nesting a winding number over the larger shell's
   triangles per sample, so a mesh of many small bodies within a large
   one's box (stones on a ring) pays about stones times the ring's
-  triangles (#149).
+  triangles (#149; no longer, see the amendment of 2027-01-01).
 - A closed shell that does not wind one way (a triangle turned over) is
   refused; sewing turned it. #146 asks whether to turn such a triangle
   instead.
@@ -188,3 +188,19 @@ solids' union: under the kernel's by what meshing at the print
 deflection loses (0.4 % for a cylinder through a torus's tube of 1 mm,
 at 5 µm). Where the surfaces cross, the union cuts new triangles, so a
 file can hold more than its solids' meshes did.
+
+## Amendment, 2027-01-01: many bodies in a large one's box
+
+One limit of the pipeline is lifted.
+
+**Many bodies in a large one's box cost little more than the large one
+(#149).** The winding number takes triangles far from the point together,
+as one small flat (a hierarchy of boxes; Barill and others, 2018), which
+moves it by a few hundredths where the answer is 0 or 1. And a body's
+overlaps are measured several at a time: those it meets whose boxes are
+apart are intersected with it as one solid, and each piece of the result
+is in the box of the one it came from. In a release build, a band of
+50,000 triangles with 1,000 stones sunk in it imported in 14.0 s where it
+took 18.3 s, and 5.4 s of it is the band alone; the rest is the union and
+the kernel's check. The union can still cut a triangle thinner than the
+tolerance, for which the mesh is refused (#234).

@@ -77,7 +77,7 @@ struct MeshImportOptions {
 /// 0; an index past the positions; an edge, once welded, of more than two
 /// triangles, which no manifold surface has (two closed shells touching
 /// along an edge are refused so). `Cancelled` once `interrupt` is stopped,
-/// which is polled between the steps.
+/// which is polled between the steps and inside the long ones.
 [[nodiscard]] std::expected<MeshShape, GeometryError> shape_from_mesh(
     const core::Mesh& mesh, const core::Message& source, const MeshImportOptions& options,
     const Interrupt& interrupt) noexcept;

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -73,27 +74,96 @@ private:
     std::vector<std::optional<Manifold>> solids_;
 };
 
-/// The volume bodies `one` and `other` of `solids` share.
-std::expected<double, GeometryError> shared_volume(LazySolids& solids, std::size_t one,
-                                                   std::size_t other) {
-    auto first = solids.at(one);
-    if (!first) {
-        return std::unexpected{std::move(first).error()};
+/// Whether `one` and `other` are apart by more than the tolerance.
+bool apart(const core::Aabb& one, const core::Aabb& other) {
+    const double gap = kModelingTolerance.value();
+    return one.max.x + gap < other.min.x || other.max.x + gap < one.min.x ||
+           one.max.y + gap < other.min.y || other.max.y + gap < one.min.y ||
+           one.max.z + gap < other.min.z || other.max.z + gap < one.min.z;
+}
+
+/// The index among `boxes`, those of `others`, that a piece whose box is
+/// `piece` came from: the boxes are apart, and the piece is inside one.
+std::size_t origin_of(const manifold::Box& piece, const std::vector<std::size_t>& others,
+                      std::span<const core::Aabb> boxes) {
+    const manifold::vec3 middle = piece.Center();
+    const auto outside = [&middle](const core::Aabb& box) {
+        return std::max({box.min.x - middle.x, middle.x - box.max.x, box.min.y - middle.y,
+                         middle.y - box.max.y, box.min.z - middle.z, middle.z - box.max.z});
+    };
+    return static_cast<std::size_t>(std::ranges::distance(
+        others.begin(), std::ranges::min_element(
+                            others, {}, [&](std::size_t index) { return outside(boxes[index]); })));
+}
+
+/// Puts in `volumes` the volume `batch`'s body shares with each of the others.
+std::expected<void, GeometryError> share(LazySolids& solids, const Batch& batch,
+                                         std::span<const core::Aabb> boxes,
+                                         std::vector<double>& volumes) {
+    auto body = solids.at(batch.body);
+    if (!body) {
+        return std::unexpected{std::move(body).error()};
     }
-    auto second = solids.at(other);
-    if (!second) {
-        return std::unexpected{std::move(second).error()};
+    std::vector<Manifold> others;
+    others.reserve(batch.others.size());
+    for (const std::size_t index : batch.others) {
+        auto other = solids.at(index);
+        if (!other) {
+            return std::unexpected{std::move(other).error()};
+        }
+        others.push_back(*std::move(other));
     }
-    const Manifold shared = *first ^ *second;
+    // Apart, the others are one solid of many pieces, and no piece of what
+    // they share with the body is in two of them.
+    const Manifold shared = *body ^ Manifold::BatchBoolean(others, manifold::OpType::Add);
     if (shared.Status() != Manifold::Error::NoError) {
         return fail(GeometryErrorKind::KernelFailure,
                     core::marked("Message", "the mesh library failed (%1)"),
                     refusal(shared.Status()));
     }
-    return shared.Volume();
+    if (batch.others.size() == 1) {
+        volumes[batch.places.front()] = shared.Volume();
+        return {};
+    }
+    for (const Manifold& piece : shared.Decompose()) {
+        volumes[batch.places[origin_of(piece.BoundingBox(), batch.others, boxes)]] +=
+            piece.Volume();
+    }
+    return {};
 }
 
 }  // namespace
+
+std::vector<Batch> batches_of(std::span<const std::array<std::size_t, 2>> pairs,
+                              std::span<const core::Aabb> boxes) {
+    std::vector<std::size_t> met(boxes.size(), 0);
+    for (const auto& [one, other] : pairs) {
+        ++met[one];
+        ++met[other];
+    }
+    std::vector<Batch> batches;
+    std::vector<std::vector<std::size_t>> batches_at(boxes.size());
+    for (std::size_t place = 0; place < pairs.size(); ++place) {
+        const auto& [one, other] = pairs[place];
+        const bool first = met[one] >= met[other];
+        const std::size_t body = first ? one : other;
+        const std::size_t partner = first ? other : one;
+        std::vector<std::size_t>& own = batches_at[body];
+        const auto room = std::ranges::find_if(own, [&](std::size_t index) {
+            return std::ranges::all_of(batches[index].others, [&](std::size_t there) {
+                return apart(boxes[there], boxes[partner]);
+            });
+        });
+        if (room == own.end()) {
+            own.push_back(batches.size());
+            batches.push_back({.body = body, .others = {partner}, .places = {place}});
+            continue;
+        }
+        batches[*room].others.push_back(partner);
+        batches[*room].places.push_back(place);
+    }
+    return batches;
+}
 
 std::expected<Manifold, GeometryError> to_manifold(const core::Mesh& shell) noexcept {
     return guarded([&]() -> std::expected<Manifold, GeometryError> {
@@ -191,17 +261,19 @@ std::expected<std::vector<double>, GeometryError> shared_volumes(
             }
         }
         LazySolids solids{bodies};
-        std::vector<double> volumes;
-        volumes.reserve(pairs.size());
-        for (const auto& [one, other] : pairs) {
+        std::vector<core::Aabb> boxes;
+        boxes.reserve(bodies.size());
+        std::ranges::transform(bodies, std::back_inserter(boxes), [](const core::Mesh& body) {
+            return core::bounds(body).value_or(core::Aabb{});
+        });
+        std::vector<double> volumes(pairs.size(), 0.0);
+        for (const Batch& batch : batches_of(pairs, boxes)) {
             if (interrupt.stopped()) {
                 return cancelled();
             }
-            auto shared = shared_volume(solids, one, other);
-            if (!shared) {
-                return std::unexpected{std::move(shared).error()};
+            if (auto measured = share(solids, batch, boxes, volumes); !measured) {
+                return std::unexpected{std::move(measured).error()};
             }
-            volumes.push_back(*shared);
         }
         return volumes;
     });
