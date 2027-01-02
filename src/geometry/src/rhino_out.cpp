@@ -113,7 +113,7 @@ bool add_edges(Parts& parts, core::Message& failure) {
 
 std::unique_ptr<ON_Brep> brep_of(const TopoDS_Shape& shape, core::Message& failure) {
     // On a copy: the shape given, the caller's, is never changed.
-    BRepBuilderAPI_NurbsConvert converted{shape, true};
+    BRepBuilderAPI_NurbsConvert converted{with_open_splines(shape), true};
     if (!converted.IsDone()) {
         failure = core::phrase("Message", "cannot be made NURBS");
         return {};

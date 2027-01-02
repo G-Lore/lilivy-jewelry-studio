@@ -7,9 +7,9 @@
 // `Standard_Transient` that never happens wherever a handle it cannot
 // follow is dropped, and it does not follow a call into another source.
 // rhino_out_nurbs.cpp makes every kernel handle a face needs and copies
-// kernel B-splines into openNURBS's, rhino_out_face.cpp makes a face
-// and its loops on them, and rhino_out.cpp the vertices, edges and
-// curves, and calls them.
+// kernel B-splines into openNURBS's, rhino_out_span.cpp cuts periodic ones
+// open, rhino_out_face.cpp makes a face and its loops on them, and
+// rhino_out.cpp the vertices, edges and curves, and calls them.
 
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
@@ -51,6 +51,17 @@ using ShapeIndex = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>
 /// The surface of `face`, a copy of its own, placed, as openNURBS's. Null
 /// if it cannot be made.
 [[nodiscard]] std::unique_ptr<ON_NurbsSurface> face_surface(const TopoDS_Face& face);
+
+/// `shape` with each face, and each edge, that lies on a periodic spline
+/// outside the one span its knots name, or across the end of it, on a copy
+/// cut open where the face or edge starts, with no period. Where a face goes
+/// all the way round between two edges, all the shape's faces are then sewn, as
+/// openNURBS asks for one edge, a seam, where a surface closes. The parameters
+/// are as they were, and so is the rest of the shape, a copy: `shape` is not
+/// changed. The kernel converts no boundary of a face that runs across a
+/// period's end (`BRepBuilderAPI_NurbsConvert` throws). Call it inside
+/// `guarded`.
+[[nodiscard]] TopoDS_Shape with_open_splines(const TopoDS_Shape& shape);
 
 /// What a shape's B-rep is built from: its vertices and edges, numbered
 /// as the kernel maps them, and each edge's index in the B-rep.
