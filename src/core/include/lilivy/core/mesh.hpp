@@ -47,7 +47,8 @@ struct Aabb {
 ///   length, or zero where no triangle with an area uses the position;
 /// - every index in `triangles` is below `positions.size()`;
 /// - each triangle winds counter-clockwise seen from outside the solid, so
-///   its right-hand normal points outward.
+///   its right-hand normal points outward; one of a surface that bounds no solid
+///   winds as the surface does.
 struct Mesh {
     std::vector<Point3> positions;
     std::vector<Vec3f> normals;

@@ -21,9 +21,9 @@ namespace lilivy::geometry {
 /// face has positions of its own, so normals do not blend across an edge; along a
 /// crease inside one face, which a spline surface can hold, they do, which a view
 /// shaded flat does not show (`render_mesh` keeps its two sides apart).
-/// A face oriented internal or external (one a boolean can leave inside a
-/// solid, or on its outside) bounds no outside, has no outward side, and is
-/// left out.
+/// A face a boolean can leave inside a solid's matter is hidden by it, and is
+/// left out. One that bounds no solid, a sheet on a solid's outside or a face
+/// with no solid round it, has no outward side, and winds as its surface does.
 ///
 /// More than twenty million triangles are refused as `InvalidArgument`.
 ///

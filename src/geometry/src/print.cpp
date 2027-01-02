@@ -337,7 +337,8 @@ std::expected<std::vector<Shell>, GeometryError> shells_of(const std::vector<Sol
         }
         watch.interrupt().stage(first_stage + index, steps);
         const Solid& solid = solids.at(index);
-        auto mesh = detail::triangulate(solid.shape, options.deflection, angular);
+        auto mesh = detail::triangulate(solid.shape, options.deflection, angular,
+                                        Interrupt::never(), detail::MeshedFaces::Skin);
         if (!mesh) {
             return std::unexpected{std::move(mesh).error()};
         }

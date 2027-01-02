@@ -11,6 +11,7 @@
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <Standard_Handle.hxx>
+#include <TopAbs_Orientation.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -123,13 +124,14 @@ public:
     }
 
     /// The sheet of `face`, the next of the shape's: none if it bounds a solid,
-    /// and so has an outside; else its shell's number, or, in none, one past
+    /// and so has an outside, which one on a solid that is oriented external
+    /// does not; else its shell's number, or, in none of its own, one past
     /// theirs.
     [[nodiscard]] std::optional<std::size_t> next(const TopoDS_Face& face) {
-        if (has(solids_, face)) {
+        if (has(solids_, face) && face.Orientation() != TopAbs_EXTERNAL) {
             return std::nullopt;
         }
-        if (has(shells_, face)) {
+        if (!has(solids_, face) && has(shells_, face)) {
             return static_cast<std::size_t>(numbers_.FindIndex(shells_.FindFromKey(face).First()));
         }
         return static_cast<std::size_t>(numbers_.Extent()) + ++loose_;

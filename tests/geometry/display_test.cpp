@@ -7,6 +7,7 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
@@ -16,14 +17,17 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Shell.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 
 #include <gtest/gtest.h>
 
@@ -31,6 +35,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <limits>
 #include <stop_token>
@@ -46,7 +51,9 @@
 #include "lilivy/geometry/error.hpp"
 #include "lilivy/geometry/interrupt.hpp"
 #include "lilivy/geometry/primitives.hpp"
+#include "lilivy/geometry/render_mesh.hpp"
 #include "lilivy/geometry/shape.hpp"
+#include "lilivy/geometry/surface.hpp"
 #include "lilivy/geometry/tessellate.hpp"
 #include "lilivy/geometry/tolerance.hpp"
 #include "shape_access.hpp"
@@ -312,6 +319,79 @@ TEST(Display, InternalFaceIsNotMeshedButItsEdgesAreDrawn) {
         }
     }
     EXPECT_EQ(inside_edges, 4);
+}
+
+/// A flat square of 4 mm in the plane x = `x`.
+TopoDS_Face square_at(double x) {
+    BRepBuilderAPI_MakePolygon outline{gp_Pnt{x, 0.0, 0.0}, gp_Pnt{x, 4.0, 0.0},
+                                       gp_Pnt{x, 4.0, 4.0}, gp_Pnt{x, 0.0, 4.0}, true};
+    return BRepBuilderAPI_MakeFace{outline.Wire(), true}.Face();
+}
+
+/// The area of the triangles of `mesh` whose corners all lie at x = `x`.
+double area_at(const core::Mesh& mesh, double x) {
+    double area = 0.0;
+    for (const auto& [first, second, third] : mesh.triangles) {
+        const auto corner = [&mesh](std::uint32_t index) {
+            const Point3& at = mesh.positions.at(index);
+            return gp_Pnt{at.x, at.y, at.z};
+        };
+        const gp_Pnt start = corner(first);
+        if (std::abs(start.X() - x) < kOnCorner && std::abs(corner(second).X() - x) < kOnCorner &&
+            std::abs(corner(third).X() - x) < kOnCorner) {
+            area +=
+                gp_Vec{start, corner(second)}.Crossed(gp_Vec{start, corner(third)}).Magnitude() /
+                2.0;
+        }
+    }
+    return area;
+}
+
+// With no solid round it, a face oriented internal or external is a surface
+// like any other, and one on a solid's outside is a sheet there: all are
+// drawn, and a click meets them (#36).
+TEST(Display, AFaceThatBoundsNoSolidIsMeshed) {
+    constexpr double kAt = -3.0;
+    constexpr double kArea = 16.0;
+    const BRep_Builder builder;
+    for (const TopAbs_Orientation orientation :
+         {TopAbs_FORWARD, TopAbs_REVERSED, TopAbs_INTERNAL, TopAbs_EXTERNAL}) {
+        SCOPED_TRACE(static_cast<int>(orientation));
+        TopoDS_Shell shell;
+        builder.MakeShell(shell);
+        builder.Add(shell, square_at(kAt).Oriented(orientation));
+        TopoDS_Compound loose;
+        builder.MakeCompound(loose);
+        builder.Add(loose, square_at(kAt).Oriented(orientation));
+        for (const TopoDS_Shape& whole : {TopoDS_Shape{shell}, TopoDS_Shape{loose}}) {
+            const Shape shape = detail::ShapeAccess::wrap(whole);
+            EXPECT_NEAR(area_at(display_of(shape).mesh, kAt), kArea, 1e-9);
+            const auto rendered = render_mesh(shape, RenderMeshOptions{}, Interrupt::never());
+            ASSERT_TRUE(rendered.has_value()) << rendered.error().message.text();
+            EXPECT_NEAR(area_at(*rendered, kAt), kArea, 1e-9);
+        }
+    }
+}
+
+TEST(Display, AFaceOnASolidsOutsideIsMeshed) {
+    constexpr double kAt = -3.0;
+    const BRep_Builder builder;
+    TopoDS_Shell sheet;
+    builder.MakeShell(sheet);
+    builder.Add(sheet, square_at(kAt));
+    TopoDS_Shape solid =
+        TopExp_Explorer{detail::ShapeAccess::occt(make_test_box()), TopAbs_SOLID}.Current();
+    builder.Add(solid, sheet.Oriented(TopAbs_EXTERNAL));
+    const Shape shape = detail::ShapeAccess::wrap(solid);
+    EXPECT_NEAR(area_at(display_of(shape).mesh, kAt), 16.0, 1e-9);
+    // A click on it finds a sheet, turned to the eye, and not an outside.
+    for (const double eye : {1.0, -1.0}) {
+        const auto met = surface_frame(shape, Point3{.x = kAt, .y = 2.0, .z = 2.0},
+                                       core::Vector3{.x = eye, .y = 0.0, .z = 0.0});
+        ASSERT_TRUE(met.has_value()) << met.error().message.text();
+        EXPECT_TRUE(met->sheet.has_value());
+        EXPECT_NEAR(met->normal.x, eye, 1e-9);
+    }
 }
 
 std::size_t count_of(const Display& drawn, core::SnapKind kind) {
