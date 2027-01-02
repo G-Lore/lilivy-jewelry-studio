@@ -339,6 +339,15 @@ as it stands, and a curve moved afterwards leaves its start outside its
 box, which `IsValid` refuses. A test of a plate whose first edge sits
 10^-7 mm off its vertices, within their 10^-3 mm tolerance, keeps this.
 
+*Amended 2027-01-01 (#162):* before it moves two ends, the writer measures
+them. They, and the surface halfway between them, must be as near in space as the
+tolerances of their edges and their vertex allow; else the shape is
+refused. `IsValid` compares a
+trim's ends with its edge's, and refuses one 0.025 mm off, but lets one
+0.0015 mm off pass, which the kernel does not take for valid. No shape of
+ours is known to be so: the kernel's conversion mends those tried, and the
+test gives the writer one that is converted already.
+
 Every brep is then checked with `ON_Brep::IsValid`. A shape openNURBS
 refuses refuses the export: the object is named, with the first lines of
 openNURBS's account, and no file is written. One such shape is a seam in

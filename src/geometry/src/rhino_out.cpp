@@ -118,7 +118,10 @@ std::unique_ptr<ON_Brep> brep_of(const TopoDS_Shape& shape, core::Message& failu
         failure = core::phrase("Message", "cannot be made NURBS");
         return {};
     }
-    const TopoDS_Shape& nurbs = converted.Shape();
+    return brep_of_nurbs(converted.Shape(), failure);
+}
+
+std::unique_ptr<ON_Brep> brep_of_nurbs(const TopoDS_Shape& nurbs, core::Message& failure) {
     auto brep = std::make_unique<ON_Brep>();
     Parts parts;
     parts.brep = brep.get();

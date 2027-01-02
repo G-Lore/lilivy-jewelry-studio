@@ -3,9 +3,12 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_NurbsConvert.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <GeomConvert.hxx>
@@ -319,6 +322,52 @@ TEST_F(RhinoExport, JoinsTrimsTheKernelHoldsMeetingOnlyWithinItsTolerance) {
     EXPECT_EQ(read.objects.front().name, "Plate");
 }
 
+/// The parameter curve of an edge made straight from `from` to `to` on a
+/// face, as the kernel's conversion would leave it, a spline over `length`.
+opencascade::handle<Geom2d_Curve> straight(const gp_Pnt2d& from, const gp_Pnt2d& to,
+                                           double length) {
+    NCollection_Array1<gp_Pnt2d> poles(1, 2);
+    poles(1) = from;
+    poles(2) = to;
+    NCollection_Array1<double> knots(1, 2);
+    knots(1) = 0.0;
+    knots(2) = length;
+    NCollection_Array1<int> ends(1, 2);
+    ends.Init(2);
+    return detail::make_handle_as<Geom2d_Curve, Geom2d_BSplineCurve>(poles, knots, ends, 1);
+}
+
+// Two trims whose ends the kernel holds within its tolerance are joined. Ends
+// further apart are not: openNURBS lets a trim end a few microns off its edge,
+// so the file would hold it moved there, and nothing would tell (#162).
+TEST_F(RhinoExport, RefusesALoopThatDoesNotCloseOnItsFace) {
+    constexpr double kSide = 10.0;
+    for (const auto& [gap, closes] : {std::pair{0.0, true}, std::pair{1e-7, true},
+                                      std::pair{3e-3, false}, std::pair{1.0, false}}) {
+        BRepBuilderAPI_MakePolygon square{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{kSide, 0.0, 0.0},
+                                          gp_Pnt{kSide, kSide, 0.0}, gp_Pnt{0.0, kSide, 0.0}, true};
+        BRepBuilderAPI_MakeFace plate{gp_Pln{gp::XOY()}, square.Wire(), true};
+        ASSERT_TRUE(plate.IsDone());
+        // As splines, with nothing left for the writer to convert; then the
+        // first edge's curve on the face stops short of its corner.
+        BRepBuilderAPI_NurbsConvert converted{plate.Face(), true};
+        const TopoDS_Face face = TopoDS::Face(converted.Shape());
+        const TopoDS_Edge first = TopoDS::Edge(TopExp_Explorer{face, TopAbs_EDGE}.Current());
+        BRep_Builder{}.UpdateEdge(first,
+                                  straight(gp_Pnt2d{0.0, 0.0}, gp_Pnt2d{kSide - gap, 0.0}, kSide),
+                                  face, kModelingTolerance.value());
+        core::Message failure;
+        const auto brep = detail::brep_of_nurbs(face, failure);
+        EXPECT_EQ(brep != nullptr, closes) << "a gap of " << gap << " mm: " << failure.text();
+        if (brep != nullptr) {
+            EXPECT_TRUE(brep->IsValid());
+        } else {
+            EXPECT_NE(failure.text().find("edges cannot be made to meet"), std::string::npos)
+                << failure.text();
+        }
+    }
+}
+
 /// A closed curve, wavy and not a circle, as a spline with a period.
 opencascade::handle<Geom_BSplineCurve> wavy_ring(double radius, double height) {
     constexpr int kPoints = 7;
@@ -405,6 +454,33 @@ TEST_F(RhinoExport, RoundTripsAFaceAcrossThePeriodOfASplineSurface) {
                       1e-9);
         }
     }
+}
+
+// The sides of a narrow strip's gap are a large part of its range, and it is
+// as near as on a wide one: the kernel takes it, and so does the writer.
+TEST_F(RhinoExport, JoinsTheEndsOfANarrowFace) {
+    constexpr double kWide = 0.05;
+    constexpr double kLong = 10.0;
+    constexpr double kOff = 5e-4;
+    BRepBuilderAPI_MakePolygon outline{gp_Pnt{0.0, 0.0, 0.0}, gp_Pnt{kLong, 0.0, 0.0},
+                                       gp_Pnt{kLong, kWide, 0.0}, gp_Pnt{0.0, kWide, 0.0}, true};
+    BRepBuilderAPI_MakeFace plate{gp_Pln{gp::XOY()}, outline.Wire(), true};
+    ASSERT_TRUE(plate.IsDone());
+    BRepBuilderAPI_NurbsConvert converted{plate.Face(), true};
+    const TopoDS_Face face = TopoDS::Face(converted.Shape());
+    const TopoDS_Edge first = TopoDS::Edge(TopExp_Explorer{face, TopAbs_EDGE}.Current());
+    const double tolerance = kModelingTolerance.value();
+    const BRep_Builder builder;
+    builder.UpdateEdge(first, straight(gp_Pnt2d{0.0, kOff}, gp_Pnt2d{kLong, kOff}, kLong), face,
+                       tolerance);
+    for (TopExp_Explorer corner{first, TopAbs_VERTEX}; corner.More(); corner.Next()) {
+        builder.UpdateVertex(TopoDS::Vertex(corner.Current()), tolerance);
+    }
+    ASSERT_TRUE(BRepCheck_Analyzer{face}.IsValid());
+    core::Message failure;
+    const auto brep = detail::brep_of(face, failure);
+    ASSERT_NE(brep, nullptr) << failure.text();
+    EXPECT_TRUE(brep->IsValid());
 }
 
 // Where no face goes all the way round its surface, none is sewn: sheets that
