@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "creases.hpp"
 #include "errors.hpp"
 #include "guarded.hpp"
 #include "lilivy/core/mesh.hpp"
@@ -293,6 +294,8 @@ std::expected<core::Mesh, GeometryError> render_mesh(const Shape& shape,
         if (auto meshed = mesh_faces(own, options, interrupt); !meshed) {
             return std::unexpected{std::move(meshed).error()};
         }
+        // Each position has one normal: along a fold, each side needs its own.
+        part_at_creases(own, cap, interrupt);
 
         core::Mesh mesh;
         std::vector<std::optional<core::Vec3f>> normals;
