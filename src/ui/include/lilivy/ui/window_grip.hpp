@@ -7,11 +7,14 @@
 
 #include <functional>
 #include <optional>
+#include <set>
+#include <utility>
 
 #include "lilivy/ui/window_frame.hpp"
 
 class QEvent;
 class QMouseEvent;
+class QTouchEvent;
 class QWidget;
 
 namespace lilivy::ui {
@@ -26,6 +29,25 @@ struct SystemGrip {
     std::function<bool(Qt::Edges)> resize;
     /// Called the first time that either is refused to the mouse.
     std::function<void()> refused;
+};
+
+/// The fingers on the screen, over any window of the application's, whether or
+/// not a widget takes the touch. One on a touchpad is the mouse's.
+class TouchWatch final : public QObject {
+public:
+    /// Watches from now on: a finger already down is not known of.
+    TouchWatch();
+
+    [[nodiscard]] bool touched() const noexcept { return !down_.empty(); }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void follow(const QTouchEvent& event);
+
+    /// Each point that is down: its screen's number, and its own there.
+    std::set<std::pair<qint64, int>> down_;
 };
 
 /// Moves and resizes a window that draws its own frame where the system
@@ -68,12 +90,13 @@ private:
     /// Shows that `edges` resize, or, with none, the pointer's own shape.
     void show_edges(Qt::Edges edges);
     /// Ends the grip: the system did not do what `event` asked for. Not for a
-    /// touch, which says nothing of the mouse.
+    /// touch, nor while a finger is down, which say nothing of the mouse.
     void refuse(const QMouseEvent& event);
 
     QWidget* window_;  // Not owned: the grip's parent, or its parent's.
     TitleBar* bar_;    // Not owned: the window's.
     SystemGrip system_;
+    TouchWatch touches_;
     /// Where the bar was pressed, while that may still become a drag.
     std::optional<QPoint> held_;
     /// Whether the press now held was the frame's: its release is too.

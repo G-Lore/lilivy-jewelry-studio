@@ -113,7 +113,9 @@ when the window manager takes no such requests. The first time it does, the
 window gets the system's frame back as it stands, and the bar keeps only the
 menus. Nothing is stored: the next start tries again. A refusal to a finger
 does not count: Qt asks only KWin and Openbox to move a window for a touch, so
-on other desktops a touch moves nothing and the mouse does. Asking beforehand
+on other desktops a touch moves nothing and the mouse does. Nor does one to
+the mouse while a finger rests on any window of ours: Qt takes the finger for
+what moves the window, and refuses both. Asking beforehand
 was rejected: Qt has no question for it, and asking X11 ourselves would be a
 dependency for a rare case.
 

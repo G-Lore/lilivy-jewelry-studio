@@ -26,6 +26,7 @@
 #include <QString>
 #include <QTest>
 #include <QTimer>
+#include <QTouchEvent>
 #include <QWidget>
 #include <QWindow>
 #include <Qt>
@@ -670,6 +671,75 @@ private Q_SLOTS:
         gripped.press(edge);
         gripped.release(edge);
         QCOMPARE(gripped.resizes.size(), 2U);
+    }
+
+    // A finger that rests on the screen, on this window or another, makes Qt
+    // refuse the mouse too: that does not end the grip either (#205), and a
+    // refusal after it is lifted, or taken over by the system, does.
+    void a_mouse_refused_under_a_finger_keeps_the_frame() {
+        for (const bool cancelled : {false, true}) {
+            Gripped gripped;
+            QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+            QWidget other;
+            other.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&other));
+            gripped.refuses = true;
+            const QPoint from = gripped.caption();
+            const auto drag = [&gripped, from] {
+                gripped.press(from);
+                gripped.move(from + QPoint(50, 0));
+                gripped.release(from + QPoint(50, 0));
+            };
+            const std::unique_ptr<QPointingDevice> screen(QTest::createTouchDevice());
+            QWindow* const rested_on = other.windowHandle();
+            QTest::touchEvent(rested_on, screen.get()).press(0, {20, 20}).press(1, {60, 20});
+            drag();
+            QCOMPARE(gripped.refusals, 0);
+            // One of two: the other is still there.
+            QTest::touchEvent(rested_on, screen.get()).stationary(0).release(1, {60, 20});
+            drag();
+            QCOMPARE(gripped.refusals, 0);
+            QCOMPARE(gripped.moves, 2);
+            if (cancelled) {
+                QTouchEvent cancel(QEvent::TouchCancel, screen.get());
+                QCoreApplication::sendEvent(rested_on, &cancel);
+            } else {
+                QTest::touchEvent(rested_on, screen.get()).release(0, {20, 20});
+            }
+            drag();
+            QCOMPARE(gripped.refusals, 1);
+            if (cancelled) {
+                // Qt itself did not see the cancel, and holds the finger down.
+                QTest::touchEvent(rested_on, screen.get()).release(0, {20, 20});
+            }
+        }
+    }
+
+    // A finger on a touchpad is what moves the mouse, and one that a dialog
+    // keeps us from hearing of again is not waited for: a refusal counts.
+    void a_mouse_refused_with_no_finger_on_the_screen_counts() {
+        using Type = QInputDevice::DeviceType;
+        for (const Type type : {Type::TouchPad, Type::TouchScreen}) {
+            Gripped gripped;
+            QVERIFY(QTest::qWaitForWindowExposed(&gripped.window()));
+            gripped.refuses = true;
+            const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice(type));
+            QWindow* const native = gripped.window().windowHandle();
+            QTest::touchEvent(native, device.get()).press(0, {20, 200});
+            if (type == Type::TouchScreen) {
+                QDialog dialog(&gripped.window());
+                dialog.setModal(true);
+                dialog.show();
+                QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+                // Lifted now, which Qt may keep to itself.
+            }
+            const QPoint from = gripped.caption();
+            gripped.press(from);
+            gripped.move(from + QPoint(50, 0));
+            gripped.release(from + QPoint(50, 0));
+            QCOMPARE(gripped.refusals, 1);
+            QTest::touchEvent(native, device.get()).release(0, {20, 200});
+        }
     }
 
     // The main window on Linux has no frame of the system's, and its menus are
