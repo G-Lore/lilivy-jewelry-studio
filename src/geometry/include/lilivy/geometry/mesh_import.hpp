@@ -30,6 +30,9 @@ struct MeshImportReport {
     std::size_t triangles = 0;
     /// Those left out: with no area once welded, or met before.
     std::size_t dropped = 0;
+    /// Those turned over, in a mesh that closes, to wind as the rest of their
+    /// shell does.
+    std::size_t turned = 0;
     /// The shells of the welded mesh: sets of triangles joined edge to edge.
     std::size_t shells = 0;
     /// The bodies that were united into another, which they overlap.
@@ -61,8 +64,10 @@ struct MeshImportOptions {
 /// triangle whose corners are then not three points (two within the
 /// tolerance, or all in a line) is left out, and so is one met before, in
 /// any corner order. When every edge is then used by two triangles, the
-/// mesh closes: each of its shells is checked by Manifold, which refuses a
-/// shell that does not wind one way, naming it. The shells are then sorted
+/// mesh closes: in each of its shells, the triangles that wind against the
+/// rest are turned over, the fewer to the way of the more, and the shell is
+/// checked by Manifold, which refuses one that cannot be made to wind one way
+/// (its surface has one side only), naming it. The shells are then sorted
 /// by how they nest: each is inside the smallest shell whose box holds its
 /// box and which winds around a point just inside each of up to eight of
 /// its triangles, spread over them. A shell facing inward just inside one facing

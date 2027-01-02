@@ -4954,5 +4954,13 @@
         <source>Metal: about %1 g cast (parts of different alloys overlap)</source>
         <translation>Métal : environ %1 g après la fonte (des pièces d&apos;alliages différents se chevauchent)</translation>
     </message>
+    <message>
+        <source>1 triangle turned to face as those round it do</source>
+        <translation>1 triangle retourné pour s&apos;orienter comme ses voisins</translation>
+    </message>
+    <message>
+        <source>%1 triangles turned to face as those round them do</source>
+        <translation>%1 triangles retournés pour s&apos;orienter comme leurs voisins</translation>
+    </message>
 </context>
 </TS>

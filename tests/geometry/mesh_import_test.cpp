@@ -403,11 +403,60 @@ TEST(MeshImport, AnInsideOutPartOnACavityFloorIsTurnedOutward) {
     EXPECT_NEAR(volume_of(read->shape), kHeld, kHeld * kRelative);
 }
 
-TEST(MeshImport, AClosedShellThatDoesNotWindOneWayIsRefused) {
-    Mesh pair = cube_at(Point3{.x = 2.0 * kSide, .y = 0.0, .z = 0.0});
-    add_cube(pair, Point3{.x = 0.0, .y = 0.0, .z = 0.0}, kSide);
-    // The second shell's last triangle, the other way round.
-    std::swap(pair.triangles.back()[1], pair.triangles.back()[2]);
+// Triangles wound against the rest of their closed shell are turned, whatever
+// the shell is: a body, an inside-out one, a cavity. Most of a shell says
+// which way it winds (#146).
+TEST(MeshImport, TrianglesWoundAgainstTheirShellAreTurned) {
+    Mesh part = cube_at(Point3{.x = 2.0 * kSide, .y = 0.0, .z = 0.0});
+    add_cube(part, Point3{.x = 0.0, .y = 0.0, .z = 0.0}, kSide);
+    add_inward_cube(part, Point3{.x = 2.0, .y = 2.0, .z = 2.0}, 6.0);
+    add_inward_cube(part, Point3{.x = 4.0 * kSide, .y = 0.0, .z = 0.0}, kSide);
+    // The first triangle of each of the last three cubes, and three more of
+    // the last: five of its twelve would still be the fewer.
+    for (const std::size_t number : {12U, 24U, 36U, 39U, 41U, 46U}) {
+        std::swap(part.triangles[number][1], part.triangles[number][2]);
+    }
+    const auto read = imported(part);
+    ASSERT_TRUE(read.has_value()) << read.error().message.text();
+    EXPECT_EQ(read->report.turned, 6U);
+    EXPECT_EQ(read->report.shells, 4U);
+    EXPECT_FALSE(read->report.sewn);
+    EXPECT_EQ(solid_count(read->shape), 3U);
+    constexpr double kHeld = 1000.0 + (1000.0 - 216.0) + 1000.0;
+    EXPECT_NEAR(volume_of(read->shape), kHeld, kHeld * kRelative);
+    GProp_GProps properties;
+    BRepGProp::VolumeProperties(detail::ShapeAccess::occt(read->shape), properties);
+    EXPECT_NEAR(properties.Mass(), kHeld, kHeld * kRelative);
+}
+
+// The projective plane on six corners: closed, each edge of two triangles,
+// and one-sided, so no turning makes it wind one way. It is refused, by its
+// number, beside a cube that is not.
+TEST(MeshImport, AClosedSurfaceWithOneSideIsRefused) {
+    Mesh pair = cube_at(Point3{.x = 20.0, .y = 0.0, .z = 0.0});
+    const auto first = static_cast<std::uint32_t>(pair.positions.size());
+    for (const auto& [x, y, z] : std::array<std::array<double, 3>, 6>{{{0.0, 0.0, 0.0},
+                                                                       {5.0, 0.0, 1.0},
+                                                                       {1.0, 6.0, 2.0},
+                                                                       {2.0, 1.0, 7.0},
+                                                                       {6.0, 5.0, 3.0},
+                                                                       {4.0, 2.0, 8.0}}}) {
+        pair.positions.push_back(Point3{.x = x, .y = y, .z = z});
+    }
+    for (const auto& [a, b, c] : std::array<std::array<std::uint32_t, 3>, 10>{{{0, 1, 2},
+                                                                               {0, 2, 3},
+                                                                               {0, 3, 4},
+                                                                               {0, 4, 5},
+                                                                               {0, 5, 1},
+                                                                               {1, 2, 4},
+                                                                               {2, 3, 5},
+                                                                               {3, 4, 1},
+                                                                               {4, 5, 2},
+                                                                               {5, 1, 3}}}) {
+        pair.triangles.push_back({first + a, first + b, first + c});
+    }
+    const core::MeshClosure closure = core::mesh_closure(pair);
+    ASSERT_EQ(closure.boundary_edges + closure.non_manifold_edges, 0U);
     const auto read = imported(pair);
     ASSERT_FALSE(read.has_value());
     EXPECT_EQ(read.error().kind, GeometryErrorKind::InvalidArgument);

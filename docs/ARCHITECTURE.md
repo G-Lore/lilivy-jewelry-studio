@@ -143,8 +143,8 @@ from a `.lilivy` file.
   the faces' triangulation, and read as a polyhedral B-rep, one planar
   face per triangle, under a triangle cap: ADR016), the mesh import of
   `mesh_import.hpp` (`shape_from_mesh`, which STL import goes through:
-  a mesh welded within the tolerance, its closed shells checked by
-  Manifold, the one mesh library, linked privately and serial, and
+  a mesh welded within the tolerance, the triangles of its closed
+  shells turned to wind one way, the shells checked by Manifold, the one mesh library, linked privately and serial, and
   united where they overlap, a shell wound inward a cavity of the one
   around it, and the topology built directly, each edge shared by its
   two faces; a mesh that does not close is sewn, under a cap of its own:

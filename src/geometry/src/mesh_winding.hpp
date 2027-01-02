@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// Internal to the geometry layer: how many times a shell of an imported mesh
-// winds round a point (mesh_import.cpp).
+// Internal to the geometry layer: which way the triangles of an imported
+// mesh wind, and how many times a shell of them winds round a point
+// (mesh_import.cpp).
 
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -15,6 +17,16 @@
 #include "lilivy/core/mesh.hpp"
 
 namespace lilivy::geometry::detail {
+
+/// Turns over, in `mesh`, the triangles of each of `shells` that wind against
+/// the rest of it: where two triangles share an edge, each must run along it
+/// the other way. Of the two ways a shell can then wind, it is left the way
+/// most of its triangles did, or its first if they are even. A shell is the
+/// indices of triangles joined edge to edge, each edge of exactly two, which
+/// the mesh's every edge must be. A surface with one side only, which no
+/// turning makes wind one way, is left as it is. The number turned.
+[[nodiscard]] std::size_t wind_one_way(core::Mesh& mesh,
+                                       std::span<const std::vector<std::uint32_t>> shells);
 
 /// How many times a closed shell winds round a point, for many points: about
 /// 1 inside a shell wound outward, -1 inside one wound inward, 0 outside. It

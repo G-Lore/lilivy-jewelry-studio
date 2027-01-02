@@ -595,6 +595,45 @@ private Q_SLOTS:
         QVERIFY(QFileInfo::exists(design));
     }
 
+    // A triangle of an STL file wound against the rest is turned, and told of (#146).
+    void import_tells_of_turned_triangles() {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DocumentController document;
+        MainWindow window(document);
+        const std::array<const char*, 4> corners{"0 0 0", "5 0 0", "0 5 0", "0 0 5"};
+        // A tetrahedron, its last `against` faces the other way round.
+        constexpr std::array<std::array<std::size_t, 3>, 4> kFaces{
+            {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}}};
+        const auto write = [&](const QString& name, std::size_t against) {
+            QByteArray text{"solid t\n"};
+            for (std::size_t face = 0; face < kFaces.size(); ++face) {
+                auto [a, b, c] = kFaces.at(face);
+                if (face + against >= kFaces.size()) {
+                    std::swap(b, c);
+                }
+                text += "facet normal 0 0 0\nouter loop\n";
+                for (const std::size_t corner : {a, b, c}) {
+                    text += QByteArray{"vertex "} + corners.at(corner) + "\n";
+                }
+                text += "endloop\nendfacet\n";
+            }
+            text += "endsolid t\n";
+            QFile file{directory.filePath(name)};
+            return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+        };
+        QVERIFY(write(u"one.stl"_s, 1));
+        QVERIFY(imported_from(window, document, directory.filePath(u"one.stl"_s)));
+        QCOMPARE(
+            window.statusBar()->currentMessage(),
+            u"Imported 1 object from one.stl (1 triangle turned to face as those round it do)"_s);
+        QVERIFY(write(u"two.stl"_s, 2));
+        QVERIFY(imported_from(window, document, directory.filePath(u"two.stl"_s)));
+        QCOMPARE(
+            window.statusBar()->currentMessage(),
+            u"Imported 1 object from two.stl (2 triangles turned to face as those round them do)"_s);
+    }
+
     // The status bar quotes an import's first three notes and counts the
     // rest, which the Command log lists.
     void import_summary_quotes_three_notes() {
