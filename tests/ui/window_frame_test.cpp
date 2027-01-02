@@ -994,6 +994,48 @@ private Q_SLOTS:
 #endif
     }
 
+    // The press on the icon that closes the system menu does not open it again
+    // (#202), though the system leaves it among the window's messages.
+    void a_second_press_on_the_icon_closes_the_menu() {
+#ifdef Q_OS_WIN
+        DocumentController document;
+        MainWindow window(document);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        int opened = 0;
+        bool in_menu = false;
+        bool pressed = false;
+        QTimer look;
+        connect(&look, &QTimer::timeout, &look, [&] {
+            GUITHREADINFO thread{};
+            thread.cbSize = sizeof(thread);
+            const bool menu = GetGUIThreadInfo(GetCurrentThreadId(), &thread) != FALSE &&
+                              (thread.flags & GUI_POPUPMENUMODE) != 0;
+            if (menu && !std::exchange(in_menu, true)) {
+                ++opened;
+            }
+            if (menu && !pressed) {
+                pressed = true;
+                // A press outside the menu closes it, and is left to come.
+                SendMessageW(handle_of(window), WM_CANCELMODE, 0, 0);
+                PostMessageW(handle_of(window), WM_NCLBUTTONDOWN, HTSYSMENU, 0);
+            }
+            in_menu = menu;
+            if (menu && opened > 1) {
+                SendMessageW(handle_of(window), WM_CANCELMODE, 0, 0);
+            }
+        });
+        look.start(10);
+        SendMessageW(handle_of(window), WM_NCLBUTTONDOWN, HTSYSMENU, 0);
+        QTest::qWait(200);
+        look.stop();
+        QCOMPARE(opened, 1);
+#else
+        QSKIP("Only on Windows does the window draw its own frame");
+#endif
+    }
+
     // The window's system menu opens from its icon, from a right click on the
     // bar and from Alt+Space, and not from a right click on Maximise.
     void the_system_menu_opens_from_the_bar() {
