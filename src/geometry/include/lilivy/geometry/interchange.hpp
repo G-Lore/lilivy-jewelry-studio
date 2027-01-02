@@ -130,9 +130,9 @@ inline constexpr core::Rgb kImportedColour{.red = 160, .green = 160, .blue = 160
 /// one planar face per triangle, made as `shape_from_mesh` makes a mesh's
 /// (ADR016, ADR027): welded within `kModelingTolerance`, a solid for each
 /// closed body (an outer shell and its cavities) with its topology built
-/// directly, and bodies that overlap united; a mesh that does not close is
-/// sewn. A triangle whose corners are not three points (two within the
-/// tolerance, or all in a line) is left out, and so is one met before.
+/// directly, its triangles all turned to face one way, and bodies that overlap
+/// united; a mesh that does not close is sewn. A triangle whose corners are not three points (two
+/// within the tolerance, or all in a line) is left out, and so is one met before.
 ///
 /// A file of more than `kStlTriangleCap` triangles is refused as
 /// `InvalidArgument`, before its triangles are read where the file says how

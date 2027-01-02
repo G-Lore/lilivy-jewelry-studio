@@ -177,6 +177,12 @@ QStringList mesh_notes(const geometry::MeshImportReport& report) {
         notes.append(
             Texts::tr("%1 triangles with no area, or met twice, left out").arg(report.dropped));
     }
+    if (report.turned == 1) {
+        notes.append(Texts::tr("1 triangle turned to face as those round it do"));
+    } else if (report.turned > 1) {
+        notes.append(
+            Texts::tr("%1 triangles turned to face as those round them do").arg(report.turned));
+    }
     if (report.united == 1) {
         notes.append(Texts::tr("1 body united with one it overlaps"));
     } else if (report.united > 1) {

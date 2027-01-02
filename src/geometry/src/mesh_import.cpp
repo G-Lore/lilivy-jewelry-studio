@@ -673,12 +673,14 @@ std::expected<TopoDS_Shape, GeometryError> open_shape(const core::Message& sourc
     return solidify(*sewn);
 }
 
-/// The B-rep of `kept`, which closes, built directly: its shells checked,
-/// sorted into bodies and, as `options` says, united where they overlap;
-/// `united` counts the bodies the union took in.
+/// The B-rep of `kept`, which closes, built directly: its shells made to wind
+/// one way each, checked, sorted into bodies and, as `options` says, united
+/// where they overlap; `report` is told how many triangles were turned and
+/// how many bodies the union took in.
 std::expected<TopoDS_Shape, GeometryError> closed_shape(
     const core::Message& source, core::Mesh& kept, const std::vector<Shell>& shells,
-    const MeshImportOptions& options, const Interrupt& interrupt, std::size_t& united) {
+    const MeshImportOptions& options, const Interrupt& interrupt, MeshImportReport& report) {
+    report.turned = detail::wind_one_way(kept, shells);
     if (auto checked = check_shells(source, kept, shells, interrupt); !checked) {
         return std::unexpected{std::move(checked).error()};
     }
@@ -692,7 +694,7 @@ std::expected<TopoDS_Shape, GeometryError> closed_shape(
         if (!taken) {
             return std::unexpected{std::move(taken).error()};
         }
-        united = *taken;
+        report.united = *taken;
     }
     if (interrupt.stopped()) {
         return cancelled(source);
@@ -741,7 +743,7 @@ std::expected<MeshShape, GeometryError> shape_from_mesh(const core::Mesh& mesh,
         }
         report.sewn = closure.boundary_edges > 0;
         auto made = report.sewn ? open_shape(source, kept, closure.boundary_edges, interrupt)
-                                : closed_shape(source, kept, shells, options, interrupt, report.united);
+                                : closed_shape(source, kept, shells, options, interrupt, report);
         if (!made) {
             return std::unexpected{std::move(made).error()};
         }

@@ -6,11 +6,15 @@
 #include <gp_XYZ.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <numbers>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "box_tree.hpp"
@@ -19,6 +23,70 @@
 namespace lilivy::geometry::detail {
 
 namespace {
+
+/// A triangle's side: the edge it is on, the triangle, and whether the
+/// triangle runs along it from its lower corner to its higher.
+struct Side {
+    core::MeshEdge edge;
+    std::uint32_t triangle = 0;
+    bool up = false;
+};
+
+/// A triangle across an edge, and whether it winds as this one does.
+struct Neighbour {
+    std::uint32_t triangle = 0;
+    bool agrees = true;
+};
+
+/// For each triangle of `mesh`, those across its three edges.
+std::vector<std::vector<Neighbour>> neighbours_of(const core::Mesh& mesh) {
+    std::vector<Side> sides;
+    sides.reserve(mesh.triangles.size() * 3);
+    for (std::uint32_t number = 0; number < mesh.triangles.size(); ++number) {
+        const auto& [a, b, c] = mesh.triangles[number];
+        for (const auto& [from, to] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}}) {
+            sides.push_back({.edge = {std::min(from, to), std::max(from, to)},
+                             .triangle = number,
+                             .up = from < to});
+        }
+    }
+    std::ranges::sort(sides, {},
+                      [](const Side& side) { return std::pair{side.edge, side.triangle}; });
+    std::vector<std::vector<Neighbour>> across(mesh.triangles.size());
+    for (std::size_t at = 1; at < sides.size(); ++at) {
+        const Side& one = sides[at - 1];
+        const Side& other = sides[at];
+        if (one.edge == other.edge) {
+            const bool agrees = one.up != other.up;
+            across[one.triangle].push_back({.triangle = other.triangle, .agrees = agrees});
+            across[other.triangle].push_back({.triangle = one.triangle, .agrees = agrees});
+        }
+    }
+    return across;
+}
+
+/// For each of `shell`'s triangles, by its index in the mesh, whether it must
+/// be turned over to wind as the shell's first does, put in `turned`, which
+/// has none of them yet. False if no turning makes the shell wind one way.
+bool follow(std::span<const std::uint32_t> shell, const std::vector<std::vector<Neighbour>>& across,
+            std::vector<std::optional<bool>>& turned) {
+    std::vector<std::uint32_t> reached{shell.front()};
+    turned[shell.front()] = false;
+    for (std::size_t at = 0; at < reached.size(); ++at) {
+        const std::uint32_t triangle = reached[at];
+        const bool is_turned = turned[triangle].value_or(false);
+        for (const Neighbour& next : across[triangle]) {
+            const bool wanted = is_turned == next.agrees;
+            if (!turned[next.triangle].has_value()) {
+                turned[next.triangle] = wanted;
+                reached.push_back(next.triangle);
+            } else if (turned[next.triangle] != wanted) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 /// Half the solid angle a triangle of corners `a`, `b`, `c` makes at `eye`
 /// (van Oosterom and Strackee): above 0 where it winds away from it.
@@ -47,6 +115,28 @@ core::Aabb box_of(const gp_Pnt& a, const gp_Pnt& b, const gp_Pnt& c) {
 }
 
 }  // namespace
+
+std::size_t wind_one_way(core::Mesh& mesh, std::span<const std::vector<std::uint32_t>> shells) {
+    const std::vector<std::vector<Neighbour>> across = neighbours_of(mesh);
+    std::vector<std::optional<bool>> turned(mesh.triangles.size());
+    std::size_t count = 0;
+    for (const std::vector<std::uint32_t>& shell : shells) {
+        if (shell.empty() || !follow(shell, across, turned)) {
+            continue;
+        }
+        const auto against = static_cast<std::size_t>(std::ranges::count_if(
+            shell, [&turned](std::uint32_t number) { return turned[number] == true; }));
+        // The fewer are turned, whichever way the first one winds.
+        const bool others = against > shell.size() - against;
+        for (const std::uint32_t number : shell) {
+            if (turned[number] != others) {
+                std::swap(mesh.triangles[number][1], mesh.triangles[number][2]);
+                ++count;
+            }
+        }
+    }
+    return count;
+}
 
 WindingNumber::WindingNumber(const core::Mesh& mesh, std::span<const std::uint32_t> shell)
     : tree_{[&] {

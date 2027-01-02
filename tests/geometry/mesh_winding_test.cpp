@@ -148,6 +148,45 @@ TEST(MeshWinding, CountsTheTurnsRoundAPoint) {
     EXPECT_LT(worst, 0.05);
 }
 
+// One triangle turned in a shell is turned back, and no other, whichever it
+// is; a shell even both ways is left as its first triangle winds.
+TEST(MeshWinding, TurnsTheFewerOfAShell) {
+    Mesh band;
+    add_band(band, 9.0, 1.5, 12, 6);
+    const std::vector<std::vector<std::uint32_t>> shells{all_of(band)};
+    for (const std::size_t number : {std::size_t{0}, std::size_t{70}, band.triangles.size() - 1}) {
+        Mesh one = band;
+        std::swap(one.triangles[number][1], one.triangles[number][2]);
+        EXPECT_EQ(wind_one_way(one, shells), 1U);
+        EXPECT_EQ(one.triangles, band.triangles);
+    }
+    Mesh half = band;
+    for (std::size_t number = 1; number < half.triangles.size(); number += 2) {
+        std::swap(half.triangles[number][1], half.triangles[number][2]);
+    }
+    EXPECT_EQ(wind_one_way(half, shells), band.triangles.size() / 2);
+    EXPECT_EQ(half.triangles, band.triangles);
+    EXPECT_EQ(wind_one_way(band, shells), 0U);
+
+    // The projective plane on six corners: no turning makes it wind one way.
+    Mesh one_sided{.positions = std::vector<Point3>(6),
+                   .normals = {},
+                   .triangles = {{0, 1, 2},
+                                 {0, 2, 3},
+                                 {0, 3, 4},
+                                 {0, 4, 5},
+                                 {0, 5, 1},
+                                 {1, 2, 4},
+                                 {2, 3, 5},
+                                 {3, 4, 1},
+                                 {4, 5, 2},
+                                 {5, 1, 3}}};
+    const Mesh before = one_sided;
+    const std::vector<std::vector<std::uint32_t>> only{all_of(before)};
+    EXPECT_EQ(wind_one_way(one_sided, only), 0U);
+    EXPECT_EQ(one_sided.triangles, before.triangles);
+}
+
 /// A mesh of triangles with no corner in common, each from `from` to `to`, and
 /// out to a third corner of its own.
 Mesh flaps(const std::vector<std::array<Point3, 2>>& edges) {

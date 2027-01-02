@@ -476,6 +476,9 @@ Headings within a section, in this order, omitting any that are empty:
 - **A render keeps a crease inside a face sharp.** A file from another program
   can hold an L-shaped wall as a single folded face, which a render shaded as
   if it were rounded. It was never so in the views.
+- **An STL file with a few triangles turned the wrong way imports.** They are
+  turned to face as the rest do, and the status bar says how many. Such a file
+  was refused. Meshes in a Rhino file, too.
 - **An STL file can no longer freeze Lilivy with many edges on one line.** A
   mesh with a hole in it whose triangles overlap along a line could keep the
   import busy for hours, and Esc did not stop it. It is refused, and the status

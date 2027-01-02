@@ -132,8 +132,7 @@ Not provided, and rejected for now:
   one's box (stones on a ring) pays about stones times the ring's
   triangles (#149; no longer, see the amendment of 2027-01-01).
 - A closed shell that does not wind one way (a triangle turned over) is
-  refused; sewing turned it. #146 asks whether to turn such a triangle
-  instead.
+  refused; sewing turned it (#146; turned since the same amendment).
 - Two closed shells that share an edge are still refused, as before.
 - Manifold and Clipper2 are new dependencies. On Linux they are static
   libraries; on Windows, Manifold is a DLL with Clipper2 linked into it.
@@ -189,9 +188,20 @@ deflection loses (0.4 % for a cylinder through a torus's tube of 1 mm,
 at 5 µm). Where the surfaces cross, the union cuts new triangles, so a
 file can hold more than its solids' meshes did.
 
-## Amendment, 2027-01-01: edges along a line, many bodies
+## Amendment, 2027-01-01: turned triangles, edges along a line, many bodies
 
-Two limits of the pipeline, each met by a file that could be written.
+Three limits of the pipeline, each met by a file that could be written.
+
+**A triangle wound against its shell is turned (#146).** Repair gains a
+fourth thing, between the weld and the check, for a mesh that closes:
+from one triangle of each shell, across the edges, every other is told to
+run along their edge the other way, and the fewer of the two sides are
+turned over to the way of the more. Which way most of a shell winds still
+says whether it is an outside or a cavity. Nothing moves, so the surface
+is the file's own. Manifold still refuses a shell no turning can help, a
+closed surface with one side only. `MeshImportReport::turned` counts them,
+and the user is told. A mesh that does not close is sewn, and the kernel
+turns its triangles as it did before this record.
 
 **A mesh with more than ten open edges along one line is not sewn
 (#148, `kMostSewnAlongALine`).** `BRepBuilderAPI_Sewing` looks for the best
