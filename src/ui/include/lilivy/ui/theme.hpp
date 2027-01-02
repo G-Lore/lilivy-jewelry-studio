@@ -76,6 +76,7 @@ enum class Token : std::uint8_t {
     Warning,         ///< Warnings (the default layer's gold). Reserved: nothing is drawn in it yet.
     ViewBackground,  ///< The viewports' clear colour: greyer than the chrome.
     ViewEdge,        ///< The borders of faces.
+    ViewOutline,     ///< Around a curve whose own colour is lost on the view: 3:1 on it.
     ViewHighlight,   ///< Selected objects.
     ViewPicked,      ///< The overlay: picked edges, point runs.
     ViewSnap,        ///< The snap marker and its label.
@@ -90,14 +91,14 @@ enum class Token : std::uint8_t {
 
 /// Every token, in declaration order: for whatever walks the table.
 inline constexpr std::array kTokens{
-    Token::BgWindow,      Token::BgPanel,     Token::BgRaised,       Token::BgInput,
-    Token::BgHover,       Token::BgPressed,   Token::BgSelected,     Token::BorderSubtle,
-    Token::BorderControl, Token::TextPrimary, Token::TextSecondary,  Token::TextTertiary,
-    Token::TextDisabled,  Token::Accent,      Token::AccentStrong,   Token::AccentDim,
-    Token::Danger,        Token::Warning,     Token::ViewBackground, Token::ViewEdge,
-    Token::ViewHighlight, Token::ViewPicked,  Token::ViewSnap,       Token::ViewGridMinor,
-    Token::ViewGridMajor, Token::ViewAxisX,   Token::ViewAxisY,      Token::ViewHandleX,
-    Token::ViewHandleY,   Token::ViewHandleZ};
+    Token::BgWindow,      Token::BgPanel,       Token::BgRaised,       Token::BgInput,
+    Token::BgHover,       Token::BgPressed,     Token::BgSelected,     Token::BorderSubtle,
+    Token::BorderControl, Token::TextPrimary,   Token::TextSecondary,  Token::TextTertiary,
+    Token::TextDisabled,  Token::Accent,        Token::AccentStrong,   Token::AccentDim,
+    Token::Danger,        Token::Warning,       Token::ViewBackground, Token::ViewEdge,
+    Token::ViewOutline,   Token::ViewHighlight, Token::ViewPicked,     Token::ViewSnap,
+    Token::ViewGridMinor, Token::ViewGridMajor, Token::ViewAxisX,      Token::ViewAxisY,
+    Token::ViewHandleX,   Token::ViewHandleY,   Token::ViewHandleZ};
 
 /// The token's colour in the current theme.
 [[nodiscard]] core::Rgb colour(Token token) noexcept;

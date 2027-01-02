@@ -362,6 +362,11 @@ private:
     void apply_pending_fit() noexcept;
     /// What a click at `position`, in the widget's pixels, picks along.
     [[nodiscard]] PickRequest pick_request(QPointF position) noexcept;
+    /// Draws round each curve whose colour is lost on the background, which
+    /// `place` has the edge program put where it is drawn; needs the context
+    /// current, that program in use and the restart index on.
+    void paint_outlines(QOpenGLFunctions_4_5_Core& gl,
+                        const std::function<void(geometry::ObjectId)>& place);
     /// Draws the gumball over everything; needs the context current.
     void paint_gumball(QOpenGLFunctions_4_5_Core& gl, const core::Mat4& view);
     /// Makes the grid's OpenGL objects; needs the context current.

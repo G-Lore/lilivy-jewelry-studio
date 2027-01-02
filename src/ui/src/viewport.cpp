@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -70,6 +71,34 @@ std::array<float, 3> gl_colour(Token token) noexcept {
 constexpr GLint kModelViewLocation = 0;
 constexpr GLint kProjectionLocation = 1;
 constexpr GLint kColourLocation = 2;
+constexpr GLint kShiftLocation = 3;
+
+/// The contrast with the background under which a curve is outlined. It is
+/// less than what a mark is held to (3:1), since the colour is the layer's
+/// and an outline around it changes how it looks: at 2:1 the curves that are
+/// lost get one, and no standard layer's on the dark themes does.
+constexpr double kLostCurve = 2.0;
+
+/// The eight pixels round one: where a curve's outline is drawn.
+constexpr std::array<std::array<float, 2>, 8> kAround{{{-1.0F, -1.0F},
+                                                       {0.0F, -1.0F},
+                                                       {1.0F, -1.0F},
+                                                       {-1.0F, 0.0F},
+                                                       {1.0F, 0.0F},
+                                                       {-1.0F, 1.0F},
+                                                       {0.0F, 1.0F},
+                                                       {1.0F, 1.0F}}};
+
+/// `colour`, as OpenGL takes it, in 8 bits a channel.
+core::Rgb rgb_of(const std::array<float, 3>& colour) noexcept {
+    constexpr float kChannelMax = 255.0F;
+    const auto channel = [](float value) {
+        return static_cast<std::uint8_t>(std::lround(value * kChannelMax));
+    };
+    return {.red = channel(colour.at(0)),
+            .green = channel(colour.at(1)),
+            .blue = channel(colour.at(2))};
+}
 /// The vertex attribute and buffer binding of the positions.
 constexpr GLuint kPositionAttribute = 0;
 constexpr GLuint kPositionBinding = 0;
@@ -716,6 +745,13 @@ void Viewport::paintGL() {
     // above 1.
     gl.glUseProgram(edge_program_);
     gl.glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+    const auto draw_edges = [&gl](const Uploaded& uploaded) {
+        gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
+        gl.glBindVertexArray(uploaded.vertex_array);
+        gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
+    };
+    // First, so that none covers a curve.
+    paint_outlines(gl, [&place, this](geometry::ObjectId id) { place(edge_program_, id); });
     for (const geometry::ObjectId id : order_) {
         const Item& item = items_.at(id);
         if (item.uploaded && item.uploaded->edge_indices > 0) {
@@ -730,9 +766,7 @@ void Viewport::paintGL() {
             }
             place(edge_program_, id);
             gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, edge_colour.data());
-            gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
-            gl.glBindVertexArray(uploaded.vertex_array);
-            gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
+            draw_edges(uploaded);
         }
     }
     // Back to the scene's own matrix, for the overlay and the gumball.
@@ -741,17 +775,45 @@ void Viewport::paintGL() {
     // The overlay last, so that a picked edge wins the depth test against
     // the same edge drawn as part of its object.
     if (overlay_uploaded_ && overlay_uploaded_->edge_indices > 0) {
-        const Uploaded& uploaded = *overlay_uploaded_;
         gl.glProgramUniform3fv(edge_program_, kColourLocation, 1,
                                gl_colour(Token::ViewPicked).data());
-        gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
-        gl.glBindVertexArray(uploaded.vertex_array);
-        gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
+        draw_edges(*overlay_uploaded_);
     }
     gl.glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
     paint_gumball(gl, model_view);
     gl.glBindVertexArray(0);
     gl.glUseProgram(0);
+}
+
+// Needs the context current, and the edge program in use.
+void Viewport::paint_outlines(QOpenGLFunctions_4_5_Core& gl,
+                              const std::function<void(geometry::ObjectId)>& place) {
+    // Each is its curve moved a pixel every way. They write no depth, or a curve that goes away
+    // from the eye would lose to the nearer end of its outline beside it.
+    gl.glDepthMask(GL_FALSE);
+    gl.glProgramUniform3fv(edge_program_, kColourLocation, 1, gl_colour(Token::ViewOutline).data());
+    const double pixels = devicePixelRatioF();
+    const auto across = static_cast<float>(2.0 / (width() * pixels));
+    const auto up = static_cast<float>(2.0 / (height() * pixels));
+    for (const geometry::ObjectId id : order_) {
+        const Item& item = items_.at(id);
+        if (!item.uploaded || item.uploaded->edge_indices == 0 ||
+            item.uploaded->triangle_indices > 0 || highlighted_.contains(id) ||
+            core::contrast_ratio(rgb_of(item.colour), colour(Token::ViewBackground)) >=
+                kLostCurve) {
+            continue;
+        }
+        const Uploaded& uploaded = *item.uploaded;
+        place(id);
+        gl.glVertexArrayElementBuffer(uploaded.vertex_array, uploaded.edge_buffer);
+        gl.glBindVertexArray(uploaded.vertex_array);
+        for (const auto& [x, y] : kAround) {
+            gl.glProgramUniform2f(edge_program_, kShiftLocation, x * across, y * up);
+            gl.glDrawElements(GL_LINE_STRIP, uploaded.edge_indices, GL_UNSIGNED_INT, nullptr);
+        }
+    }
+    gl.glProgramUniform2f(edge_program_, kShiftLocation, 0.0F, 0.0F);
+    gl.glDepthMask(GL_TRUE);
 }
 
 Viewport::Uploaded Viewport::upload(QOpenGLFunctions_4_5_Core& gl, const Prepared& prepared) {

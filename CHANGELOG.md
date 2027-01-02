@@ -556,6 +556,9 @@ Headings within a section, in this order, omitting any that are empty:
   be added at all, and a heart under 2.5 mm could not be seated.
 - **The chosen grid step can be read while Grid Snap is off.** It tells which
   step comes back when you turn Grid Snap on.
+- **A curve on a pale or dark layer shows in every theme.** Where the layer's
+  colour is lost on the view, as gold is in Light and ruby in Gray, the curve
+  has a thin outline. The layer keeps its colour.
 - **An import can no longer give a design more than it can save.** An
   import that would give the design more than 1,000 layers or 100,000
   objects, more than a design file holds, is refused, and the status bar

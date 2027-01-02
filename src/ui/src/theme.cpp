@@ -92,6 +92,8 @@ QString token_name(Token token) {
             return u"view.background"_s;
         case Token::ViewEdge:
             return u"view.edge"_s;
+        case Token::ViewOutline:
+            return u"view.outline"_s;
         case Token::ViewHighlight:
             return u"view.highlight"_s;
         case Token::ViewPicked:

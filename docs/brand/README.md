@@ -64,7 +64,7 @@ roles (`ui::Token`, `src/ui/include/lilivy/ui/theme.hpp`; the values are in
 `src/ui/src/theme_colours.hpp`). Ratios are WCAG 2, computed with
 `core::contrast_ratio`; in every theme, a test holds each text tone to
 4.5:1 on each surface it is used on, and the control outline and the views'
-highlight, picked, snap and gumball colours to 3:1.
+outline, highlight, picked, snap and gumball colours to 3:1.
 
 ### Green
 
@@ -93,6 +93,7 @@ steps on the same hue.
 | `warning` | `#D4AF37` | | Warnings, the default layer's gold (reserved: not used yet) | 7.57:1 on panel |
 | `view.background` | `#2A2E28` | | The viewports' background | |
 | `view.edge` | `#0F0F12` | | The borders of faces | |
+| `view.outline` | `#E0E0E0` | | Around a curve whose layer's colour is under 2:1 on the view | 10.47:1 on view |
 | `view.highlight` | `#FFD600` | | Selected objects | 9.78:1 on view |
 | `view.picked` | `#FF4500` | | What a running command has picked | 4.02:1 on view |
 | `view.snap` | `#FFD000` | | The snap marker and its label | 9.39:1 on view |
@@ -132,6 +133,7 @@ In brackets, the contrast: of Petal's counterpart, `text.primary`, on
 | `warning` | `#D4AF37` (7.84) | `#7A5C00` (5.89) | `#F2D16B` (5.17) | `#FFEEAD` (14.58) |
 | `view.background` | `#2B2D2F` | `#D5D9DD` | `#5C5C5C` | `#1C2A3D` |
 | `view.edge` | `#0F0F12` | `#2A2A2E` | `#1A1A1C` | `#0A0F16` |
+| `view.outline` | `#E0E0E0` (10.47) | `#2A2A2E` (10.07) | `#F5F5F5` (6.13) | `#E0E0E0` (10.99) |
 | `view.highlight` | `#FFD600` (9.79) | `#8A3B00` (5.47) | `#FFE34D` (5.21) | `#FFD600` (10.27) |
 | `view.picked` | `#FF6A33` (4.85) | `#B00020` (5.16) | `#FFC2A8` (4.31) | `#FF7F50` (5.80) |
 | `view.snap` | `#FFD000` (9.40) | `#7A4A00` (5.27) | `#FFE100` (5.10) | `#FFD000` (9.86) |
