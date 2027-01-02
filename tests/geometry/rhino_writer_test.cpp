@@ -8,8 +8,18 @@
 #include <GProp_GProps.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
+#include <GeomConvert.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Line.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <Geom_Surface.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
+#include <Geom_ToroidalSurface.hxx>
+#include <NCollection_Array1.hxx>
+#include <Precision.hxx>
+#include <Standard_Handle.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -20,6 +30,7 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp.hxx>
+#include <gp_Ax3.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pln.hxx>
@@ -30,6 +41,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -38,6 +50,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <numbers>
 #include <random>
 #include <stop_token>
 #include <string>
@@ -50,6 +63,7 @@
 #include "lilivy/core/frame.hpp"
 #include "lilivy/core/gem.hpp"
 #include "lilivy/core/gem_material.hpp"
+#include "lilivy/core/message.hpp"
 #include "lilivy/core/units.hpp"
 #include "lilivy/geometry/boolean.hpp"
 #include "lilivy/geometry/box.hpp"
@@ -65,6 +79,7 @@
 #include "lilivy/geometry/tolerance.hpp"
 #include "make_handle.hpp"
 #include "rhino_include.hpp"
+#include "rhino_out.hpp"
 #include "shape_access.hpp"
 
 namespace lilivy::geometry {
@@ -302,6 +317,146 @@ TEST_F(RhinoExport, JoinsTrimsTheKernelHoldsMeetingOnlyWithinItsTolerance) {
     const RhinoImport read = round_trip(written);
     ASSERT_EQ(read.objects.size(), 1U);
     EXPECT_EQ(read.objects.front().name, "Plate");
+}
+
+/// A closed curve, wavy and not a circle, as a spline with a period.
+opencascade::handle<Geom_BSplineCurve> wavy_ring(double radius, double height) {
+    constexpr int kPoints = 7;
+    NCollection_Array1<gp_Pnt> poles(1, kPoints);
+    for (int index = 1; index <= kPoints; ++index) {
+        const double around = 2.0 * std::numbers::pi * (index - 1) / kPoints;
+        const double out = radius * (1.0 + (0.1 * std::cos(3.0 * around)));
+        poles(index) = gp_Pnt{out * std::cos(around), out * std::sin(around), height};
+    }
+    NCollection_Array1<double> knots(1, kPoints + 1);
+    NCollection_Array1<int> times(1, kPoints + 1);
+    times.Init(1);
+    for (int index = 1; index <= knots.Length(); ++index) {
+        knots(index) = index - 1.0;
+    }
+    return detail::make_handle<Geom_BSplineCurve>(poles, knots, times, 3, true);
+}
+
+/// The furthest a point of `brep`'s one face, at a grid of its parameters
+/// over `surface`'s face from (`u1`, `v1`) to (`u2`, `v2`), lies from the
+/// same of `surface`: the writer keeps a spline's parameters.
+double worst_apart(const ON_Brep& brep, const Geom_Surface& surface,
+                   const std::array<double, 4>& over) {
+    constexpr int kSteps = 12;
+    const auto& [u1, u2, v1, v2] = over;
+    double worst = 0.0;
+    for (int along = 0; along <= kSteps; ++along) {
+        for (int across = 0; across <= kSteps; ++across) {
+            const double u = u1 + ((u2 - u1) * along / kSteps);
+            const double v = v1 + ((v2 - v1) * across / kSteps);
+            const ON_3dPoint made = brep.m_S[0]->PointAt(u, v);
+            worst = std::max(worst, surface.Value(u, v).Distance(gp_Pnt{made.x, made.y, made.z}));
+        }
+    }
+    return worst;
+}
+
+// A face of a periodic spline surface may start anywhere, and run across the
+// end of a period: the kernel converts no boundary of one that does (#161).
+// Each is a part of a wavy tube 8 mm high, in the first period and off it,
+// across its end, all the way round, and through the other direction.
+TEST_F(RhinoExport, RoundTripsAFaceAcrossThePeriodOfASplineSurface) {
+    constexpr double kPeriod = 7.0;
+    constexpr double kHeight = 8.0;
+    const auto profile = wavy_ring(5.0, 0.0);
+    const auto tube = detail::make_handle_as<Geom_Surface, Geom_SurfaceOfLinearExtrusion>(
+        profile, gp_Dir{0.0, 0.0, 1.0});
+    const opencascade::handle<Geom_Surface> spline = GeomConvert::SurfaceToBSplineSurface(
+        detail::make_handle_as<Geom_Surface, Geom_RectangularTrimmedSurface>(tube, 0.0, kHeight,
+                                                                             false));
+    ASSERT_TRUE(spline->IsUPeriodic());
+    for (const std::string_view kind : {"spline", "extruded", "part"}) {
+        for (const auto& [from, to] :
+             {std::pair{0.0, 1.0}, std::pair{1.2, 1.5}, std::pair{0.75, 1.25}, std::pair{-0.3, 0.2},
+              std::pair{5.9, 6.4}, std::pair{0.5, 1.5}, std::pair{-0.4, 0.6}}) {
+            SCOPED_TRACE(std::format("{} from {} to {} of the period", kind, from, to));
+            const std::array<double, 4> over{from * kPeriod, to * kPeriod, 0.0, kHeight};
+            // A file may also name the part of a surface that its face is on.
+            const auto surface =
+                kind == "extruded" ? tube
+                : kind == "part"
+                    ? detail::make_handle_as<Geom_Surface, Geom_RectangularTrimmedSurface>(
+                          spline, over[0], over[1], over[2], over[3])
+                    : spline;
+            BRepBuilderAPI_MakeFace face{surface, over[0], over[1],
+                                         over[2], over[3], Precision::Confusion()};
+            ASSERT_TRUE(face.IsDone());
+            const std::array written{
+                object("Tube", "Metal", kGold, detail::ShapeAccess::wrap(face.Face()))};
+            const RhinoImport read = round_trip(written);
+            ASSERT_EQ(read.objects.size(), 1U);
+            EXPECT_TRUE(read.report.left_out.empty());
+            core::Message failure;
+            const auto brep = detail::brep_of(face.Face(), failure);
+            ASSERT_NE(brep, nullptr) << failure.text();
+            EXPECT_EQ(brep->m_F.Count(), 1);
+            // Written off the first period, a face goes back to it.
+            const double turns = brep->m_S[0]->Domain(0).Includes(0.5 * (over[0] + over[1]))
+                                     ? 0.0
+                                     : std::floor(from);
+            EXPECT_LT(worst_apart(*brep, *surface,
+                                  {over[0] - (turns * kPeriod), over[1] - (turns * kPeriod),
+                                   over[2], over[3]}),
+                      1e-9);
+        }
+    }
+}
+
+// Where no face goes all the way round its surface, none is sewn: sheets that
+// lie side by side in the same object stay apart.
+TEST_F(RhinoExport, LeavesTheOtherSheetsOfAnObjectApart) {
+    const auto tube = detail::make_handle_as<Geom_Surface, Geom_SurfaceOfLinearExtrusion>(
+        wavy_ring(5.0, 0.0), gp_Dir{0.0, 0.0, 1.0});
+    TopoDS_Compound sheets;
+    const BRep_Builder builder;
+    builder.MakeCompound(sheets);
+    builder.Add(sheets,
+                BRepBuilderAPI_MakeFace{tube, 5.0, 8.0, 0.0, 8.0, Precision::Confusion()}.Face());
+    for (const double from : {20.0, 30.0}) {
+        BRepBuilderAPI_MakePolygon square{gp_Pnt{from, 0.0, 0.0}, gp_Pnt{from + 10.0, 0.0, 0.0},
+                                          gp_Pnt{from + 10.0, 10.0, 0.0}, gp_Pnt{from, 10.0, 0.0},
+                                          true};
+        builder.Add(sheets, BRepBuilderAPI_MakeFace{square.Wire(), true}.Face());
+    }
+    core::Message failure;
+    const auto brep = detail::brep_of(sheets, failure);
+    ASSERT_NE(brep, nullptr) << failure.text();
+    EXPECT_EQ(brep->m_F.Count(), 3);
+    EXPECT_EQ(brep->m_E.Count(), 12) << "four edges each";
+}
+
+// The same for a ring whose profile closes: a face may cross the period's end
+// around the ring, around its section, or both.
+TEST_F(RhinoExport, RoundTripsAFaceAcrossBothPeriodsOfATorus) {
+    constexpr double kTurn = 2.0 * std::numbers::pi;
+    const auto torus = GeomConvert::SurfaceToBSplineSurface(
+        detail::make_handle_as<Geom_Surface, Geom_ToroidalSurface>(gp_Ax3{}, 10.0, 2.0));
+    ASSERT_TRUE(torus->IsUPeriodic() && torus->IsVPeriodic());
+    constexpr std::array<std::pair<double, double>, 3> kSpans{
+        {{0.0, 1.0}, {0.75, 1.25}, {0.5, 1.5}}};
+    for (const auto& [u1, u2] : kSpans) {
+        for (const auto& [v1, v2] : kSpans) {
+            SCOPED_TRACE(std::format("{} to {} round, {} to {} of the section", u1, u2, v1, v2));
+            BRepBuilderAPI_MakeFace face{torus,      u1 * kTurn, u2 * kTurn,
+                                         v1 * kTurn, v2 * kTurn, Precision::Confusion()};
+            ASSERT_TRUE(face.IsDone());
+            const std::array written{
+                object("Ring", "Metal", kGold, detail::ShapeAccess::wrap(face.Face()))};
+            const RhinoImport read = round_trip(written);
+            ASSERT_EQ(read.objects.size(), 1U);
+            EXPECT_TRUE(read.report.left_out.empty());
+            core::Message failure;
+            const auto brep = detail::brep_of(face.Face(), failure);
+            ASSERT_NE(brep, nullptr) << failure.text();
+            EXPECT_LT(worst_apart(*brep, *torus, {u1 * kTurn, u2 * kTurn, v1 * kTurn, v2 * kTurn}),
+                      1e-9);
+        }
+    }
 }
 
 TEST_F(RhinoExport, WritesCurvesThatComeBackAsWiresOfEqualLength) {

@@ -469,6 +469,10 @@ Headings within a section, in this order, omitting any that are empty:
 
 ### Fixed
 
+- **A Rhino export no longer refuses a face that crosses its surface's seam.** A
+  face of a closed surface, such as part of a tube or a ring from another
+  program, that started before the surface's seam and ended after it refused
+  the whole export.
 - **A hole near the edge of a ring leaves the ring's faces whole.** Some came
   out cut in slices, which a click or a fillet then met one by one.
 - **`halo` says when its stones run into a head.** A head and a halo on one

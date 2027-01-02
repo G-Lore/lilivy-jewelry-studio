@@ -319,6 +319,15 @@ curve, turned as the edge runs in the wire, and a degenerated edge
 becomes a singular trim, which must lie along a side of the surface. A
 seam's two parameter curves become two trims of one edge.
 
+*Amended 2027-01-01 (#161):* the kernel's conversion throws on the
+boundary of a face that lies on a periodic spline surface and runs across
+the end of its period. Such a face, and an edge on a spline curve likewise,
+is first given a copy of its surface cut open where the face starts, with no
+period and the same parameters. So is a face on an extrusion or a revolution
+of such a curve. Where a face goes all the way round between two edges there,
+its object's faces are sewn, since openNURBS asks for one edge, a seam,
+where a surface closes.
+
 openNURBS holds a loop to stricter terms than the kernel does. Its trims
 must meet end to start within about 10^-10 in the surface's parameters,
 while the kernel lets two parameter curves stop anywhere within their

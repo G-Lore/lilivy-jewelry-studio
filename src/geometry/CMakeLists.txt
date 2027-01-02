@@ -40,6 +40,7 @@ add_library(lilivy_geometry STATIC
     src/rhino_out.cpp
     src/rhino_out_face.cpp
     src/rhino_out_nurbs.cpp
+    src/rhino_out_span.cpp
     src/rhino_sew.cpp
     src/rhino_reader.cpp
     src/rhino_session.cpp
