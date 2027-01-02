@@ -37,6 +37,15 @@ namespace lilivy::geometry::detail {
 /// cannot convert.
 [[nodiscard]] std::unique_ptr<ON_Brep> brep_of(const TopoDS_Shape& shape, core::Message& failure);
 
+/// The second half of `brep_of`, for `nurbs`, a shape whose curves and
+/// surfaces are NURBS already: what it makes of the kernel's conversion,
+/// which mends some of what it is given, can be tested without it. Refused
+/// also where two parameter curves that share a vertex are further apart on
+/// their face than the tolerances of their edges and the vertex. Call it inside
+/// `guarded`.
+[[nodiscard]] std::unique_ptr<ON_Brep> brep_of_nurbs(const TopoDS_Shape& nurbs,
+                                                     core::Message& failure);
+
 /// The curves of `shape`, which has no face: one for each wire, in the
 /// wire's order, and one for each edge outside a wire, degenerated edges
 /// left out. A curve of one edge is a NURBS curve, of several a poly
