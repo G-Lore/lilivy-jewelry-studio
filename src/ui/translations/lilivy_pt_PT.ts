@@ -1550,6 +1550,10 @@
         <source>looking for points in the metal was cancelled</source>
         <translation>a procura de pontos no metal foi cancelada</translation>
     </message>
+    <message>
+        <source>the mesh does not close, and more than %1 of its open edges run along one line, the most that are sewn</source>
+        <translation>a malha não fecha, e mais de %1 das suas arestas abertas seguem uma mesma linha, o máximo que se cose</translation>
+    </message>
 </context>
 <context>
     <name>lilivy::ui::Alloys</name>

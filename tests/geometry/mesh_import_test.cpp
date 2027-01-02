@@ -415,6 +415,38 @@ TEST(MeshImport, AClosedShellThatDoesNotWindOneWayIsRefused) {
         << read.error().message.text();
 }
 
+/// `count` triangles, each moved `step` mm from the one before along a side,
+/// so that all but its ends are open edges on one line.
+Mesh slid(std::uint32_t count, double step) {
+    Mesh mesh;
+    for (std::uint32_t index = 0; index < count; ++index) {
+        const double at = step * index;
+        mesh.positions.push_back(Point3{.x = at, .y = 0.0, .z = 0.0});
+        mesh.positions.push_back(Point3{.x = at + kSide, .y = 0.0, .z = 0.0});
+        mesh.positions.push_back(Point3{.x = at, .y = kSide, .z = 0.0});
+        mesh.triangles.push_back({3 * index, (3 * index) + 1, (3 * index) + 2});
+    }
+    return mesh;
+}
+
+// Sewing tries the open edges that could be one against each other in every
+// order: twenty along a line do not end. More than ten are refused before
+// it starts, and as many as that are sewn (#148).
+TEST(MeshImport, ManyOpenEdgesAlongOneLineAreRefused) {
+    // Nearer than the tolerance, copies are met before; further, they are not.
+    for (const double step : {0.0006, 0.0012, 0.01}) {
+        const auto read = imported(slid(400, step));
+        ASSERT_FALSE(read.has_value()) << step;
+        EXPECT_EQ(read.error().kind, GeometryErrorKind::InvalidArgument);
+        EXPECT_NE(read.error().message.text().find("more than 10 of its open edges run along one"),
+                  std::string::npos)
+            << read.error().message.text();
+    }
+    const auto few = imported(slid(kMostSewnAlongALine, 0.01));
+    ASSERT_TRUE(few.has_value()) << few.error().message.text();
+    EXPECT_TRUE(few->report.sewn);
+}
+
 TEST(MeshImport, FiveFacesOfACubeAreAnOpenShell) {
     Mesh box = cube_at(Point3{.x = 0.0, .y = 0.0, .z = 0.0});
     box.triangles.resize(box.triangles.size() - 2);
