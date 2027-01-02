@@ -18,6 +18,7 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QPoint>
+#include <QPointF>
 #include <QRect>
 #include <QSettings>
 #include <QSize>
@@ -25,11 +26,13 @@
 #include <QStringList>
 #include <QStyle>
 #include <QTest>
+#include <QToolButton>
 #include <QWidget>
 #include <QtLogging>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -159,6 +162,8 @@ private Q_SLOTS:
         pairs.push_back({Token::ViewSnap, Token::BgWindow, kTextContrast});
         pairs.push_back({Token::BorderControl, Token::BgPanel, kOutlineContrast});
         pairs.push_back({Token::BorderControl, Token::BgInput, kOutlineContrast});
+        // A chip that is chosen while it is off: what comes back with it.
+        pairs.push_back({Token::AccentDim, Token::BgPanel, kOutlineContrast});
         for (const Token mark : {Token::ViewHighlight, Token::ViewPicked, Token::ViewSnap,
                                  Token::ViewHandleX, Token::ViewHandleY, Token::ViewHandleZ}) {
             pairs.push_back({mark, Token::ViewBackground, kOutlineContrast});
@@ -173,6 +178,52 @@ private Q_SLOTS:
                                         .arg(std::to_underlying(pair.background))
                                         .arg(ratio)));
             }
+        }
+    }
+
+    // A chosen chip that is disabled, as the grid step is while Grid Snap is
+    // off (#199), says which comes back: nothing fills it, its outline is not
+    // that of the others, and its text reads on what is behind it.
+    void a_chosen_chip_reads_while_it_is_off() {
+        QWidget bar;
+        bar.resize(120, 40);
+        const auto add = [&bar](int x, bool chosen) -> QToolButton& {
+            auto& chip = make_child<QToolButton>(bar);
+            chip.setText(u"HHHH"_s);
+            chip.setCheckable(true);
+            chip.setChecked(chosen);
+            chip.setEnabled(false);
+            chip.setProperty("chip", true);
+            chip.setGeometry(x, 5, 50, 30);
+            return chip;
+        };
+        const QToolButton& chosen = add(5, true);
+        const QToolButton& other = add(65, false);
+        for (const Theme theme : kThemes) {
+            set_theme(application(), theme);
+            const QImage drawn = bar.grab().toImage();
+            const double ratio = drawn.devicePixelRatio();
+            const auto at = [&drawn, ratio](const QWidget& chip, QPoint inside) {
+                const QPointF point = QPointF(chip.pos() + inside) * ratio;
+                return drawn.pixelColor(point.toPoint());
+            };
+            const QString name = theme_key(theme);
+            QCOMPARE(at(chosen, {3, 15}), qcolour(Token::BgPanel));
+            QCOMPARE(at(chosen, {0, 15}), qcolour(Token::AccentDim));
+            QCOMPARE(at(other, {0, 15}), qcolour(Token::BorderSubtle));
+            // The letters' strokes, where they cover a whole pixel.
+            double best = 1.0;
+            for (int y = 5; y < 25; ++y) {
+                for (int x = 3; x < 47; ++x) {
+                    const QColor pixel = at(chosen, {x, y});
+                    best = std::max(best, core::contrast_ratio(
+                                              {.red = static_cast<std::uint8_t>(pixel.red()),
+                                               .green = static_cast<std::uint8_t>(pixel.green()),
+                                               .blue = static_cast<std::uint8_t>(pixel.blue())},
+                                              colour(Token::BgPanel)));
+                }
+            }
+            QVERIFY2(best >= kOutlineContrast, qPrintable(u"%1: %2"_s.arg(name).arg(best)));
         }
     }
 
